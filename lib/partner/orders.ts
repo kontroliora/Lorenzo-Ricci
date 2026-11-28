@@ -11,6 +11,7 @@ import { NEW_COLLECTION_PRODUCTS } from "../new-collection-products";
 import { isRoOfficeMethod } from "../ro/config";
 import type { PickupInfo } from "./pickup";
 import { buildDuplicateGroups, type DupOrder } from "../duplicate-orders";
+import { getCatalogProductBySlug } from "../products";   // the product's main photo per line (same one as the admin panel)
 
 /** Orders of the collection start here (it went on sale in November 2026). */
 export const PARTNER_SINCE = "2026-11-01T00:00:00.000Z";
@@ -123,7 +124,7 @@ export const pieceInfo = (slug: string): PieceInfo | undefined => PIECES.get(slu
 
 // ── the view ─────────────────────────────────────────────────────────────────
 /** One line of the order. collection = a women's-collection piece (his); gift = a free line (price 0). */
-export type PartnerItem = { model: string; color: string; stone: string; qty: number; price: number; sku: string; collection: boolean; gift: boolean };
+export type PartnerItem = { model: string; color: string; stone: string; qty: number; price: number; sku: string; collection: boolean; gift: boolean; image: string };   // image: "" = no matching product (placeholder)
 /** A repeat order (lib/duplicate-orders.ts): the same customer ordered again within 72 h. Only orders HE may see are counted or named. */
 export type PartnerDuplicate = { count: number; others: string[]; sameProducts: boolean };
 
@@ -207,6 +208,7 @@ export function partnerView(row: Row, state?: PartnerState, duplicate?: PartnerD
       return {
         model: p?.model ?? String(l.name ?? ""), color: p?.color ?? "", stone: p?.stone ?? "", qty: qty(l),
         price: gift ? 0 : Number(l.price ?? 0), sku: p?.sku ?? String(l.sku ?? ""), collection: !!p, gift,
+        image: (typeof l.slug === "string" && getCatalogProductBySlug(l.slug)?.coverImage.src) || "",
       };
     }),
     goods,

@@ -1,7 +1,21 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { PartnerFilter, PartnerOrderView, PartnerStatus, RealStatusKey } from "@/lib/partner/orders";
+import Image from "next/image";
 import { partnerDuplicateText } from "@/lib/partner/dup-text";
+
+// Product photo left of each line (owner, 28.11.2026: "със снимки както в моята система"): the same main catalogue photo as the
+// admin panel, lazy + Next-optimized, a plain placeholder when there is no product or the photo fails.
+function ItemThumb({ src, alt }: { src: string; alt: string }) {
+  const [failed, setFailed] = useState(false);
+  return (
+    <div className="relative w-14 h-14 shrink-0 rounded-md overflow-hidden bg-white border border-[#e3d9c4]">
+      {src && !failed
+        ? <Image src={src} alt={alt} fill sizes="56px" quality={60} loading="lazy" style={{ objectFit: "cover" }} onError={() => setFailed(true)} />
+        : <div className="w-full h-full flex items-center justify-center text-[#c9bda4] text-[18px]">◈</div>}
+    </div>
+  );
+}
 
 const FILTERS: { key: PartnerFilter; label: string }[] = [
   { key: "new", label: "Нови" }, { key: "confirmed", label: "Потвърдени" }, { key: "shipped", label: "Изпратени" }, { key: "uncollected", label: "Непотърсени" }, { key: "cancelled", label: "Отказани" }, { key: "all", label: "Всички" },
@@ -161,8 +175,9 @@ function OrderCard({ o, highlight, onSaved, onToast, preview }: { o: PartnerOrde
         <p className="mt-3 text-[14px]"><span className="text-[#6b6456]">{o.delivery.courier} · {o.delivery.office ? "офис / автомат" : "до адрес"}:</span> {o.delivery.place || "-"}</p>
         <ul className="mt-3 divide-y divide-[#efe7d6] border-y border-[#efe7d6]">
           {o.items.map((i, k) => (
-            <li key={k} className={`py-2 flex justify-between gap-3 text-[14px] ${i.collection ? "bg-[#fbf3e2] -mx-4 px-4" : ""}`}>
-              <span>
+            <li key={k} className={`py-2 flex items-center justify-between gap-3 text-[14px] ${i.collection ? "bg-[#fbf3e2] -mx-4 px-4" : ""}`}>
+              <ItemThumb src={i.image} alt={i.model} />
+              <span className="flex-1 min-w-0">
                 {i.collection && <span className="inline-block mb-0.5 mr-1 align-middle text-[10px] font-bold uppercase tracking-wide bg-[#b08a3e] text-white rounded px-1.5 py-0.5">Дамска колекция</span>}
                 <b>{i.model}</b>{i.qty > 1 ? ` × ${i.qty}` : ""}{i.gift ? <span className="text-green-800 text-[12px]"> · подарък</span> : null}
                 {(i.color || i.stone) && <><br /><span className="text-[#6b6456] text-[13px]">{[i.color, i.stone].filter(Boolean).join(" · ")}</span></>}
