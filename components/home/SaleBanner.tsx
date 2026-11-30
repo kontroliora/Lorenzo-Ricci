@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { PromoSaleLabel } from "@/components/promo/PromoText";
 
 // Homepage sale strip under the hero (owner, 26.10.2026). Server-rendered, static height, no animation / popup / countdown.
 // The label (campaign phase by date) and the percentage (biggest live discount, rounded down to 5%) come from lib/sale-campaign.ts;
@@ -8,7 +9,7 @@ export function SaleBanner({ label, pct }: { label: string; pct: number }) {
     <section aria-label="Намаления" data-testid="sale-banner" className="w-full bg-[#B3121F] text-white">
       <div className="max-w-7xl mx-auto px-5 sm:px-8 py-3 flex flex-col sm:flex-row items-center justify-center gap-2 sm:gap-6 text-center">
         <p className="font-sans text-[11px] sm:text-xs font-medium tracking-[0.2em] uppercase leading-snug">
-          {label} · до −{pct}%
+          <PromoSaleLabel fallback={label} /> · до −{pct}%
         </p>
         <Link
           href="/namalenia"

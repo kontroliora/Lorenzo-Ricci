@@ -1,5 +1,6 @@
 import type { Product } from "./types";
 import { isOnSale } from "./price";
+import { promoSaleLabel } from "./promo-phases";
 
 // Homepage sale banner + /namalenia (owner, 26.10.2026). Pure: no React, no server imports.
 //
@@ -29,8 +30,10 @@ function currentPhase(now: Date) {
 }
 
 /** The label of the campaign phase running at `now` (Europe/Sofia), or null outside every phase. */
+// A running promo phase with its own sale label (lib/promo-phases.ts: "Кибер понеделник", "Кибер седмица") wins over this table,
+// so the 00:01 cron (app/api/cron/campaign-phase) also rebuilds the pages when such a phase starts.
 export function campaignLabel(now: Date = new Date()): string | null {
-  return currentPhase(now)?.label ?? null;
+  return promoSaleLabel(now.getTime()) ?? currentPhase(now)?.label ?? null;
 }
 
 /** The same phase's Romanian label (the /ro hero), or null outside every phase. */

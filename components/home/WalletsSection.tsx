@@ -1,4 +1,5 @@
 "use client";
+import { usePromoBadge } from "@/components/promo/PromoText";
 import { Fragment } from "react";
 import Image from "next/image";
 import { soldOutLast } from "@/lib/sold-out-order";
@@ -60,15 +61,16 @@ function LeatherCard({ item, sold, sizes }: { item: LeatherItem; sold: boolean; 
   const shipsFree = !sold && !!product && bgShipsFree(product);
   // Clutches: the free cardholder that comes with the bag (none when no cardholder is left to give).
   const giftSlug = useGiftFor(item.slug, 1);
+  const badge = usePromoBadge(product?.badge); // "ЧЕРЕН ПЕТЪК" follows the promo phase
   const opo = sold ? undefined : opoGroupOf(item.slug); // 1+1 group: badge on the photo + line under the price (as ProductCard)
   return (
     <Link href={`/products/${item.slug}`} className="group flex flex-col">
       <div className="relative aspect-square bg-ivory-warm border border-border overflow-hidden">
-        {((product?.badge && !sold) || opo) && (
+        {((badge && !sold) || opo) && (
           <div className="absolute top-2 left-2 z-10 flex flex-col items-start gap-1">
-            {product?.badge && !sold && (
+            {badge && !sold && (
               <span className="bg-white/90 text-navy border border-navy/20 font-sans text-[8px] sm:text-[9px] font-medium tracking-[0.16em] uppercase px-2 py-0.5">
-                {product.badge}
+                {badge}
               </span>
             )}
             {opo && (

@@ -28,7 +28,8 @@ const inter = localFont({
 import { Header } from "@/components/layout/Header";
 import { AnnouncementBar } from "@/components/layout/AnnouncementBar";
 import { BlackFridayBar } from "@/components/layout/BlackFridayBar";
-import { blackFridayCountdownActive, BLACK_FRIDAY_PREPAINT_JS } from "@/lib/black-friday-countdown";
+import { PROMO_PREPAINT_JS } from "@/lib/promo-phases";
+import { PromoProvider } from "@/components/promo/PromoProvider";
 import { BgFooter } from "@/components/layout/BgFooter";
 import { LazyCartDrawer, LazySalesNotification } from "@/components/layout/DeferredChrome";
 import { CartPersistence } from "@/components/cart/CartPersistence";
@@ -110,16 +111,14 @@ export default async function RootLayout({
         <CartPersistence />
         <MetaPixel />
         <ThemeProvider>
+          {/* The running promo phase (lib/promo-phases.ts): server render time first, then the browser clock (or ?promoPreview) */}
+          <PromoProvider initialAt={Date.now()}>
           <HideOnAdmin>
             <AnnouncementBar />
-            {/* Black Friday countdown: only rendered while the fixed end date (lib/black-friday-countdown.ts) is ahead. The inline
-                check sets the phase (last day / last hours) or hides it before first paint, so a page built earlier never flashes. */}
-            {blackFridayCountdownActive() && (
-              <>
-                <script dangerouslySetInnerHTML={{ __html: BLACK_FRIDAY_PREPAINT_JS }} />
-                <BlackFridayBar />
-              </>
-            )}
+            {/* Promo countdown strip (lib/promo-phases.ts): drawn by the client while the running phase has a countdown. The inline
+                check marks the tone (last day / last hours) or hides it before first paint, so a page built earlier never flashes. */}
+            <script dangerouslySetInnerHTML={{ __html: PROMO_PREPAINT_JS }} />
+            <BlackFridayBar />
             <Header />
           </HideOnAdmin>
           <main>{children}</main>
@@ -132,6 +131,7 @@ export default async function RootLayout({
               </HideOnCart>
             </HideOnTrack>
           </HideOnAdmin>
+          </PromoProvider>
         </ThemeProvider>
         {/* Vercel Web Analytics: page views for the whole site, Bulgarian and /ro (one root layout). */}
         <Analytics />

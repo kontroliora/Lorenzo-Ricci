@@ -185,19 +185,15 @@ html.dark .divide-border > * + * { border-color: rgba(255, 255, 255, 0.08) !impo
 
 html.dark .logo-invert { filter: none; }
 
-/* ─── Black Friday countdown (components/layout/BlackFridayBar.tsx, lib/black-friday-countdown.ts) ───
+/* ─── Promo countdown strip (components/layout/BlackFridayBar.tsx, lib/promo-phases.ts) ───
    --bf-h is the strip's height while it is on the page; the Header sits that much lower and a spacer of the same height pushes
    <main> down, so every page keeps its own offsets. Off (0) when the strip is not rendered (/ro, panel, after the end) or when
    the pre-paint check marked the page as past the end (html.bf-off). */
 :root { --bf-h: 0px; }
 html:has(#bf-bar):not(.bf-off) { --bf-h: 28px; }
-html.bf-off #bf-bar, html.bf-off .bf-spacer, html.bf-off .bf-sale, html.bf-off .bf-hero { display: none; }
-/* Phases: html.bf-day (29.11 from 00:00) / html.bf-hours (from 18:00), set before first paint and by the bar's timer. */
-.bf-l-day, .bf-l-hours { display: none; }
-html.bf-day .bf-l-normal { display: none; }
-html.bf-day .bf-l-day { display: inline; }
-html.bf-hours .bf-l-normal, html.bf-hours .bf-l-day { display: none; }
-html.bf-hours .bf-l-hours { display: inline; }
+/* bf-off = the running promo phase has no countdown (lib/promo-phases.ts); the hero itself stays (it has its own texts per phase). */
+html.bf-off #bf-bar, html.bf-off .bf-spacer, html.bf-off .bf-sale { display: none; }
+/* Tone of the phase step: html.bf-day / html.bf-hours (last day / last hours), set before first paint and by PromoProvider. */
 html.bf-day #bf-bar, html.bf-hours #bf-bar { background-color: #5A0F14; }
 /* Seconds: a soft settle each tick (no blinking). */
 @keyframes bf-pulse { 0% { opacity: 0.45; transform: translateY(-1px) scale(1.06); } 100% { opacity: 1; transform: none; } }

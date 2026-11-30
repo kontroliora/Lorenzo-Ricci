@@ -1,4 +1,5 @@
 "use client";
+import { usePromoBadge } from "@/components/promo/PromoText";
 import Image from "next/image";
 import { GRID_CARD_SIZES } from "@/lib/image-loader";
 import Link from "next/link";
@@ -41,6 +42,7 @@ export function ProductCard({ product, priority = false, learnMore = false, size
   // inStock: false in lib/products.ts is the owner's off switch - sold out regardless of count.
   const stockMap = useLeatherStock(true);
   const liveStock = stockMap?.[product.slug];
+  const badge = usePromoBadge(product.badge); // "ЧЕРЕН ПЕТЪК" follows the promo phase (lib/promo-phases.ts)
   const isSoldOut = (typeof liveStock === "number" && liveStock <= 0) || !product.inStock;
 
   // Clutches carry a free gift cardholder; the badge goes away if none is left to give.
@@ -176,9 +178,9 @@ export function ProductCard({ product, priority = false, learnMore = false, size
               -{Math.round(discountPct(product))}%
             </span>
           )}
-          {product.badge && !isSoldOut && (
+          {badge && !isSoldOut && (
             <span className="bg-white/95 text-navy border border-navy/20 font-sans text-[9px] font-medium tracking-[0.18em] uppercase px-2.5 py-1 whitespace-nowrap">
-              {product.badge}
+              {badge}
             </span>
           )}
           {hasGift && !isSoldOut && (

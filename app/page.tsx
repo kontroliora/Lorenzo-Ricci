@@ -1,6 +1,5 @@
 import { Hero } from "@/components/home/Hero";
 import { BlackFridayHero } from "@/components/home/BlackFridayHero";
-import { blackFridayCountdownActive } from "@/lib/black-friday-countdown";
 import { TrustBar } from "@/components/home/TrustBar";
 import { heroJewel } from "@/lib/hero";
 import { FeaturedWatches } from "@/components/home/FeaturedWatches";
@@ -75,8 +74,9 @@ export default async function HomePage() {
 
   return (
     <>
-      {/* Black Friday (lib/black-friday-countdown.ts): its own hero until the end, then the usual "Дамска колекция" one again */}
-      {blackFridayCountdownActive() ? <BlackFridayHero fallback={<Hero jewel={jewel} />} /> : <Hero jewel={jewel} />}
+      {/* Promo hero by date (lib/promo-phases.ts: Black Friday -> Cyber week -> Christmas), picked in the browser too, so it
+          switches at midnight without a deploy; outside every phase the usual "Дамска колекция" hero */}
+      <BlackFridayHero fallback={<Hero jewel={jewel} />} />
       <ReviewsLine stats={reviewStats} />
       <TrustBar />
       {saleLabel && salePct >= 5 && <SaleBanner label={saleLabel} pct={salePct} />}

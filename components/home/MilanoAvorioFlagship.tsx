@@ -1,4 +1,5 @@
 "use client";
+import { usePromoBadge } from "@/components/promo/PromoText";
 import Image from "next/image";
 import Link from "next/link";
 import { useLeatherStock } from "@/lib/use-gifts";
@@ -18,6 +19,7 @@ export function MilanoAvorioFlagship({ product }: Props) {
   // (No early return any more - it also used to skip the useCountry() hook below.)
   const liveStock = useLeatherStock(true)?.[product.slug];
 
+  const badge = usePromoBadge(product.badge); // "ЧЕРЕН ПЕТЪК" follows the promo phase
   const isSoldOut = (typeof liveStock === "number" && liveStock <= 0) || !product.inStock;
   const price = displayPrice(product, useCountry());
 
@@ -46,9 +48,9 @@ export function MilanoAvorioFlagship({ product }: Props) {
 
           {/* Text */}
           <div>
-            {product.badge && (
+            {badge && (
               <span className="inline-block bg-white text-navy border border-navy/20 font-sans text-[9px] font-medium tracking-[0.18em] uppercase px-2.5 py-1 mb-5">
-                {product.badge}
+                {badge}
               </span>
             )}
             <p className="section-tag mb-4">Lorenzo Ricci</p>
