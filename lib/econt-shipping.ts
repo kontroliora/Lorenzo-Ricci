@@ -31,7 +31,7 @@ import { allProducts } from "./products";
 import { sofiaDay, sofiaMidnight, shiftDay } from "./sofia-time";
 import { ensureShipments, readShipment, readShipments, syncOrderFromShipments, type ShipmentRow } from "./shipments";
 import {
-  buildLabel, econtErrorText, isOfficeDelivery, notForEcont, otherCourierIn, OTHER_COURIER_ERROR, labelBlockReason, matchOffice, officeCodeOf, senderGroupOf, senderGroupOfShipment, senderProblem,
+  buildLabel, codMismatch, econtErrorText, isOfficeDelivery, notForEcont, otherCourierIn, OTHER_COURIER_ERROR, labelBlockReason, matchOffice, officeCodeOf, senderGroupOf, senderGroupOfShipment, senderProblem,
   accountOfDb, dbOfAccount, NO_SENDER, ACCOUNT_LABEL, type EcontAccount, type LabelOrder, type Sender, type SenderGroup, type SenderRow,
 } from "./econt-shipping-core";
 
@@ -259,7 +259,12 @@ async function createShipmentLabelInner(sb: SupabaseClient, shipmentId: number, 
   const group = senderGroupOfShipment(ord, s0.ship_group);
   const row = await readSender(sb, group);
   const problem = senderProblem(group, row);
-  if (problem || !row) { const t = problem ?? NO_SENDER; await setShipError(sb, shipmentId, t); return { ok: false, error: t }; }
+  if (problem || !row) {
+    const t = problem ?? NO_SENDER;
+    // CHRONOBG has no office / sender yet (owner, 02.12.2026): only a warning on the card - no Econt call, no Telegram
+    if (group === "chronobg") { const w = `CHRONOBG: ${t} Товарителница не се прави, докато не попълниш групата CHRONOBG в „⚙ Подател по групи“.`; await setShipError(sb, shipmentId, w); return { ok: false, error: w, skipped: true }; }
+    await setShipError(sb, shipmentId, t); return { ok: false, error: t };
+  }
   const account = accountOfDb(row.econt_account);
   const mode = labelMode();
   try {
@@ -268,6 +273,9 @@ async function createShipmentLabelInner(sb: SupabaseClient, shipmentId: number, 
     const sender = await senderOf(row, account);
     const built = buildLabel(parcel, sender, categoryOf, office.code);
     if ("error" in built) { await setShipError(sb, shipmentId, built.error); return { ok: false, error: built.error }; }
+    // the cash-on-delivery amount is checked against the order as it is NOW, before anything goes to Econt
+    const codBad = codMismatch(ord, s0, built.label);
+    if (codBad) { await setShipError(sb, shipmentId, codBad); return { ok: false, error: codBad }; }
 
     type LabelAnswer = { label?: { shipmentNumber?: string | null; pdfURL?: string | null } };
     await econtCall<LabelAnswer>(account, "Shipments/LabelService.createLabel", { label: built.label, mode: "validate" });
@@ -414,6 +422,16 @@ export async function cancelEcontLabel(sb: SupabaseClient, orderId: number): Pro
   for (const s of parts) res.push(await cancelShipmentLabel(sb, s.id));
   const bad = res.find((r) => !r.ok);
   return bad ?? { ok: true, message: res.map((r) => r.message).filter(Boolean).join(" "), state: "cancelled" };
+}
+
+/**
+ * A card order the Stripe webhook / sweep just made 'confirmed' (no button is pressed for it): its label(s) are made like after
+ * "Потвърди" - same claim per parcel, cash on delivery 0, same Telegram on a problem. Never throws.
+ */
+export async function autoLabelPaidOrder(sb: SupabaseClient, orderId: number): Promise<void> {
+  if (labelMode() === "off") return;
+  const r = await createEcontLabel(sb, orderId).catch((e) => ({ ok: false as const, error: String(e) }));
+  if (!r.ok) console.warn("[econt-shipping] auto label (paid card)", orderId, r.error);
 }
 
 /** The order was cancelled OUTSIDE the panel (Stripe refund webhook): its parcels still to send are cancelled and their labels annulled. */

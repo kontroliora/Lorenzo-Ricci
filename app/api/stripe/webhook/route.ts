@@ -12,7 +12,7 @@ import { notifyPaidOnce, alertTeam } from "@/lib/payment-notify";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-export const maxDuration = 30;
+export const maxDuration = 60;   // a paid card order gets its Econt label(s) in after() (lib/payment-notify.ts): up to 2 parcels
 
 // Stripe webhook: the ONLY thing that turns a card order into a paid one.
 //   - the signature is verified against STRIPE_WEBHOOK_SECRET on the RAW body (anything else is rejected with 400);

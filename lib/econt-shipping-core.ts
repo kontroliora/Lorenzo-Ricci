@@ -4,7 +4,7 @@
 
 import { hasCardMoney, cardMoneyMissing } from "./payments";
 import { isCollectionLine } from "./partner/orders";
-import { orderGroups } from "./shipment-split";
+import { orderGroups, splitOrder, type SplitOrder } from "./shipment-split";
 
 // ── Constants ────────────────────────────────────────────────────────────────
 
@@ -136,7 +136,8 @@ export function isOfficeDelivery(o: Pick<LabelOrder, "courier" | "shipping_metho
 // ── Another courier's office / locker in the address (owner, 02.12.2026) ──
 // A hand-typed address that names Speedy, Box Now, DPD... is NOT an Econt office: a label made from it would go to whatever Econt
 // office happens to share a word with it. Such an order gets a clear error ("Опитай пак" after an Econt office is chosen), never a label.
-const OTHER_COURIER = /(спиди|speedy|box\s*now|боксн?ау|бокс\s*нау|dpd|gls|cargus|sameday|евро\s*шипинг|euro\s*shipping|evropat|европат|лео\s*експрес|leo\s*express|cityexpress|сити\s*експрес)/i;
+// whole words only ("Douglas" is not GLS, "дпд" inside a longer word is not DPD); \b does not see Cyrillic, hence the look-arounds
+const OTHER_COURIER = /(?<![\p{L}\p{N}])(спиди|speedy|box\s*now|боксн?ау|бокс\s*нау|dpd|дпд|gls|cargus|sameday|евро\s*шипинг|euro\s*shipping|evropat|европат|лео\s*експрес|leo\s*express|city\s*express|сити\s*експрес)(?![\p{L}\p{N}])/iu;
 export const OTHER_COURIER_ERROR = "Адресът е на офис/автомат на друг куриер (не на Еконт)";
 
 /** The courier named in the address text, or null. Only the typed text counts: an office chosen from Econt's list is always Econt. */
@@ -186,6 +187,39 @@ export function labelBlockReason(o: LabelOrder): string | null {
   if (!String(o.name ?? "").trim()) return `Поръчка ${ref} няма име на получател.`;
   if (!String(o.phone ?? "").replace(/\D/g, "")) return `Поръчка ${ref} няма телефон на получател.`;
   if (!hasCardMoney(o) && o.cod_override == null && codAmountOf(o) <= 0) return `Поръчка ${ref} е с наложен платеж, но сумата е 0.`;
+  return null;
+}
+
+// ── The cash-on-delivery guard (owner, 02.12.2026): the label's amount must be what the order (or its parcel) says ──
+// Recomputed from the order AS IT IS NOW (lib/shipment-split.ts splitOrder), so a parcel whose stored amount went stale (the order was
+// edited after the parcel was made) never reaches Econt. Card = 0. One parcel = the whole total; two = their amounts add up to it.
+const cents = (n: unknown) => Math.round((Number(n) || 0) * 100);
+export function codMismatch(
+  o: LabelOrder & SplitOrder,
+  parcel: { ship_group: "partner" | "fulfillment"; cod_amount: number | string; mixed: boolean },
+  label: Record<string, unknown>,
+): string | null {
+  const ref = o.order_ref ?? `#${o.id}`;
+  const services = (label.services ?? null) as { cdAmount?: number; cdCurrency?: string } | null;
+  const inLabel = cents(services?.cdAmount ?? 0);
+  const eur = (c: number) => `€${(c / 100).toFixed(2)}`;
+  const bad = (why: string) => `Наложеният платеж не съвпада (${ref}): ${why}. Товарителница НЕ е създадена: провери сумата на поръчката.`;
+  if (services?.cdAmount != null && String(services.cdCurrency ?? "") !== "EUR") return bad(`валутата е ${services.cdCurrency ?? "—"}, а трябва EUR`);
+  // the lines store "€" (checkout) or "EUR"; anything else (RON, BGN, лв) is not this label's money
+  const isEur = (c: unknown) => c == null || c === "" || ["€", "EUR", "EURO"].includes(String(c).trim().toUpperCase());
+  const foreign = (o.items ?? []).find((l) => l && !isEur((l as { currency?: string }).currency));
+  if (foreign) return bad(`ред „${(foreign as { name?: string }).name ?? "—"}“ е във валута ${(foreign as { currency?: string }).currency}`);
+  const parts = splitOrder(o);
+  const fresh = parts.find((p) => p.group === parcel.ship_group);
+  if (!fresh) return bad("тази пратка вече не отговаря на продуктите в поръчката");
+  if (parts.length !== (parcel.mixed ? 2 : 1)) return bad(`поръчката сега е ${parts.length === 2 ? "смесена (2 пратки)" : "с 1 пратка"}, а пратката е направена ${parcel.mixed ? "като смесена" : "като единична"}`);
+  if (hasCardMoney(o)) return inLabel === 0 ? null : bad(`платена е с карта, а в товарителницата има ${eur(inLabel)}`);
+  const total = cents(o.total);
+  const sum = parts.reduce((s, p) => s + cents(p.cod), 0);
+  if (sum !== total) return bad(`пратките са общо ${eur(sum)}, а поръчката е ${eur(total)}`);
+  if (cents(fresh.cod) !== cents(parcel.cod_amount)) return bad(`пратката е записана с ${eur(cents(parcel.cod_amount))}, а по поръчката сега е ${eur(cents(fresh.cod))}`);
+  if (inLabel !== cents(fresh.cod)) return bad(`в товарителницата е ${eur(inLabel)}, а трябва ${eur(cents(fresh.cod))}`);
+  if (!parcel.mixed && inLabel !== total) return bad(`в товарителницата е ${eur(inLabel)}, а поръчката е ${eur(total)}`);
   return null;
 }
 
@@ -284,11 +318,11 @@ export function matchOffice(city: string | null | undefined, text: string | null
   const nCity = normOffice(city ?? "");
   const cityIds = new Set(cities.filter((c) => nCity && (normOffice(c.n) === nCity || normOffice(c.e ?? "") === nCity)).map((c) => c.i));
 
-  // A number in the text is taken as an office code only when it is the ONLY number there (a street number "ул. Шипка 1164" next to
-  // it would be a different office) and, when the order names a known city, the office is in that city.
-  const nums = t.match(/\b\d{3,6}\b/g) ?? [];
-  if (nums.length === 1) {
-    const hit = offices.find((o) => o.c === nums[0]);
+  // A number is an office code only when the text SAYS so ("код 1164", "офис №1164", "office 1164") - a bare number is a street /
+  // block number ("ул. Шипка 1164") - only one such code may be there, and when the order names a known city it must be in it.
+  const codes = [...t.matchAll(/(?:код|code|офис|office|№)\s*[:№#]?\s*(\d{3,6})(?!\d)/giu)].map((m) => m[1]);
+  if (new Set(codes).size === 1) {
+    const hit = offices.find((o) => o.c === codes[0]);
     if (hit && (!cityIds.size || cityIds.has(hit.i))) return hit.c;
   }
 

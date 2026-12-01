@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { after } from "next/server";
 import { SITE_ORIGIN } from "./meta-capi";
 import { supabaseAdmin } from "./supabase-admin";
 import type { OrderRow } from "./payment-orders";
@@ -122,6 +123,12 @@ export async function notifyPaidOnce(sb: SupabaseClient, ref: string, meta: Reco
   await notifyDuplicateOrder(ref);   // a PAID card order that repeats another one of the same customer: Telegram / e-mail to the team (never throws)
   const done = await sb.from("orders").update({ notified_at: new Date().toISOString() }).eq("order_ref", ref);
   if (done.error) console.error("[payment-notify] could not mark notified:", done.error.message);
+  // Paid by card = confirmed without a call: its Econt label(s) are made now, like after "Потвърди" (owner, 02.12.2026). After the
+  // answer when there is a request (the webhook must answer Stripe fast); inline otherwise. Never blocks or fails the payment.
+  if (String(order.status) === "confirmed") {
+    const run = async () => { const { autoLabelPaidOrder } = await import("./econt-shipping"); await autoLabelPaidOrder(sb, Number(order.id)); };
+    try { after(run); } catch { await run().catch((e) => console.error("[payment-notify] auto label:", e)); }
+  }
   if (failed.length) await alertTeam(`Платено, но не всичко излезе - ${ref}`, `Не се изпратиха: ${failed.join(", ")}. Поръчката е платена и записана: прати ги ръчно (клиентски имейл, Meta).`);
   return "sent";
 }
