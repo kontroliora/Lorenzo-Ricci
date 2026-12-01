@@ -15,7 +15,12 @@ const STATUS: Record<string, { t: string; fg: string }> = {
 const LABEL: Record<string, string> = { none: "без товарителница", pending: "товарителница: създава се…", created: "товарителница", error: "грешка в товарителницата", cancelled: "товарителницата е анулирана" };
 const btn = (c: string): React.CSSProperties => ({ border: `0.5px solid ${c}`, color: c, background: "transparent", fontSize: 12, padding: "5px 10px", borderRadius: 8, cursor: "pointer" });
 
-function Parcel({ p, order, mode, onNotice }: { p: ParcelView; order: AdminOrder; mode: "off" | "demo" | "live"; onNotice?: (m: string) => void }) {
+// A label error that is about the SETUP (Econt login, env names like ECONT_USER ...) is the owner's business: Коко / Деивид get a plain line.
+const TECH_ERR = /[A-Z][A-Z0-9]*_[A-Z0-9_]{3,}|достъп|акаунт|профил на подател|ECONT_LABELS_MODE|HTTP \d{3}|Неочаквана грешка/i;
+const errFor = (err: string, owner: boolean) => (owner || !TECH_ERR.test(err) ? err : "проблем с настройките на Еконт - кажи на Давид.");
+
+// owner: everything as it was. Коко / Деивид (staff): whose parcel (name + office) only on a MIXED order; no DEMO / setup details.
+function Parcel({ p, order, mode, onNotice, owner, showWho }: { p: ParcelView; order: AdminOrder; mode: "off" | "demo" | "live"; onNotice?: (m: string) => void; owner: boolean; showWho: boolean }) {
   const [pending, start] = useTransition();
   const [msg, setMsg] = useState("");
   const [awb, setAwb] = useState("");
@@ -43,20 +48,20 @@ function Parcel({ p, order, mode, onNotice }: { p: ParcelView; order: AdminOrder
   return (
     <div data-testid={`parcel-${p.ship_group}`} style={{ border: "0.5px solid rgba(255,255,255,0.14)", borderRadius: 8, padding: "9px 11px", display: "flex", flexDirection: "column", gap: 6 }}>
       <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-        <b style={{ fontSize: 12 }}>{WHO[p.ship_group] ?? p.ship_group}</b>
+        {showWho && <b style={{ fontSize: 12 }}>{WHO[p.ship_group] ?? p.ship_group}</b>}
         <span style={{ fontSize: 11, color: st.fg }}>● {st.t}{p.return_kind ? ` (${p.return_kind === "uncollected" ? "непотърсена" : p.return_kind === "refused" ? "отказана при доставка" : p.return_kind})` : ""}</span>
         <span style={{ fontSize: 12, marginLeft: "auto", color: "#fff" }}>{p.paid ? "платено с карта" : `НП €${p.cod_amount.toFixed(2)}`}{p.shipping_amount > 0 ? ` (вкл. доставка €${p.shipping_amount.toFixed(2)})` : ""}</span>
       </div>
       <div style={{ fontSize: 12, color: "rgba(255,255,255,0.7)" }}>{p.items.map((l) => `${String(l.name ?? l.slug ?? "").replace(/^ПОДАРЪК:\s*/, "🎁 ")}${Number(l.quantity ?? l.qty ?? 1) > 1 ? ` ×${l.quantity ?? l.qty}` : ""}`).join(" · ") || "—"}</div>
       <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", fontSize: 12 }}>
-        {p.tracking_number ? <span style={{ fontFamily: "monospace" }}>№ {p.tracking_number}</span> : mode !== "off" ? <span style={{ color: ls === "error" || ls === "cancelled" ? "#F09595" : "rgba(255,255,255,0.5)" }}>{LABEL[ls]}{p.econt_shipment_number && ls === "created" ? ` ${p.econt_shipment_number}` : ""}{p.econt_label_account === "demo" ? " (DEMO)" : ""}</span> : null}
+        {p.tracking_number ? <span style={{ fontFamily: "monospace" }}>№ {p.tracking_number}</span> : mode !== "off" ? <span style={{ color: ls === "error" || ls === "cancelled" ? "#F09595" : "rgba(255,255,255,0.5)" }}>{LABEL[ls]}{p.econt_shipment_number && ls === "created" ? ` ${p.econt_shipment_number}` : ""}{owner && p.econt_label_account === "demo" ? " (DEMO)" : ""}</span> : null}
         {mode !== "off" && ls === "created" && <button disabled={pending} onClick={() => run(() => parcelPdf(p.id), true)} style={btn("#97C459")}>Печат PDF</button>}
         {mode !== "off" && confirmed && p.status === "pending" && (ls === "none" || ls === "error" || ls === "cancelled") && !officePick && <button disabled={pending} onClick={() => run(() => createParcelLabel(p.id, ls === "error"))} style={btn("#fff")}>{ls === "none" ? "Създай товарителница" : ls === "error" ? "Опитай пак" : "Създай отново"}</button>}
         {mode !== "off" && confirmed && p.status === "pending" && unsure && <button disabled={pending} title="Само след като провериш в Еконт, че я няма" onClick={() => { if (confirm("Провери ли в Еконт, че товарителницата НЕ е създадена? Иначе ще има две.")) run(() => createParcelLabel(p.id, true)); }} style={btn("rgba(255,255,255,0.5)")}>Създай отново</button>}
         {mode !== "off" && confirmed && p.status === "pending" && ls === "created" && <button disabled={pending} onClick={() => { if (confirm(`Анулирай товарителница ${p.econt_shipment_number}?`)) run(() => cancelParcelLabel(p.id)); }} style={btn("rgba(255,255,255,0.5)")}>Анулирай</button>}
       </div>
-      {err && (ls === "error" || unsure) && <div data-testid="parcel-label-error" style={{ fontSize: 12, color: "#F09595", fontWeight: 600 }}>Товарителницата не е създадена: {err}</div>}
-      {err && ls === "created" && <div style={{ fontSize: 12, color: "#F09595" }}>{err}</div>}
+      {err && (ls === "error" || unsure) && <div data-testid="parcel-label-error" style={{ fontSize: 12, color: "#F09595", fontWeight: 600 }}>Товарителницата не е създадена: {errFor(err, owner)}</div>}
+      {err && ls === "created" && <div style={{ fontSize: 12, color: "#F09595" }}>{errFor(err, owner)}</div>}
       {mode !== "off" && officePick && confirmed && p.status === "pending" && (
         <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
           {!offices ? (
@@ -91,7 +96,8 @@ function Parcel({ p, order, mode, onNotice }: { p: ParcelView; order: AdminOrder
   );
 }
 
-export function ParcelsBox({ order, mode, onNotice }: { order: AdminOrder; mode: "off" | "demo" | "live"; onNotice?: (m: string) => void }) {
+export function ParcelsBox({ order, mode, onNotice, role }: { order: AdminOrder; mode: "off" | "demo" | "live"; onNotice?: (m: string) => void; role?: string }) {
+  const staff = role === "fulfillment";
   const parcels = order.shipments ?? [];
   if (!parcels.length) return null;
   return (
@@ -99,7 +105,7 @@ export function ParcelsBox({ order, mode, onNotice }: { order: AdminOrder; mode:
       <span style={{ color: "rgba(255,255,255,0.45)", fontSize: 10, letterSpacing: "0.16em", textTransform: "uppercase" }}>
         {parcels.length > 1 ? "Пратки · смесена поръчка (2 отделни пратки)" : "Пратка"}
       </span>
-      {parcels.map((p) => <Parcel key={p.id} p={p} order={order} mode={mode} onNotice={onNotice} />)}
+      {parcels.map((p) => <Parcel key={p.id} p={p} order={order} mode={mode} onNotice={onNotice} owner={role === "owner"} showWho={!staff || parcels.length > 1} />)}
     </div>
   );
 }

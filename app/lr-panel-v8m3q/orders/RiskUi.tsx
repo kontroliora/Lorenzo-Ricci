@@ -55,6 +55,10 @@ export function RiskPanel({
   if (!order.phone) return null;
   const level = riskLevel(risk);
   const ext = externalLine(risk, extConfigured);
+  // Коко / Деивид see the Nekorekten line only when it is a real result: no "не е настроена (… API_KEY)", no "недостъпна", no
+  // technical error in the ⓘ - those are for the owner (02.12.2026).
+  const extShown = role === "owner" || (extConfigured && !ext.down);
+  const extTitle = role === "owner" ? ext.title : undefined;
   const flagged = !!risk?.manual?.flagged;
   const canReport = role === "owner" && isReturn(order.status);
 
@@ -96,14 +100,14 @@ export function RiskPanel({
               </div>
             ))}
             {risk.manual?.flagged && <div>Ръчно маркиран{risk.manual.by ? ` от ${whoName(risk.manual.by)}` : ""}{risk.manual.at ? `, ${bgDate(risk.manual.at)}` : ""}: „{risk.manual.note}“</div>}
-            <div title={ext.title} style={{ color: ext.down ? "#FAC775" : "#F7D0D0", cursor: ext.title ? "help" : undefined }}>{ext.text}{ext.title ? " ⓘ" : ""}</div>
+            {extShown && <div title={extTitle} style={{ color: ext.down ? "#FAC775" : "#F7D0D0", cursor: extTitle ? "help" : undefined }}>{ext.text}{extTitle ? " ⓘ" : ""}</div>}
           </div>
           {controls}
         </div>
       ) : (
         <div style={{ borderTop: "0.5px solid rgba(255,255,255,0.08)", paddingTop: 8 }}>
-          <div title={ext.title} style={{ color: level === "warn" ? "#F8C58A" : ext.down ? "#FAC775" : "rgba(255,255,255,0.45)", fontSize: 11.5, cursor: ext.title ? "help" : undefined }}>
-            {ext.text}{ext.title ? " ⓘ" : ""}{level === "warn" ? " — нямаме наши непотърсени/отказани пратки" : ""}
+          <div title={extTitle} style={{ color: level === "warn" ? "#F8C58A" : ext.down ? "#FAC775" : "rgba(255,255,255,0.45)", fontSize: 11.5, cursor: extTitle ? "help" : undefined }}>
+            {extShown ? ext.text : ""}{extShown && extTitle ? " ⓘ" : ""}{level === "warn" ? `${extShown ? " — " : ""}нямаме наши непотърсени/отказани пратки` : ""}
             {risk?.manual && !risk.manual.flagged ? ` · маркировката е премахната (${whoName(risk.manual.by)}): „${risk.manual.note}“` : ""}
           </div>
           {controls}

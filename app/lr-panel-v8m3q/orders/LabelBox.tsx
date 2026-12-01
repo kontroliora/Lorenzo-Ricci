@@ -17,7 +17,10 @@ const btn = (border: string, color: string): React.CSSProperties => ({
   border: `0.5px solid ${border}`, color, background: "transparent", fontSize: 12, padding: "6px 12px", borderRadius: 8, cursor: "pointer",
 });
 
-export function LabelBox({ order, mode, onNotice }: { order: AdminOrder; mode: "demo" | "live"; onNotice?: (m: string) => void }) {
+// owner only: the DEMO badge and setup errors (Econt login, env names); Коко / Деивид get a plain line instead (02.12.2026).
+const TECH_ERR = /[A-Z][A-Z0-9]*_[A-Z0-9_]{3,}|достъп|акаунт|профил на подател|HTTP \d{3}|Неочаквана грешка/i;
+export function LabelBox({ order, mode, onNotice, role }: { order: AdminOrder; mode: "demo" | "live"; onNotice?: (m: string) => void; role?: string }) {
+  const owner = role === "owner";
   const [pending, start] = useTransition();
   const [msg, setMsg] = useState("");
   const [offices, setOffices] = useState<{ c: string; n: string; a: string }[] | null>(null);
@@ -57,7 +60,7 @@ export function LabelBox({ order, mode, onNotice }: { order: AdminOrder; mode: "
         <span style={{ background: badge.bg, color: badge.fg, fontSize: 11, padding: "3px 9px", borderRadius: 20, fontWeight: st === "cancelled" ? 700 : 400 }}>
           {st === "cancelled" ? "⚠ " : ""}{badge.text}
         </span>
-        {mode === "demo" && <span title="demo.econt.com: тестова, не е истинска пратка" style={{ color: "#FAC775", fontSize: 10, letterSpacing: "0.12em" }}>DEMO</span>}
+        {owner && mode === "demo" && <span title="demo.econt.com: тестова, не е истинска пратка" style={{ color: "#FAC775", fontSize: 10, letterSpacing: "0.12em" }}>DEMO</span>}
         {num && <span style={{ fontFamily: "monospace", fontSize: 13, color: st === "cancelled" ? "rgba(255,255,255,0.4)" : "#fff", textDecoration: st === "cancelled" ? "line-through" : "none" }}>{num}</span>}
         {st === "created" && num && (
           <button disabled={pending} onClick={() => act(() => labelPdf(order.id), true)} style={btn("#3B6D11", "#97C459")}>🖨 Печат PDF</button>
@@ -77,7 +80,7 @@ export function LabelBox({ order, mode, onNotice }: { order: AdminOrder; mode: "
       </div>
 
       {st === "cancelled" && <p style={{ color: "#F09595", fontSize: 12, margin: "8px 0 0", fontWeight: 600 }}>Не пакетирай: поръчката е отказана и товарителницата е анулирана в Еконт.</p>}
-      {order.econt_label_error && <p style={{ color: "#F09595", fontSize: 12, margin: "8px 0 0" }}>{order.econt_label_error}</p>}
+      {order.econt_label_error && <p style={{ color: "#F09595", fontSize: 12, margin: "8px 0 0" }}>{owner || !TECH_ERR.test(order.econt_label_error) ? order.econt_label_error : "Проблем с настройките на Еконт - кажи на Давид."}</p>}
 
       {officeUnknown && order.status === "confirmed" && (
         <div style={{ marginTop: 8, display: "flex", flexDirection: "column", gap: 6 }}>

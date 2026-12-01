@@ -293,10 +293,10 @@ export function OrderCard({
       {/* Econt label: number, print, status, error + retry (every role that sees the order) */}
       {/* parcels (01.12.2026): a mixed order always shows its two parcels; a one-parcel order its label box while labels are on */}
       {(order.shipments?.length ?? 0) > 1
-        ? <ParcelsBox order={order} mode={labelsMode} onNotice={onNotice} />
+        ? <ParcelsBox order={order} mode={labelsMode} onNotice={onNotice} role={role} />
         : labelsMode !== "off" && !ro && !order.is_international && ((order.shipments?.length ?? 0) === 1
-          ? <ParcelsBox order={order} mode={labelsMode} onNotice={onNotice} />
-          : <LabelBox order={order} mode={labelsMode} onNotice={onNotice} />)}
+          ? <ParcelsBox order={order} mode={labelsMode} onNotice={onNotice} role={role} />
+          : <LabelBox order={order} mode={labelsMode} onNotice={onNotice} role={role} />)}
 
       {/* Непотърсени: waiting at the customer's Econt office since day 3+ (o.pickups, set by the page; Коко / Деивид: only his parcel) */}
       {(order.pickups ?? []).map((p) => (
