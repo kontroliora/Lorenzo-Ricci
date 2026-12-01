@@ -1,3 +1,4 @@
+import { redirect } from "next/navigation";
 import { AdminNav } from "@/components/admin/AdminNav";
 import { logout } from "../actions";
 import { getOrders, getCustomerHistories, getStatusLog } from "@/lib/orders";
@@ -20,14 +21,17 @@ import type { CustomerRisk } from "@/lib/customer-risk-shared";
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";   // risk-actions use undici's ProxyAgent (lib/nekorekten.ts)
 
-export default async function OrdersPage({ searchParams }: { searchParams: Promise<{ m?: string }> }) {
-  const { m } = await searchParams;
-  const initialMarket = m === "ro" ? "ro" : m === "bg" ? "bg" : "all";
+export default async function OrdersPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  // Status + filters live in the URL (?status=to_call&pay=card&flags=repeat&m=ro); the board parses them (FiltersButton.tsx).
+  const sp = await searchParams;
+  const query = Object.fromEntries(Object.entries(sp).map(([k, v]) => [k, Array.isArray(v) ? v[0] : v]));
   // Was 150 — with >150 orders the oldest (stuck new/confirmed) fell off the
   // panel entirely. Raised so every order shows; paginate properly when it grows.
   // A card payment Stripe has but the board does not (missed webhook) is written first, so nobody ships a paid order as COD.
   const session = await getAdminSession().catch(() => null);
-  const role = session?.role ?? "employee";
+  const role: string = session?.role ?? "employee";
+  // Коко works only on "За пращане днес" (owner, 01.12.2026); the middleware already sends him there, this is the second lock.
+  if (role === "fulfillment") redirect("/lr-panel-v8m3q/za-prashtane");
   if ((process.env.STRIPE_SECRET_KEY ?? "").trim()) await reconcileBeforePanel(supabaseAdmin());
   const ordersRaw = await getOrders(1000);
   // Fulfillment role: hide orders that contain ONLY women's-collection jewelry.
@@ -74,7 +78,7 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
       <AdminNav role={session?.role} />
 
       {/* Summary counters + filterable list */}
-      <OrdersBoard orders={orders} histories={histories} log={log} nowMs={nowMs} initialMarket={initialMarket} carts={carts} stuck={stuck} stripeKey={stripeKey} role={role} labelsMode={labelMode()} risk={risk} extConfigured={nekorektenConfigured()} />
+      <OrdersBoard orders={orders} histories={histories} log={log} nowMs={nowMs} query={query} carts={carts} stuck={stuck} stripeKey={stripeKey} role={role} labelsMode={labelMode()} risk={risk} extConfigured={nekorektenConfigured()} />
     </div>
   );
 }

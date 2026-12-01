@@ -4,7 +4,7 @@
 --
 -- One row per group of orders; the label of an order takes the sender of ITS group (lib/econt-shipping.ts):
 --   main           - every order that is NOT women's-jewellery-only (mixed orders too)  -> Коко, Еконт София Княжево (1164)
---   womens_jewelry - women's-jewellery-only orders                                       -> Павел, Еконт Бургас Роял (8020)
+--   womens_jewelry - women's-jewellery-only orders                                       -> Деивид, Еконт Ракитово (4640) (was Павел, Роял 8020 until 01.12.2026)
 --   chronobg       - CHRONOBG orders (always the CHRONOBG Econt account)                 -> office not set yet
 -- No office / name / phone = the label is an error "Няма зададен подател за тази група". Never a fallback to another group.
 -- sender_name / sender_phone = the person who hands the parcel over (Econt "упълномощено лице"); the company itself comes from
@@ -29,7 +29,7 @@ REVOKE ALL ON shipping_senders FROM anon, authenticated;   -- only the server (s
 -- Seed: offices confirmed by the owner; names / phones are filled in the panel (empty = labels of that group stop with an error).
 INSERT INTO shipping_senders (sender_group, econt_office_code, sender_name, sender_phone, econt_account, updated_by) VALUES
   ('main',           '1164', NULL, NULL, 'lr',       'migration'),
-  ('womens_jewelry', '8020', NULL, NULL, 'lr',       'migration'),
+  ('womens_jewelry', '4640', NULL, NULL, 'lr',       'migration'),
   ('chronobg',       NULL,   NULL, NULL, 'chronobg', 'migration')
 ON CONFLICT (sender_group) DO NOTHING;
 

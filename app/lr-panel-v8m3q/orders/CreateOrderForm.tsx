@@ -6,6 +6,9 @@ import { calcBundleDiscount, bundleLineText } from "@/lib/bundles";
 import { opoGroupOf } from "@/lib/one-plus-one";
 import { isOnSale, eurText } from "@/lib/price";
 import type { Product } from "@/lib/types";
+import type { AdminOrder } from "@/lib/orders";
+import { variantsOf } from "@/lib/product-variants";
+import { bgShippingCost } from "@/lib/shipping-rules";
 import { createManualOrder } from "./actions";
 
 const field: React.CSSProperties = {
@@ -17,24 +20,57 @@ const label: React.CSSProperties = {
   textTransform: "uppercase", marginBottom: 6,
 };
 
-export function CreateOrderForm({ onClose }: { onClose: () => void }) {
+// "Създай подобна" (owner, 29.11.2026): the form opens filled from an existing order. Only what the catalogue still sells is
+// copied (slug + quantity; prices are TODAY's, as for any manual order); gift lines and lines without a known product are
+// listed under the products instead, so nothing disappears silently.
+export function draftFromOrder(o: AdminOrder) {
+  const items: { slug: string; quantity: number }[] = [];
+  const skipped: string[] = [];
+  for (const it of o.items ?? []) {
+    const slug = String(it.slug ?? "");
+    const qty = Math.max(1, Number(it.quantity ?? it.qty ?? 1) || 1);
+    if (it.gift) { skipped.push(`${it.name ?? slug} (подарък)`); continue; }
+    if (!slug || !products.some((p) => p.slug === slug)) { skipped.push(String(it.name ?? slug ?? "?")); continue; }
+    const same = items.find((x) => x.slug === slug);
+    if (same) same.quantity += qty; else items.push({ slug, quantity: qty });
+  }
+  const home = o.courier === "home" || /адрес/i.test(o.shipping_method ?? "");
+  const ship = Number(o.shipping_cost) || 0;
+  return {
+    name: o.name ?? "", phone: o.phone ?? "", email: o.email ?? "", city: o.city ?? "",
+    courier: (home ? "home" : "econt") as "econt" | "home",
+    address: o.address ?? "",
+    items, skipped,
+    shipping: ship > 0 ? ship.toFixed(2) : "",   // "" = безплатна
+    ref: o.order_ref ?? `#${o.id}`,
+  };
+}
+
+export function CreateOrderForm({ onClose, from }: { onClose: () => void; from?: AdminOrder }) {
+  const draft = from ? draftFromOrder(from) : null;
   const [pending, start] = useTransition();
   const [msg, setMsg]         = useState("");
-  const [name, setName]       = useState("");
-  const [phone, setPhone]     = useState("");
-  const [city, setCity]       = useState("");
-  const [courier, setCourier] = useState<"econt" | "home">("econt");
-  const [address, setAddress] = useState("");
+  const [name, setName]       = useState(draft?.name ?? "");
+  const [phone, setPhone]     = useState(draft?.phone ?? "");
+  const [email, setEmail]     = useState(draft?.email ?? "");
+  const [city, setCity]       = useState(draft?.city ?? "");
+  const [courier, setCourier] = useState<"econt" | "home">(draft?.courier ?? "econt");
+  const [address, setAddress] = useState(draft?.address ?? "");
   // Only slug + quantity live in state. Every price is derived below from the live
   // catalogue, so the form can never show (or send) a price the shop isn't charging.
-  const [items, setItems]     = useState<{ slug: string; quantity: number }[]>([]);
+  const [items, setItems]     = useState<{ slug: string; quantity: number }[]>(draft?.items ?? []);
   const [total, setTotal]     = useState("");
   const [manualTotal, setManualTotal] = useState(false);
+  // Доставка: "" = безплатна, иначе сумата, която клиентът плаща за куриера (влиза в наложения платеж).
+  const [paidShipping, setPaidShipping] = useState(!!draft?.shipping);
+  const [shipping, setShipping] = useState(draft?.shipping ?? "");
   const [notes, setNotes]     = useState("");
   const [status, setStatus]   = useState<"new" | "confirmed">("new");
   // Замяна по рекламация: клиентът не плаща нищо, но стоката реално излиза.
   const [replacement, setReplacement] = useState(false);
-  const [replacesRef, setReplacesRef] = useState("");
+  const [replacesRef, setReplacesRef] = useState(draft?.ref ?? "");
+  // Имейл потвърждение към клиента: само при отметка (по подразбиране изключено).
+  const [sendEmail, setSendEmail] = useState(false);
 
   // The same prices the website shows: the catalogue already carries the 1+1 fixed
   // prices (lib/products.ts), and this hook layers today's sale overrides on top
@@ -74,12 +110,26 @@ export function CreateOrderForm({ onClose }: { onClose: () => void }) {
   };
   const setQty = (slug: string, q: number) =>
     setItems((cur) => q < 1 ? cur.filter((i) => i.slug !== slug) : cur.map((i) => i.slug === slug ? { ...i, quantity: q } : i));
+  // Смяна на вариант (Злато -> Черно): the line keeps its quantity; if that variant is already in the basket the two merge.
+  const swapVariant = (slug: string, to: string) =>
+    setItems((cur) => {
+      if (slug === to) return cur;
+      const line = cur.find((i) => i.slug === slug);
+      if (!line) return cur;
+      const rest = cur.filter((i) => i.slug !== slug);
+      return rest.some((i) => i.slug === to)
+        ? rest.map((i) => i.slug === to ? { ...i, quantity: i.quantity + line.quantity } : i)
+        : cur.map((i) => i.slug === slug ? { ...i, slug: to } : i);
+    });
+
+  const shipNum = paidShipping && shipping.trim() && !isNaN(parseFloat(shipping)) ? Math.max(0, parseFloat(shipping)) : 0;
+  const cod = Math.round((totalNum + shipNum) * 100) / 100;
 
   const submit = () => start(async () => {
     setMsg("");
     if (replacement && !replacesRef.trim()) { setMsg("Напиши номера на старата поръчка (напр. LR-AB12CD)."); return; }
     const r = await createManualOrder({
-      name, phone, city, courier, address,
+      name, phone, email, city, courier, address,
       items: lines.map((l) => ({
         slug: l.product.slug, name: l.product.name, sku: l.product.sku,
         price: l.product.price, currency: l.product.currency, quantity: l.quantity,
@@ -88,9 +138,12 @@ export function CreateOrderForm({ onClose }: { onClose: () => void }) {
       // when the owner typed one, so a discount they meant is never overwritten.
       total: replacement ? 0 : (manualTotal ? totalNum : null),
       replacementFor: replacement ? replacesRef.trim() : null,
+      shippingCost: replacement ? 0 : shipNum,
+      createdFrom: draft?.ref ?? null,
+      sendEmail: sendEmail && !!email.trim(),
       notes, status,
     });
-    if (r.ok) onClose();
+    if (r.ok) { if (r.warning) window.alert(`${r.message}. ${r.warning}`); onClose(); }
     else setMsg(r.message);
   });
 
@@ -104,7 +157,7 @@ export function CreateOrderForm({ onClose }: { onClose: () => void }) {
         style={{ width: "100%", maxWidth: 460, background: "#0d1220", border: "0.5px solid rgba(255,255,255,0.12)", borderRadius: 14, padding: "20px 22px", display: "flex", flexDirection: "column", gap: 14 }}
       >
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-          <span style={{ color: "#fff", fontSize: 16, fontWeight: 500 }}>+ Създай ръчна поръчка</span>
+          <span style={{ color: "#fff", fontSize: 16, fontWeight: 500 }}>{draft ? `Създай подобна на ${draft.ref}` : "+ Създай ръчна поръчка"}</span>
           <button onClick={onClose} style={{ background: "none", border: "none", color: "rgba(255,255,255,0.4)", fontSize: 22, cursor: "pointer", lineHeight: 1 }}>×</button>
         </div>
 
@@ -115,6 +168,10 @@ export function CreateOrderForm({ onClose }: { onClose: () => void }) {
         <div style={{ display: "flex", gap: 10 }}>
           <div style={{ flex: 1 }}><span style={label}>Телефон</span><input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="0888 123 456" inputMode="tel" style={field} /></div>
           <div style={{ flex: 1 }}><span style={label}>Град</span><input value={city} onChange={(e) => setCity(e.target.value)} placeholder="София" style={field} /></div>
+        </div>
+        <div>
+          <span style={label}>Имейл (по желание)</span>
+          <input value={email} onChange={(e) => setEmail(e.target.value.trim())} placeholder="klient@abv.bg" inputMode="email" style={field} />
         </div>
 
         <div>
@@ -144,12 +201,22 @@ export function CreateOrderForm({ onClose }: { onClose: () => void }) {
               </option>
             ))}
           </select>
+          {draft && draft.skipped.length > 0 && (
+            <p style={{ color: "#FAC775", fontSize: 11, margin: "8px 0 0", lineHeight: 1.45 }}>
+              ⚠ Не са копирани (няма ги в каталога или са подарък): {draft.skipped.join(", ")}. Добави ги ръчно, ако трябват.
+            </p>
+          )}
           {lines.length > 0 && (
             <div style={{ display: "flex", flexDirection: "column", gap: 6, marginTop: 8 }}>
               {lines.map(({ product: p, quantity }) => (
                 <div key={p.slug} style={{ display: "flex", alignItems: "center", gap: 8, background: "rgba(255,255,255,0.03)", borderRadius: 8, padding: "6px 10px" }}>
-                  <span style={{ flex: 1, color: "#fff", fontSize: 13 }}>
-                    {p.name}
+                  <span style={{ flex: 1, color: "#fff", fontSize: 13, minWidth: 0 }}>
+                    {variantsOf(p.slug).length > 1 ? (
+                      <select value={p.slug} onChange={(e) => swapVariant(p.slug, e.target.value)} title="Смени варианта"
+                        style={{ background: "rgba(255,255,255,0.06)", border: "0.5px solid rgba(255,255,255,0.18)", borderRadius: 6, color: "#fff", fontSize: 13, padding: "3px 6px", maxWidth: "100%", cursor: "pointer" }}>
+                        {variantsOf(p.slug).map((v) => <option key={v.slug} value={v.slug} style={{ color: "#000" }}>{v.name}</option>)}
+                      </select>
+                    ) : p.name}
                     {opoGroupOf(p.slug) && (
                       <span style={{ color: "#C9A7F5", fontSize: 10, marginLeft: 6, letterSpacing: "0.08em" }}>1+1</span>
                     )}
@@ -204,7 +271,7 @@ export function CreateOrderForm({ onClose }: { onClose: () => void }) {
 
         <div style={{ display: replacement ? "none" : "block" }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
-            <span style={label}>Сума за наложен платеж</span>
+            <span style={label}>Сума за стоката</span>
             {manualTotal && (
               <button onClick={() => setManualTotal(false)}
                 style={{ background: "none", border: "none", color: "#85B7EB", fontSize: 10, letterSpacing: "0.1em", textTransform: "uppercase", cursor: "pointer", padding: 0 }}>
@@ -230,6 +297,33 @@ export function CreateOrderForm({ onClose }: { onClose: () => void }) {
           )}
         </div>
 
+        <div style={{ display: replacement ? "none" : "block" }}>
+          <span style={label}>Доставка</span>
+          <div style={{ display: "flex", gap: 8 }}>
+            {([[false, "Безплатна"], [true, "Платена от клиента"]] as const).map(([v, lbl]) => (
+              <button key={lbl} onClick={() => { setPaidShipping(v); if (v && !shipping) setShipping(bgShippingCost(0, courier).toFixed(2)); }}
+                style={{ flex: 1, padding: "9px 10px", borderRadius: 8, fontSize: 12, cursor: "pointer",
+                  border: `1px solid ${paidShipping === v ? "#85B7EB" : "rgba(255,255,255,0.12)"}`,
+                  background: paidShipping === v ? "rgba(133,183,235,0.12)" : "rgba(255,255,255,0.04)",
+                  color: paidShipping === v ? "#85B7EB" : "rgba(255,255,255,0.6)" }}>
+                {lbl}
+              </button>
+            ))}
+          </div>
+          {paidShipping && (
+            <input value={shipping} onChange={(e) => setShipping(e.target.value)} placeholder="4.25" inputMode="decimal" style={{ ...field, marginTop: 8 }} />
+          )}
+          <p style={{ color: "rgba(255,255,255,0.75)", fontSize: 12, margin: "8px 0 0" }}>
+            Наложен платеж: <b>{cod.toFixed(2)} €</b>{shipNum > 0 ? ` (стока ${totalNum.toFixed(2)} € + доставка ${shipNum.toFixed(2)} €)` : ""}
+          </p>
+        </div>
+
+        {draft && (
+          <p style={{ color: "rgba(255,255,255,0.45)", fontSize: 11, margin: 0 }}>
+            В бележката автоматично се записва „Създадена от {draft.ref}“.
+          </p>
+        )}
+
         <div>
           <span style={label}>Бележка</span>
           <input value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="напр. от Viber / Instagram" style={field} />
@@ -249,6 +343,11 @@ export function CreateOrderForm({ onClose }: { onClose: () => void }) {
             ))}
           </div>
         </div>
+
+        <label style={{ display: "flex", alignItems: "center", gap: 8, color: email.trim() ? "rgba(255,255,255,0.75)" : "rgba(255,255,255,0.35)", fontSize: 12, cursor: email.trim() ? "pointer" : "default" }}>
+          <input type="checkbox" checked={sendEmail && !!email.trim()} disabled={!email.trim()} onChange={(e) => setSendEmail(e.target.checked)} />
+          Изпрати имейл потвърждение на клиента{email.trim() ? "" : " (няма имейл)"}
+        </label>
 
         {msg && <p style={{ color: "#F09595", fontSize: 12, margin: 0 }}>{msg}</p>}
 

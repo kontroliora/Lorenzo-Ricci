@@ -1,9 +1,12 @@
 "use client";
+import { useState, useTransition } from "react";
 import type { RevenueData, RevenuePeriod, ComplaintPeriod } from "@/lib/revenue";
 import { EUR_RON } from "@/lib/ro/config";
 import type { ProductRevenue } from "@/lib/revenue-products";
 import { ProductRevenueBlock } from "./ProductRevenueBlock";
 import type { SpendPeriods, SpendSource } from "@/lib/roas";
+import type { FinanceSummary, FinanceSettings, PeriodTax } from "@/lib/finance";
+import { saveFinanceSettingsAction } from "./actions";
 
 const eur2 = (n: number) => "€" + Number(n ?? 0).toLocaleString("bg-BG", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const eur0 = (n: number) => "€" + Math.round(Number(n ?? 0)).toLocaleString("bg-BG");
@@ -18,7 +21,7 @@ const sumPeriods = (bg: RevenuePeriod, ro?: RevenuePeriod): RevenuePeriod => ({
   count: bg.count + (ro?.count ?? 0),
 });
 
-export function RevenueBoard({ data, products, spend }: { data: RevenueData; products?: ProductRevenue | null; spend?: SpendPeriods | null }) {
+export function RevenueBoard({ data, products, spend, finance }: { data: RevenueData; products?: ProductRevenue | null; spend?: SpendPeriods | null; finance?: FinanceSummary | null }) {
   const cur = sumPeriods(data.current_month, data.ro?.current_month);
   const last = sumPeriods(data.last_month, data.ro?.last_month);
   const all = sumPeriods(data.all_time, data.ro?.all_time);
@@ -124,6 +127,9 @@ export function RevenueBoard({ data, products, spend }: { data: RevenueData; pro
         </div>
       )}
 
+      {/* ── Tax & net profit section ──────────────────────────────────────── */}
+      {finance && <TaxSection finance={finance} cur={cur} last={last} all={all} />}
+
       {/* Breakdown — current month */}
       <div style={{ background: "rgba(255,255,255,0.03)", border: "0.5px solid rgba(255,255,255,0.1)", borderRadius: 10, padding: "13px 16px" }}>
         <div style={{ color: "rgba(255,255,255,0.4)", fontSize: 10, letterSpacing: "0.14em", textTransform: "uppercase", marginBottom: 10 }}>Разбивка · текущ месец</div>
@@ -187,6 +193,280 @@ export function RevenueBoard({ data, products, spend }: { data: RevenueData; pro
     </main>
   );
 }
+
+// ── Formatting helpers (space thousands, NO period) ───────────────────────────
+const taxEur = (n: number) => "€" + Math.round(Math.abs(n)).toLocaleString("bg-BG");
+const taxEurSigned = (n: number, forceSign = false) => {
+  if (n < 0) return "−" + taxEur(n);
+  return (forceSign ? "+" : "") + taxEur(n);
+};
+
+// ── Tax section ───────────────────────────────────────────────────────────────
+
+const VAT_THRESHOLD = 51_130;
+
+function TaxSection({ finance, cur, last, all }: {
+  finance: FinanceSummary;
+  cur: RevenuePeriod;
+  last: RevenuePeriod;
+  all: RevenuePeriod;
+}) {
+  const [showSettings, setShowSettings] = useState(false);
+  const [settingsKey, setSettingsKey] = useState(0);
+
+  const pct = finance.settings.vat_rate;
+  const corpPct = finance.settings.corporate_tax_rate;
+  const divPct = finance.settings.dividend_tax_rate;
+
+  // VAT threshold tracker
+  const ytd = finance.ytd_taxable_revenue;
+  const thresholdPct = Math.min((ytd / VAT_THRESHOLD) * 100, 100);
+  const isRegistered = finance.settings.vat_registered;
+  const over80 = !isRegistered && ytd >= VAT_THRESHOLD * 0.8;
+  const overThreshold = !isRegistered && ytd >= VAT_THRESHOLD;
+
+  const missingCount = finance.missing_cost_names.length;
+
+  const labels = ["Текущ месец", "Минал месец", "От началото"] as const;
+  const periods: PeriodTax[] = [finance.current_month, finance.last_month, finance.all_time];
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+      {/* Missing costs warning */}
+      {missingCount > 0 && (
+        <div style={{ background: "rgba(250,199,117,0.08)", border: "0.5px solid rgba(250,199,117,0.4)", borderRadius: 10, padding: "10px 14px", display: "flex", alignItems: "flex-start", gap: 8 }}>
+          <span style={{ color: "#FAC775", fontSize: 14 }}>⚠</span>
+          <span style={{ color: "rgba(255,255,255,0.75)", fontSize: 12 }}>
+            <b style={{ color: "#FAC775" }}>{missingCount} {missingCount === 1 ? "продукт" : "продукта"} без доставна цена</b> – печалбата е завишена.{" "}
+            <a href="/lr-panel-v8m3q/inventory" style={{ color: "#85B7EB", textDecoration: "underline" }}>Въведи в Инвентар →</a>
+          </span>
+        </div>
+      )}
+
+      {/* Section header */}
+      <div style={{ background: "rgba(255,255,255,0.03)", border: "0.5px solid rgba(255,255,255,0.1)", borderRadius: 10, padding: "13px 16px" }}>
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: showSettings ? 12 : 0 }}>
+          <div style={{ color: "rgba(255,255,255,0.4)", fontSize: 10, letterSpacing: "0.14em", textTransform: "uppercase" }}>
+            Данъци и чиста печалба
+          </div>
+          <button
+            onClick={() => { setShowSettings((v) => !v); setSettingsKey((k) => k + 1); }}
+            title="Данъчни настройки"
+            style={{ background: showSettings ? "rgba(250,199,117,0.15)" : "rgba(255,255,255,0.06)", border: `0.5px solid ${showSettings ? "rgba(250,199,117,0.4)" : "rgba(255,255,255,0.12)"}`, borderRadius: 7, padding: "5px 10px", color: showSettings ? "#FAC775" : "rgba(255,255,255,0.5)", fontSize: 13, cursor: "pointer", display: "flex", alignItems: "center", gap: 5 }}
+          >
+            ⚙ <span style={{ fontSize: 11, letterSpacing: "0.1em", textTransform: "uppercase" }}>Настройки</span>
+          </button>
+        </div>
+
+        {showSettings && (
+          <FinanceSettingsPanel
+            key={settingsKey}
+            initial={finance.settings}
+            onSaved={() => setShowSettings(false)}
+          />
+        )}
+      </div>
+
+      {/* 3 waterfall cards */}
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: 10 }}>
+        {periods.map((p, i) => (
+          <TaxWaterfallCard
+            key={labels[i]}
+            label={labels[i]}
+            p={p}
+            vatPct={pct}
+            corpPct={corpPct}
+            divPct={divPct}
+            vatRegistered={isRegistered}
+          />
+        ))}
+      </div>
+
+      {/* VAT threshold tracker */}
+      <div style={{
+        background: overThreshold ? "rgba(239,68,68,0.08)" : over80 ? "rgba(245,158,11,0.08)" : "rgba(255,255,255,0.03)",
+        border: `0.5px solid ${overThreshold ? "rgba(239,68,68,0.4)" : over80 ? "rgba(245,158,11,0.4)" : "rgba(255,255,255,0.1)"}`,
+        borderRadius: 10, padding: "13px 16px",
+      }}>
+        <div style={{ color: "rgba(255,255,255,0.4)", fontSize: 10, letterSpacing: "0.14em", textTransform: "uppercase", marginBottom: 8 }}>
+          ДДС праг 2026 · облагаем оборот от 01.01
+        </div>
+        <div style={{ display: "flex", alignItems: "baseline", gap: 8, marginBottom: 6 }}>
+          <span style={{ color: overThreshold ? "#F87171" : over80 ? "#FBBF24" : "#FAC775", fontSize: 22, fontWeight: 500 }}>
+            {taxEur(ytd)}
+          </span>
+          <span style={{ color: "rgba(255,255,255,0.4)", fontSize: 12 }}>
+            от €{VAT_THRESHOLD.toLocaleString("bg-BG")} · {Math.round(thresholdPct)}%
+          </span>
+        </div>
+        <div style={{ height: 8, background: "rgba(255,255,255,0.08)", borderRadius: 4, overflow: "hidden", marginBottom: 6 }}>
+          <div style={{
+            height: "100%", borderRadius: 4,
+            width: `${thresholdPct}%`,
+            background: overThreshold ? "#EF4444" : over80 ? "#F59E0B" : "#4ADE80",
+            transition: "width 0.4s ease",
+          }} />
+        </div>
+        {overThreshold && (
+          <div style={{ color: "#F87171", fontSize: 12 }}>
+            ⚠ Прагът е надхвърлен — регистрацията по ДДС е задължителна в 7-дневен срок
+          </div>
+        )}
+        {over80 && !overThreshold && (
+          <div style={{ color: "#FBBF24", fontSize: 12 }}>
+            ⚠ Приближаваш ДДС прага — над 80%. Следи внимателно оборота.
+          </div>
+        )}
+        {isRegistered && (
+          <div style={{ color: "rgba(255,255,255,0.35)", fontSize: 11 }}>Регистриран по ДДС{finance.settings.vat_registration_date ? ` от ${finance.settings.vat_registration_date}` : ""}.</div>
+        )}
+      </div>
+
+      <div style={{ color: "rgba(255,255,255,0.3)", fontSize: 11, lineHeight: 1.6 }}>
+        Корпоративният данък е годишен — месечната стойност е ориентировъчна. Дивидентът се облага при разпределяне.
+      </div>
+    </div>
+  );
+}
+
+// ── Waterfall card ────────────────────────────────────────────────────────────
+
+function TaxWaterfallCard({ label, p, vatPct, corpPct, divPct, vatRegistered }: {
+  label: string; p: PeriodTax;
+  vatPct: number; corpPct: number; divPct: number;
+  vatRegistered: boolean;
+}) {
+  const isLoss = p.profit_before_tax < 0;
+  const netColor = p.net_to_owner >= 0 ? "#4ADE80" : "#F87171";
+
+  const Row = ({ lbl, val, sub, dim }: { lbl: string; val: string; sub?: string; dim?: boolean }) => (
+    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", padding: "3px 0", borderBottom: "0.5px solid rgba(255,255,255,0.05)" }}>
+      <span style={{ color: dim ? "rgba(255,255,255,0.3)" : "rgba(255,255,255,0.65)", fontSize: 12 }}>{lbl}</span>
+      <span style={{ color: dim ? "rgba(255,255,255,0.3)" : "rgba(255,255,255,0.8)", fontSize: 12, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>
+        {val}{sub && <span style={{ color: "rgba(255,255,255,0.3)", fontSize: 10, marginLeft: 4 }}>{sub}</span>}
+      </span>
+    </div>
+  );
+
+  return (
+    <div style={{ background: "rgba(255,255,255,0.04)", borderRadius: 10, padding: "14px 16px" }}>
+      <div style={{ color: "rgba(255,255,255,0.4)", fontSize: 10, textTransform: "uppercase", letterSpacing: "0.08em", marginBottom: 10 }}>{label}</div>
+
+      <Row lbl="Оборот бруто" val={taxEur(p.gross_revenue)} />
+      {vatRegistered && <Row lbl={`−ДДС (${vatPct}%)`} val={`−${taxEur(p.vat)}`} sub={`= ${taxEur(p.net_revenue)} нето`} />}
+      <Row lbl="−Стока (COGS)" val={p.cogs > 0 ? `−${taxEur(p.cogs)}` : "€0"} dim={p.cogs === 0} />
+      <Row lbl="−Реклама (Meta)" val={p.ad_spend > 0 ? `−${taxEur(p.ad_spend)}` : "€0"} dim={p.ad_spend === 0} />
+
+      <div style={{ padding: "5px 0", display: "flex", justifyContent: "space-between" }}>
+        <span style={{ color: "rgba(255,255,255,0.5)", fontSize: 11 }}>Печалба преди данък</span>
+        <span style={{ color: isLoss ? "#F87171" : "rgba(255,255,255,0.75)", fontSize: 12, fontVariantNumeric: "tabular-nums" }}>
+          {taxEurSigned(p.profit_before_tax)}
+        </span>
+      </div>
+
+      {isLoss ? (
+        <div style={{ color: "rgba(255,255,255,0.3)", fontSize: 11, padding: "3px 0" }}>При загуба данъците са €0</div>
+      ) : (
+        <>
+          <Row lbl={`−Корп. данък (${corpPct}%)`} val={`−${taxEur(p.corporate_tax)}`} sub={`= ${taxEur(p.profit_after_tax)}`} />
+          <Row lbl={`−Данък дивидент (${divPct}%)`} val={`−${taxEur(p.dividend_tax)}`} />
+        </>
+      )}
+
+      <div style={{ marginTop: 10, paddingTop: 10, borderTop: "0.5px solid rgba(255,255,255,0.1)" }}>
+        <div style={{ color: "rgba(255,255,255,0.4)", fontSize: 10, textTransform: "uppercase", letterSpacing: "0.1em" }}>Чисто за теб</div>
+        <div style={{ color: netColor, fontSize: 28, fontWeight: 600, fontVariantNumeric: "tabular-nums", marginTop: 3 }}>
+          {taxEurSigned(p.net_to_owner)}
+        </div>
+        <div style={{ color: "rgba(255,255,255,0.3)", fontSize: 11 }}>ако изтеглиш всичко като дивидент</div>
+      </div>
+    </div>
+  );
+}
+
+// ── Finance settings inline form ──────────────────────────────────────────────
+
+function FinanceSettingsPanel({ initial, onSaved }: { initial: FinanceSettings; onSaved: () => void }) {
+  const [s, setS] = useState<FinanceSettings>(initial);
+  const [msg, setMsg] = useState("");
+  const [busy, run] = useTransition();
+
+  const set = (key: keyof FinanceSettings, val: unknown) => setS((prev) => ({ ...prev, [key]: val }));
+
+  const save = () => run(async () => {
+    setMsg("");
+    const r = await saveFinanceSettingsAction(s);
+    if (!r.ok) { setMsg(r.error ?? "Грешка"); return; }
+    setMsg("✓ Запазено");
+    setTimeout(onSaved, 800);
+  });
+
+  const inp = "background:rgba(255,255,255,0.05);border:0.5px solid rgba(255,255,255,0.15);borderRadius:6px;padding:6px 10px;color:#fff;fontSize:12px;outline:none;width:100%";
+  const field = (label: string, children: React.ReactNode) => (
+    <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+      <span style={{ color: "rgba(255,255,255,0.4)", fontSize: 10, textTransform: "uppercase", letterSpacing: "0.1em" }}>{label}</span>
+      {children}
+    </label>
+  );
+
+  const numField = (label: string, key: keyof FinanceSettings, placeholder?: string) => field(label,
+    <input type="text" inputMode="decimal" placeholder={placeholder ?? "0"} value={s[key] == null ? "" : String(s[key])}
+      onChange={(e) => set(key, e.target.value === "" ? null : Number(e.target.value) || null)}
+      style={{ background: "rgba(255,255,255,0.05)", border: "0.5px solid rgba(255,255,255,0.15)", borderRadius: 6, padding: "6px 10px", color: "#fff", fontSize: 12, outline: "none", width: "100%", colorScheme: "dark" }} />
+  );
+
+  const inpStyle: React.CSSProperties = { background: "rgba(255,255,255,0.05)", border: "0.5px solid rgba(255,255,255,0.15)", borderRadius: 6, padding: "6px 10px", color: "#fff", fontSize: 12, outline: "none", width: "100%", colorScheme: "dark" as never };
+
+  return (
+    <div style={{ borderTop: "0.5px solid rgba(255,255,255,0.1)", paddingTop: 14, display: "flex", flexDirection: "column", gap: 14 }}>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 12 }}>
+        {/* VAT */}
+        <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+          <div style={{ color: "rgba(255,255,255,0.5)", fontSize: 11, textTransform: "uppercase", letterSpacing: "0.1em" }}>ДДС</div>
+          {field("Регистриран по ДДС",
+            <label style={{ display: "flex", alignItems: "center", gap: 8, cursor: "pointer" }}>
+              <input type="checkbox" checked={s.vat_registered} onChange={(e) => set("vat_registered", e.target.checked)} />
+              <span style={{ color: "rgba(255,255,255,0.7)", fontSize: 12 }}>{s.vat_registered ? "Да" : "Не"}</span>
+            </label>
+          )}
+          {s.vat_registered && field("Дата на регистрация",
+            <input type="date" value={s.vat_registration_date ?? ""} onChange={(e) => set("vat_registration_date", e.target.value || null)}
+              style={{ ...inpStyle, colorScheme: "dark" }} />
+          )}
+          {numField("ДДС %", "vat_rate", "20")}
+        </div>
+
+        {/* Taxes */}
+        <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+          <div style={{ color: "rgba(255,255,255,0.5)", fontSize: 11, textTransform: "uppercase", letterSpacing: "0.1em" }}>Данъци</div>
+          {numField("Корпоративен данък %", "corporate_tax_rate", "10")}
+          {numField("Данък дивидент %", "dividend_tax_rate", "5")}
+        </div>
+
+        {/* COGS defaults per category */}
+        <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+          <div style={{ color: "rgba(255,255,255,0.5)", fontSize: 11, textTransform: "uppercase", letterSpacing: "0.1em" }}>Доставна цена (default) €</div>
+          {numField("Часовници", "default_cost_watches", "10")}
+          {numField("Бижута", "default_cost_jewellery", "3")}
+          {numField("Картхолдъри", "default_cost_cardholders", "6")}
+          {numField("Портфейли", "default_cost_wallets", "—")}
+          {numField("Чанти", "default_cost_bags", "—")}
+        </div>
+      </div>
+
+      <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+        <button onClick={save} disabled={busy}
+          style={{ padding: "8px 20px", background: "#0F6E56", borderRadius: 8, color: "#fff", fontSize: 13, border: "none", cursor: busy ? "default" : "pointer", opacity: busy ? 0.6 : 1 }}>
+          {busy ? "Запазвам…" : "Запази"}
+        </button>
+        {msg && <span style={{ fontSize: 12, color: msg.startsWith("✓") ? "#4ADE80" : "#F87171" }}>{msg}</span>}
+      </div>
+      <div style={{ color: "rgba(255,255,255,0.3)", fontSize: 11 }}>Промените влизат в сила при следващото зареждане на страницата.</div>
+    </div>
+  );
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
 
 function PeriodCard({ label, p, roEur }: { label: string; p: RevenuePeriod; roEur?: number }) {
   return (

@@ -14,14 +14,17 @@ export async function GET() {
 }
 
 export async function PATCH(req: NextRequest) {
-  const { slug, quantity } = (await req.json()) as { slug: string; quantity: number };
+  const body = (await req.json()) as { slug: string; quantity: number; unit_cost?: number | null };
+  const { slug, quantity } = body;
   if (!slug || typeof quantity !== "number") {
     return NextResponse.json({ error: "Invalid body" }, { status: 400 });
   }
   const qty = Math.max(0, Math.floor(quantity));
+  const row: { slug: string; stock: number; unit_cost?: number | null } = { slug, stock: qty };
+  if ("unit_cost" in body) row.unit_cost = body.unit_cost;
   const { error } = await supabaseAdmin()
     .from("wallet_inventory")
-    .upsert({ slug, stock: qty }, { onConflict: "slug" });
+    .upsert(row, { onConflict: "slug" });
   if (error) {
     console.error("[admin/inventory] wallet_inventory write error:", error.message);
     return NextResponse.json({ ok: false, error: "Наличността не се записа." }, { status: 500 });

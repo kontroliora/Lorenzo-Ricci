@@ -297,6 +297,9 @@ export function RoCheckoutForm({ items }: RoCheckoutFormProps) {
     }
     const pendingRef = typeof body.orderRef === "string" && body.orderRef ? body.orderRef : ref;
     try { sessionStorage.setItem(PENDING_ORDER_KEY, pendingRef); } catch { /* private mode: the return page reads ?ref= */ }
+    // The order is accepted: no capture still waiting may write this cart again. The id itself stays (in memory only, never in
+    // sessionStorage): the order carries it, Stripe's confirmation marks it converted, and a Back from an unpaid payment keeps one cart.
+    if (captureTimer.current) { clearTimeout(captureTimer.current); captureTimer.current = null; }
     setRedirecting(true);
     window.location.assign(url);
   };

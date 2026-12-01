@@ -17,11 +17,12 @@ export default async function AdminInventoryPage() {
   // with no row is sold WITHOUT a cap (reserve_wallet_stock skips it) — the table
   // flags it; saving a number creates the row.
   const [{ data }, reserved, overrides] = await Promise.all([
-    supabaseAdmin().from("wallet_inventory").select("slug, stock"),
+    supabaseAdmin().from("wallet_inventory").select("slug, stock, unit_cost"),
     getReservedMap(),
     getPriceOverrides(),
   ]);
   const dbStock = new Map((data ?? []).map((r) => [r.slug as string, Number(r.stock)]));
+  const dbCost  = new Map((data ?? []).map((r) => [r.slug as string, (r as { unit_cost?: number | null }).unit_cost ?? null]));
   // allProducts: hidden products (prepared ahead of launch) are listed too, so their stock can be entered before they go live.
   const catalog = applyOverrides(allProducts, overrides);
 
@@ -41,6 +42,7 @@ export default async function AdminInventoryPage() {
       forSale:       p.inStock,
       price:         p.price,
       originalPrice: p.originalPrice,
+      unit_cost:     dbCost.get(p.slug) ?? null,
     };
   });
 

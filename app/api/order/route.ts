@@ -8,6 +8,7 @@ import { langOf, mayEmail } from "@/lib/mail-policy";
 import { supabase } from "@/lib/supabase";
 import { buildAdminEmail, buildCustomerEmail, customerSubjects, sendAdminEmail, sendCustomerEmail, sendCapiPurchase, type CapiContext } from "@/lib/order-notify";
 import { notifyPartnerOnce } from "@/lib/partner/email";
+import { notifyKoko } from "@/lib/koko-notify";
 import { checkCheckoutDuplicate, notifyDuplicateOrder } from "@/lib/duplicate-server";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import { CARD_PAYMENTS_ENABLED, PENDING_PAYMENT } from "@/lib/payments";
@@ -528,6 +529,8 @@ export async function POST(req: NextRequest) {
     // response, so the customer never waits for it.
     const savedRef = String(order.orderRef ?? "");
     after(() => notifyPartnerOnce(savedRef));
+    // Коко's e-mail (any order with a non-women's-jewellery line, lib/koko-notify.ts): same moment, after the response, never throws.
+    after(() => notifyKoko(savedRef).then(() => undefined));
     // Repeat order (same e-mail / phone / name+address within 72 h): tell the team right away (Telegram, else e-mail).
     after(() => notifyDuplicateOrder(savedRef));
     // Некоректни клиенти: ask Nekorekten.com about this phone (+ e-mail) AFTER the response - never slows the checkout; cached 7 days,

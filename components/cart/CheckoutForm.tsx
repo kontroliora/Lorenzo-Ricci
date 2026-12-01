@@ -119,6 +119,24 @@ export function CheckoutForm({ items, total, promoCode, promoDiscount = 0, promo
     sessionIdRef.current = id;
   }, []);
 
+  // The checkout ended in an order: stop any capture still waiting (a late save would reopen the cart) and start the next cart with a
+  // NEW id, so this one is never written again. close = also mark this cart converted on the server (the order did not carry its id).
+  const endCartSession = (close: boolean) => {
+    if (saveTimerRef.current)  { clearTimeout(saveTimerRef.current);  saveTimerRef.current = null; }
+    if (phoneTimerRef.current) { clearTimeout(phoneTimerRef.current); phoneTimerRef.current = null; }
+    const old = sessionIdRef.current;
+    if (close && old) {
+      fetch("/api/cart-session", {
+        method: "POST", keepalive: true,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ sessionId: old, close: true }),
+      }).catch(() => {});
+    }
+    const next = crypto.randomUUID();
+    sessionIdRef.current = next;
+    try { sessionStorage.removeItem("lr_cart_session"); sessionStorage.setItem("lr_cart_session", next); } catch { /* private mode */ }
+  };
+
   // Coming back from Stripe with the browser's Back button can restore this page frozen mid-redirect
   // (bfcache) - give the customer a working button again.
   useEffect(() => {
@@ -414,6 +432,7 @@ export function CheckoutForm({ items, total, promoCode, promoDiscount = 0, promo
     }
 
     attemptRef.current = null;
+    endCartSession(false);   // /api/order already marked this cart converted (it carried sessionId)
     setOrderRef(ref);
     setSubmittedTotal(capturedTotal);
     releaseSubmit();
@@ -440,6 +459,7 @@ export function CheckoutForm({ items, total, promoCode, promoDiscount = 0, promo
   const keepOnlyExisting = () => {
     if (!dupPrompt) return;
     attemptRef.current = null;
+    endCartSession(true);    // no order was sent with this cart's id: close it here
     setOrderRef(dupPrompt.ref);
     setSubmittedTotal(0);
     setNoNewOrder(true);

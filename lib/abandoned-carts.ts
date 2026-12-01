@@ -162,3 +162,30 @@ export function fmtAgo(nowMs: number, iso: string): string {
   if (h < 48) return `преди ${h} ч${m ? ` ${m} мин` : ""}`;
   return `преди ${Math.floor(h / 24)} дни`;
 }
+
+// ── Recovery e-mail guard (30.11.2026) ───────────────────────────────────────────────────────────────────────────────────────────
+// A cart becomes "converted" only when the order carries the very same sessionId; another tab/browser, a late debounced save or the
+// "Не, имам само тази" answer left it "pending" and the customer got "Вашата количка ви очаква" after ordering (LR-RVDV8RNF, 29-30.11).
+// So before ANY recovery e-mail: did the same e-mail OR phone order anything (any status) in the last ORDERED_LOOKBACK_DAYS days?
+export const ORDERED_LOOKBACK_DAYS = 14;
+
+export type SessionContact = { session_id: string; email?: string | null; phone?: string | null };
+
+/** session_ids whose customer (same e-mail, or same phone by phoneCore) is among `orders`. The caller limits `orders` to the window. */
+export function sessionsWithOrders(sessions: SessionContact[], orders: Pick<OrderRef, "phone" | "email">[]): Set<string> {
+  const phones = new Set<string>();
+  const emails = new Set<string>();
+  for (const o of orders) {
+    const pc = phoneCore(o.phone);
+    if (pc.length >= 8) phones.add(pc);
+    const em = String(o.email ?? "").trim().toLowerCase();
+    if (em) emails.add(em);
+  }
+  const hit = new Set<string>();
+  for (const s of sessions) {
+    const em = String(s.email ?? "").trim().toLowerCase();
+    const pc = phoneCore(s.phone);
+    if ((em && emails.has(em)) || (pc.length >= 8 && phones.has(pc))) hit.add(s.session_id);
+  }
+  return hit;
+}

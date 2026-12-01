@@ -22,6 +22,8 @@ import { calcBundleDiscount } from "@/lib/bundles";
 import { fulfillmentVisible } from "@/lib/fulfillment-filter";
 import { createEcontLabel, cancelEcontLabel, labelMode, promoteAcceptedLabels } from "@/lib/econt-shipping";
 import { lockCheck, CHANGED_JUST_NOW } from "@/lib/order-conflict";
+import { buildCustomerEmail, customerSubjects, sendCustomerEmail } from "@/lib/order-notify";
+import { langOf, mayEmail } from "@/lib/mail-policy";
 
 const ORDERS_PATH = "/lr-panel-v8m3q/orders";
 
@@ -716,6 +718,7 @@ export type ManualItemInput = { slug: string; name: string; sku: string; price: 
 export type ManualOrderInput = {
   name: string;
   phone: string;
+  email?: string;
   city: string;
   courier: "econt" | "home";   // office vs personal address
   address: string;             // office name OR personal address
@@ -729,13 +732,21 @@ export type ManualOrderInput = {
    * рекламация on the old order is the one that decides whether money went back.
    */
   replacementFor?: string | null;
+  /** Delivery the customer pays on top of the goods (0 = free). Added to the COD total and stored as shipping_cost. */
+  shippingCost?: number;
+  /** "Създай подобна": the order this one was made from; the note then starts with "Създадена от <ref>". */
+  createdFrom?: string | null;
+  /** Send the customer the usual "order received" e-mail (only when ticked in the form; off by default). Never a Purchase event. */
+  sendEmail?: boolean;
   notes: string;
   status: "new" | "confirmed";
 };
 
-export async function createManualOrder(input: ManualOrderInput): Promise<{ ok: boolean; message: string; ref?: string }> {
+export async function createManualOrder(input: ManualOrderInput): Promise<{ ok: boolean; message: string; ref?: string; warning?: string }> {
   const name = input.name.trim();
   const phone = input.phone.trim();
+  const email = (input.email ?? "").trim();
+  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { ok: false, message: "Имейлът не изглежда валиден" };
   if (name.length < 2)                      return { ok: false, message: "Въведи две имена" };
   if (phone.replace(/\D/g, "").length < 9)  return { ok: false, message: "Въведи валиден телефон" };
   if (!input.city.trim())                   return { ok: false, message: "Въведи град" };
@@ -773,8 +784,15 @@ export async function createManualOrder(input: ManualOrderInput): Promise<{ ok: 
   // can always be read together on the card.
   const replaces = (input.replacementFor ?? "").trim();
   const freeReplacement = replaces.length > 0;
-  const notes = [freeReplacement ? `Замяна по рекламация · за ${replaces} · без плащане` : "", input.notes.trim()]
-    .filter(Boolean).join(" · ");
+  const createdFrom = (input.createdFrom ?? "").trim().slice(0, 40);
+  const notes = [
+    createdFrom ? `Създадена от ${createdFrom.startsWith("#") ? createdFrom : `#${createdFrom}`}` : "",
+    freeReplacement ? `Замяна по рекламация · за ${replaces} · без плащане` : "",
+    input.notes.trim(),
+  ].filter(Boolean).join(" · ");
+  const shipNum = Number(input.shippingCost);
+  const shippingCost = !freeReplacement && Number.isFinite(shipNum) && shipNum > 0 ? Math.round(shipNum * 100) / 100 : 0;
+  const goodsTotal = typeof input.total === "number" && Number.isFinite(input.total) ? input.total : goods;
 
   // Unified model: a manual order decrements stock too. Reserve atomically BEFORE
   // insert (fail-closed — no overselling); if the insert then fails, restock to
@@ -797,15 +815,16 @@ export async function createManualOrder(input: ManualOrderInput): Promise<{ ok: 
     order_ref:       ref,
     name,
     phone,
+    email:           email || null,
     city:            input.city.trim(),
     address:         input.address.trim(),
     shipping_method: shippingMethod,
     courier:         input.courier,
     items:           lines.map((l) => ({ name: l.name, sku: l.sku, slug: l.slug, price: l.price, currency: l.currency, quantity: l.quantity, qty: l.quantity })),
     subtotal:        freeReplacement ? 0 : goods,
-    shipping_cost:   0,
-    // null = auto (the priced basket). A number = the owner typed it in the form.
-    total:           freeReplacement ? 0 : (typeof input.total === "number" && Number.isFinite(input.total) ? input.total : goods),
+    shipping_cost:   shippingCost,
+    // goods: null = auto (the priced basket), a number = the owner typed it in the form; + the delivery the customer pays.
+    total:           freeReplacement ? 0 : Math.round((goodsTotal + shippingCost) * 100) / 100,
     notes:           notes || null,
     status:          input.status === "confirmed" ? "confirmed" : "new",
     call_state:      input.status === "confirmed" ? "confirmed" : "pending",
@@ -817,7 +836,27 @@ export async function createManualOrder(input: ManualOrderInput): Promise<{ ok: 
     return { ok: false, message: error.message };
   }
   revalidatePath(ORDERS_PATH);
-  return { ok: true, message: `Създадена ${ref}`, ref };
+
+  // Customer e-mail: ONLY when ticked. The ordinary Bulgarian "order received" e-mail; mayEmail() stops it for a Romanian
+  // recipient (a manual order is always Bulgarian, LR-…). No Meta Purchase / CAPI event is sent from the panel, ever.
+  let warning: string | undefined;
+  if (input.sendEmail && email) {
+    const lang = langOf({ order_ref: ref });
+    if (mayEmail("order_confirmation", lang, "bg")) {
+      const mailOrder: Record<string, unknown> = {
+        orderRef: ref,
+        customer: { name, officeAddress: [input.address.trim(), input.city.trim()].filter(Boolean).join(", "), shippingMethod },
+        shipping: { method: shippingMethod, cost: shippingCost },
+        // a замяна shows its lines at €0 (nothing is charged), never as a "discount" of the full price
+        items: lines.map((l) => ({ name: l.name, slug: l.slug, price: freeReplacement ? 0 : l.price, currency: l.currency, quantity: l.quantity })),
+        subtotal: freeReplacement ? 0 : goods,
+        total: freeReplacement ? 0 : Math.round((goodsTotal + shippingCost) * 100) / 100,
+      };
+      try { await sendCustomerEmail(email, buildCustomerEmail(mailOrder), customerSubjects.received(ref), { kind: "order_confirmation", lang }); }
+      catch (e) { console.error("[orders] manual order e-mail failed:", e); warning = "Имейлът до клиента НЕ тръгна (поръчката е създадена)."; }
+    }
+  }
+  return { ok: true, message: `Създадена ${ref}`, ref, warning };
 }
 
 /**

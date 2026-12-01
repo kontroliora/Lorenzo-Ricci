@@ -9,6 +9,8 @@ import { getSuppressedEmails } from "@/lib/marketing-suppression";
 import { getProductBySlug } from "@/lib/products";
 import { getPriceOverrides, applyOverride } from "@/lib/price-overrides";
 import { repriceBgRecovery, repriceRoRecovery } from "@/lib/recovery-reprice";
+import { convertCartsOfCustomersWhoOrdered } from "@/lib/abandoned-carts-server";
+import type { SessionContact } from "@/lib/abandoned-carts";
 
 // mail-policy: abandoned_cart
 
@@ -72,6 +74,16 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ ok: true, sent: 0 });
   }
 
+  // Already a customer: the same e-mail or phone ordered (any status) in the last 14 days -> no reminder, the cart is marked converted.
+  // One read of orders for the whole batch. If it fails, nothing is sent (better a missed reminder than one after a purchase).
+  let ordered: Set<string>;
+  try {
+    ordered = await convertCartsOfCustomersWhoOrdered(sessions as unknown as SessionContact[]);
+  } catch (e) {
+    console.error("[AbandonedCart] Orders lookup failed — sending nothing:", e instanceof Error ? e.message : e);
+    return NextResponse.json({ ok: false, error: "orders lookup failed" }, { status: 500 });
+  }
+
   // Marketing suppression: skip anyone who opted out of marketing emails.
   const sessionEmails = (sessions as unknown as { email: string }[]).map((s) => s.email.toLowerCase().trim());
   const unsubSet = await getSuppressedEmails(sessionEmails);
@@ -90,6 +102,11 @@ export async function GET(req: NextRequest) {
   for (const session of sessions as unknown as (RecoverySession & { lang?: string | null; recovery_consent?: boolean | null })[]) {
     // Skip empty carts — nothing to recover.
     if (!Array.isArray(session.items) || session.items.length === 0) continue;
+    // The customer has ordered since (marked converted above).
+    if (ordered.has(session.session_id)) {
+      console.log(`[AbandonedCart] Already ordered, marked converted ${session.session_id}`);
+      continue;
+    }
     // Skip anyone who unsubscribed from marketing via the newsletter list.
     if (unsubSet.has(session.email.toLowerCase().trim())) {
       console.log(`[AbandonedCart] Suppressed (unsubscribed) ${session.session_id}`);

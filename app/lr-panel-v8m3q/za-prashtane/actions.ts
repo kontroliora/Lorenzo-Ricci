@@ -1,0 +1,48 @@
+"use server";
+// "За пращане днес" for the admin side (Коко = fulfillment -> group 'main'). The group comes from the SESSION, never from the
+// browser: Коко always gets 'main'. Only the owner may look at another group (the `group` argument), to check the screen.
+import { adminDb, getAdminSession } from "@/lib/supabase/admin-db";
+import { whoName } from "@/lib/admin-names";
+import {
+  listShipToday, shipCreate, shipSetOffice, shipOffices, shipPrint, shipHandOver, shipSender, shipSaveSender,
+  type ShipActor, type ShipGroup,
+} from "@/lib/ship-today";
+
+async function scope(asked?: ShipGroup): Promise<{ group: ShipGroup; who: ShipActor } | null> {
+  const s = await getAdminSession();
+  if (!s) return null;
+  const group: ShipGroup = s.role === "owner" && asked === "womens_jewelry" ? "womens_jewelry" : "main";
+  return { group, who: { uid: s.userId, email: s.email ?? "", name: whoName(s.email) } };
+}
+const NO = { ok: false, message: "Нямате достъп. Влезте отново." };
+
+export async function adminShipList(asked?: ShipGroup) {
+  const sc = await scope(asked);
+  if (!sc) throw new Error("Нямате достъп.");
+  const sb = await adminDb();
+  return { rows: await listShipToday(sb, sc.group), sender: await shipSender(sb, sc.group) };
+}
+export async function adminShipCreate(asked: ShipGroup | undefined, id: number, retry: boolean) {
+  const sc = await scope(asked); if (!sc) return NO;
+  return shipCreate(await adminDb(), sc.group, id, sc.who, retry);
+}
+export async function adminShipSetOffice(asked: ShipGroup | undefined, id: number, code: string) {
+  const sc = await scope(asked); if (!sc) return NO;
+  return shipSetOffice(await adminDb(), sc.group, id, code, sc.who);
+}
+export async function adminShipOffices(city: string | null) {
+  if (!(await getAdminSession())) return [];
+  return shipOffices(city);
+}
+export async function adminShipPrint(asked?: ShipGroup) {
+  const sc = await scope(asked); if (!sc) return { ...NO, links: [] };
+  return shipPrint(await adminDb(), sc.group, sc.who);
+}
+export async function adminShipHandOver(asked: ShipGroup | undefined, ids: number[]) {
+  const sc = await scope(asked); if (!sc) return { ...NO, done: 0 };
+  return shipHandOver(await adminDb(), sc.group, ids, sc.who);
+}
+export async function adminShipSaveSender(asked: ShipGroup | undefined, name: string, phone: string) {
+  const sc = await scope(asked); if (!sc) return NO;
+  return shipSaveSender(await adminDb(), sc.group, name, phone, sc.who);
+}
