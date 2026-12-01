@@ -15,6 +15,7 @@ import { fetchAccountDailySpend } from "@/lib/meta-ads";
 import { sofiaDay, sofiaMidnight, shiftDay } from "@/lib/sofia-time";
 import { EUR_RON } from "@/lib/ro/config";
 import { isUnpaidCardAttempt } from "@/lib/order-status";
+import { MAIN_SITE_FILTER } from "./source-site";
 
 export type AuditOrder = {
   id: number; order_ref: string | null; name: string | null; phone: string | null; email: string | null; status: string;
@@ -49,7 +50,7 @@ async function fetchOrders(sinceISO: string): Promise<AuditOrder[]> {
     let failed = false;
     // placed in the window OR delivered in it (an old order completed this month counts for this month)
     for (let from = 0; from < 20_000; from += 1000) {
-      const q = await sb.from("orders").select(cols).or(`created_at.gte.${sinceISO},completed_at.gte.${sinceISO}`).order("created_at").range(from, from + 999);
+      const q = await sb.from("orders").select(cols).or(`created_at.gte.${sinceISO},completed_at.gte.${sinceISO}`).or(MAIN_SITE_FILTER).order("created_at").range(from, from + 999);
       if (q.error) { failed = true; break; }
       out.push(...((q.data ?? []) as unknown as AuditOrder[]));
       if ((q.data ?? []).length < 1000) break;

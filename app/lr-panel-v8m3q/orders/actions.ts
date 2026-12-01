@@ -26,6 +26,7 @@ import { getPriceOverrides, applyOverrides } from "@/lib/price-overrides";
 import { calcBundleDiscount } from "@/lib/bundles";
 import { BG_SHIPPING_EUR } from "@/lib/shipping-rules";
 import { orderInScope, parcelGroupOf, productAllowed, staffGroupOf, type StaffGroup } from "@/lib/staff-scope";
+import { isMainSite } from "@/lib/source-site";
 import { createEcontLabel, cancelEcontLabel, labelMode, promoteAcceptedLabels } from "@/lib/econt-shipping";
 import { lockCheck, CHANGED_JUST_NOW } from "@/lib/order-conflict";
 import { buildCustomerEmail, customerSubjects, sendCustomerEmail } from "@/lib/order-notify";
@@ -968,7 +969,15 @@ export async function createManualOrder(input: ManualOrderInput): Promise<{ ok: 
   // Customer e-mail: ONLY when ticked. The ordinary Bulgarian "order received" e-mail; mayEmail() stops it for a Romanian
   // recipient (a manual order is always Bulgarian, LR-…). No Meta Purchase / CAPI event is sent from the panel, ever.
   let warning: string | undefined;
-  if (input.sendEmail && email) {
+  // made from / replacing a CHRONOBG order: its customer is CHRONOBG's - never a Lorenzo Ricci e-mail (owner, 02.12.2026)
+  const fromRefs = [input.createdFrom, input.replacementFor].map((r) => String(r ?? "").trim()).filter(Boolean);
+  let otherStore = false;
+  if (input.sendEmail && email && fromRefs.length) {
+    const { data: src } = await supabase.from("orders").select("source_site").in("order_ref", fromRefs);
+    otherStore = ((src ?? []) as { source_site?: string | null }[]).some((r) => !isMainSite(r));
+  }
+  if (otherStore) warning = "Имейл до клиента НЕ е пратен: поръчката е направена от CHRONOBG поръчка (клиентът е на CHRONOBG).";
+  if (input.sendEmail && email && !otherStore) {
     const lang = langOf({ order_ref: ref });
     if (mayEmail("order_confirmation", lang, "bg")) {
       const mailOrder: Record<string, unknown> = {

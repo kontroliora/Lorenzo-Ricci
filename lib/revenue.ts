@@ -1,5 +1,6 @@
 import { adminDb, getAdminSession } from "@/lib/supabase/admin-db";
 import { complaintAmountOf } from "@/lib/order-status";
+import { MAIN_SITE_FILTER } from "./source-site";
 
 export type RevenuePeriod = { revenue: number; collected: number; shipping: number; count: number };
 export type TopProduct = { name: string; qty: number; revenue: number };
@@ -96,7 +97,8 @@ export async function getRevenue(): Promise<RevenueData | null> {
   const claims = await supabase
     .from("orders")
     .select("complaint_at, complaint_amount, complaint_state, total, shipping_cost, status, excluded_from_stock, ship_country")
-    .not("complaint_at", "is", null);
+    .not("complaint_at", "is", null)
+    .or(MAIN_SITE_FILTER);   // never CHRONOBG (owner_revenue() itself: supabase/owner_revenue_main_site.sql)
   if (claims.error) {
     if (!/complaint/i.test(claims.error.message)) console.error("[revenue] complaints read error:", claims.error.message);
     return revenue;

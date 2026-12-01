@@ -4,6 +4,7 @@ import { EUR_RON } from "@/lib/ro/config";
 import { isUnpaidCardAttempt } from "@/lib/order-status";
 import { collectionUnits } from "@/lib/new-collection";
 import { sofiaDay, shiftDay } from "@/lib/sofia-time";
+import { MAIN_SITE_FILTER } from "./source-site";
 
 // ── Config ───────────────────────────────────────────────────────────────────
 // What the shop eats when a parcel is never collected: it pays BOTH delivery
@@ -185,7 +186,7 @@ async function computeRoasCore(startISO: string, endISO: string): Promise<RoasDa
   let classified = false;
   for (const extra of sets) {
     const cols = [base, ...extra].join(", ");
-    const q = await sb.from("orders").select(cols).gte("created_at", startISO).lte("created_at", endISO);
+    const q = await sb.from("orders").select(cols).gte("created_at", startISO).lte("created_at", endISO).or(MAIN_SITE_FILTER);   // never CHRONOBG
     if (!q.error) { rows = (q.data ?? []) as unknown as OrderRow[]; classified = extra.includes("return_kind"); break; }
   }
   // Romanian orders are placed in lei. The headline numbers are in euro for BOTH markets (lei / EUR_RON); the Romanian orders also get

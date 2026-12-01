@@ -258,7 +258,8 @@ export async function POST(req: NextRequest) {
 
   const externalId = makeExternalId(data);
   const sourceSite = data.source; // e.g. "chronobg"
-  const orderRef = newOrderRef("LR");
+  // never "LR-…": this number goes back to chronobg.com (its customer may see it) and onto the label (owner, 02.12.2026)
+  const orderRef = newOrderRef(sourceSite === "chronobg" ? "CB" : "LR");
   const createdAt = data.created_at ?? new Date().toISOString();
 
   const sb = supabaseAdmin();

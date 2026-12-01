@@ -31,7 +31,7 @@ import { allProducts } from "./products";
 import { sofiaDay, sofiaMidnight, shiftDay } from "./sofia-time";
 import { ensureShipments, readShipment, readShipments, syncOrderFromShipments, type ShipmentRow } from "./shipments";
 import {
-  buildLabel, codMismatch, econtErrorText, isOfficeDelivery, notForEcont, otherCourierIn, OTHER_COURIER_ERROR, labelBlockReason, matchOffice, officeCodeOf, senderGroupOf, senderGroupOfShipment, senderProblem,
+  buildLabel, chronobgSenderLeak, codMismatch, econtErrorText, isOfficeDelivery, notForEcont, otherCourierIn, OTHER_COURIER_ERROR, labelBlockReason, matchOffice, officeCodeOf, senderGroupOf, senderGroupOfShipment, senderProblem,
   accountOfDb, dbOfAccount, NO_SENDER, ACCOUNT_LABEL, OUR_COMPANY, type EcontAccount, type LabelOrder, type Sender, type SenderGroup, type SenderRow,
 } from "./econt-shipping-core";
 
@@ -271,6 +271,11 @@ async function createShipmentLabelInner(sb: SupabaseClient, shipmentId: number, 
     const office = await resolveOffice(parcel);
     if (office.error) { await setShipError(sb, shipmentId, office.error); return { ok: false, error: office.error }; }
     const sender = await senderOf(row, account);
+    if (group === "chronobg") {
+      // nothing of Lorenzo Ricci on a CHRONOBG label (company, office, Коко's / Деивид's name or phone)
+      const leak = chronobgSenderLeak(sender, [await readSender(sb, "main"), await readSender(sb, "womens_jewelry")]);
+      if (leak) { await setShipError(sb, shipmentId, leak); return { ok: false, error: leak }; }
+    }
     const built = buildLabel(parcel, sender, categoryOf, office.code);
     if ("error" in built) { await setShipError(sb, shipmentId, built.error); return { ok: false, error: built.error }; }
     // the cash-on-delivery amount is checked against the order as it is NOW, before anything goes to Econt

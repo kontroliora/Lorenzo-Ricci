@@ -3,7 +3,8 @@
 // 8 characters from a 32-letter alphabet: ~40 bits of randomness, not guessable, no look-alike characters.
 const ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
-export function newOrderRef(prefix: "LR" | "LRRO"): string {
+/** "CB" = a CHRONOBG order (app/api/ingest/orders): its number goes back to chronobg.com and onto its label, so never "LR". */
+export function newOrderRef(prefix: "LR" | "LRRO" | "CB"): string {
   const bytes = new Uint8Array(8);
   crypto.getRandomValues(bytes);
   return `${prefix}-${Array.from(bytes, (b) => ALPHABET[b % ALPHABET.length]).join("")}`;

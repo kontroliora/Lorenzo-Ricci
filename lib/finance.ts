@@ -24,6 +24,7 @@ import { RETURN_STATUSES } from "@/lib/order-status";
 import { getStripe } from "@/lib/stripe";
 import type { ProductCategory } from "@/lib/types";
 import type { SpendPeriods } from "@/lib/roas";
+import { MAIN_SITE_FILTER } from "./source-site";
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
@@ -199,7 +200,7 @@ async function readOrders(): Promise<OrderRow[]> {
   const tiers = [`${base}, returning_at, payment_method, payment_status, stripe_payment_intent`, `${base}, returning_at`, base];
   const statuses = ["completed", ...RETURN_STATUSES];
   for (const cols of tiers) {
-    const { data, error } = await sb.from("orders").select(cols).in("status", statuses);
+    const { data, error } = await sb.from("orders").select(cols).in("status", statuses).or(MAIN_SITE_FILTER);   // Lorenzo Ricci only (never CHRONOBG)
     if (!error) return (data ?? []) as unknown as OrderRow[];
   }
   return [];

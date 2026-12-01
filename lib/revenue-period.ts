@@ -5,6 +5,7 @@ import { isUnpaidCardAttempt, isReturn, complaintAmountOf } from "@/lib/order-st
 import { isPaidCard } from "@/lib/payments";
 import { sofiaDay, shiftDay } from "@/lib/sofia-time";
 import { getSpendForDays } from "@/lib/roas";
+import { MAIN_SITE_FILTER } from "./source-site";
 
 // ── Оборот по период (owner, 01.12.2026) ─────────────────────────────────────
 // Every figure here is by the ORDER date (created_at, Europe/Sofia day 00:00–23:59), so a period's "поръчан", "събран" and "отказан"
@@ -134,7 +135,7 @@ async function readOrders(): Promise<Row[]> {
     const rows: Row[] = [];
     let failed = false;
     for (let from = 0; from < 200_000; from += 1000) {
-      const q = await sb.from("orders").select(cols).order("created_at", { ascending: true }).range(from, from + 999);
+      const q = await sb.from("orders").select(cols).or(MAIN_SITE_FILTER).order("created_at", { ascending: true }).range(from, from + 999);   // never CHRONOBG
       if (q.error) { failed = true; break; }
       rows.push(...((q.data ?? []) as unknown as Row[]));
       if ((q.data ?? []).length < 1000) break;

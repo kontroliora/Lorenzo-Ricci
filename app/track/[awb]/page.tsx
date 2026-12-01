@@ -1,4 +1,5 @@
-import { getRawStatuses, getEcontAuth } from "@/lib/econt";
+import { getRawStatuses } from "@/lib/econt";
+import { isMainSite } from "@/lib/source-site";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import { shipmentsByAwb } from "@/lib/shipments";
 
@@ -12,6 +13,23 @@ async function siblingParcel(awb: string): Promise<{ awb: string | null; status:
     const word: Record<string, string> = { pending: "подготвя се за изпращане", shipped: "изпратена", delivered: "доставена", returning: "връща се", returned: "върната", restocked: "върната" };
     return { awb: other.status === "pending" ? null : other.tracking_number ?? null, status: word[other.status] ?? other.status };
   } catch { return null; }
+}
+
+/** The waybill belongs to an order of ANOTHER storefront (CHRONOBG): never shown on lorenzo-ricci.com. */
+async function isOtherStoreAwb(awb: string): Promise<boolean> {
+  if (!/^\d{6,20}$/.test(awb)) return false;   // digits only: the value goes into a PostgREST filter
+  const sb = supabaseAdmin();
+  const [o, p] = await Promise.all([
+    sb.from("orders").select("source_site").or(`tracking_number.eq.${awb},econt_shipment_number.eq.${awb}`).limit(5),
+    shipmentsByAwb(sb, awb).catch(() => null),
+  ]);
+  const rows = (o.data ?? []) as { source_site?: string | null }[];
+  if (rows.some((r) => !isMainSite(r))) return true;
+  if (p) {
+    const { data } = await sb.from("orders").select("source_site").eq("id", p.orderId).maybeSingle();
+    if (data && !isMainSite(data as { source_site?: string | null })) return true;
+  }
+  return false;
 }
 
 export const dynamic = "force-dynamic";
@@ -50,10 +68,12 @@ export default async function TrackPage({ params }: { params: Promise<{ awb: str
   let status: Record<string, unknown> | null = null;
   let econtDown = false;
   try {
-    const map = await getRawStatuses([clean]);
-    status = (map.get(clean) as Record<string, unknown>) ?? null;
-    // Not one of ours: a CHRONOBG waybill lives in its own Econt account.
-    if (!status && getEcontAuth("chronobg").available) status = ((await getRawStatuses([clean], "chronobg")).get(clean) as Record<string, unknown>) ?? null;
+    // Lorenzo Ricci's tracking page shows ONLY Lorenzo Ricci's parcels (owner, 02.12.2026): a CHRONOBG waybill (its own Econt
+    // account, its own customers) is never looked up or shown here - it gets the same "no information" answer as an unknown number.
+    if (!(await isOtherStoreAwb(clean))) {
+      const map = await getRawStatuses([clean]);
+      status = (map.get(clean) as Record<string, unknown>) ?? null;
+    }
   } catch (e) {
     console.error("[track] Econt API failed for", clean, e);
     econtDown = true;

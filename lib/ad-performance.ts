@@ -2,6 +2,7 @@
 // Never writes an order, a price or stock. Server-only; callers gate on isOwner() (the panel) or CRON auth (health checks).
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { EUR_RON } from "@/lib/ro/config";
+import { MAIN_SITE_FILTER } from "@/lib/source-site";
 import { isUnpaidCardAttempt } from "@/lib/order-status";
 import { shiftDay, sofiaMidnight, type Market } from "@/lib/sofia-time";
 
@@ -25,7 +26,7 @@ export async function fetchOrders(sb: SupabaseClient, startISO: string, endISO: 
     const out: Record<string, unknown>[] = [];
     let failed = false;
     for (let from = 0; from < 20_000; from += 1000) {
-      const q = await sb.from("orders").select(cols).gte("created_at", startISO).lte("created_at", endISO).order("created_at").range(from, from + 999);
+      const q = await sb.from("orders").select(cols).gte("created_at", startISO).lte("created_at", endISO).or(MAIN_SITE_FILTER).order("created_at").range(from, from + 999);
       if (q.error) { failed = true; break; }
       out.push(...((q.data ?? []) as unknown as Record<string, unknown>[]));
       if ((q.data ?? []).length < 1000) break;

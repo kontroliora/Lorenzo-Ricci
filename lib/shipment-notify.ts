@@ -10,6 +10,7 @@ import { hasCardMoney } from "@/lib/payments";
 import { getRawStatusesFor, analyzeShipment } from "./econt";
 import { getOfficeList, type OfficeList } from "./econt-offices";
 import { currentNameBg } from "./email-names";
+import { MAIN_SITE_FILTER, isMainSite } from "./source-site";
 import {
   buildShippedEmail, buildReminderOfficeEmail, buildReminderDoorEmail,
   shipmentSubjects, trackPageUrl, partNoteOf, type ShipmentEmailData, type ShipmentItem,
@@ -111,7 +112,7 @@ async function parcelTargets(sb: SupabaseClient, sentCol: "ship_email_sent_at" |
   for (const p of parcels) siblings.set(p.order_id, [...(siblings.get(p.order_id) ?? []), p]);
   return parcels.flatMap((p) => {
     const o = byId.get(p.order_id);
-    if (!o || !o.email || o.is_international) return [];
+    if (!o || !o.email || o.is_international || !isMainSite(o as { source_site?: string | null })) return [];   // a CHRONOBG parcel never gets Lorenzo Ricci's e-mail
     if (!p.mixed && o[orderSentCol]) return [];          // a one-parcel order already e-mailed the old (order-level) way
     const paid = hasCardMoney(o);
     const value = Number(p.goods_amount) + Number(p.shipping_amount);
@@ -135,6 +136,7 @@ export async function sendShipConfirmations(sb: SupabaseClient): Promise<{ sent:
   const { data, error } = await readOrders((cols) => sb.from("orders").select(cols)
     .eq("status", "shipped").eq("is_international", false)
     .not("tracking_number", "is", null).not("email", "is", null).neq("email", "")
+    .or(MAIN_SITE_FILTER)   // Lorenzo Ricci's e-mail: never to a CHRONOBG (or any other storefront's) customer
     .is("ship_email_sent_at", null) as unknown as Q);
   if (error) throw new Error(error.message);
   const orderRows = (data ?? []) as OrderRow[];
@@ -192,6 +194,7 @@ export async function sendReminders(sb: SupabaseClient): Promise<{ sent: number;
   if (!resend) return { sent: 0, scanned: 0 };
   const { data, error } = await readOrders((cols) => sb.from("orders").select(cols)
     .eq("status", "shipped").eq("is_international", false).not("tracking_number", "is", null).not("email", "is", null).neq("email", "")
+    .or(MAIN_SITE_FILTER)   // never to a CHRONOBG customer
     .is("reminder_sent_at", null) as unknown as Q);
   if (error) throw new Error(error.message);
   const orderRows = (data ?? []) as OrderRow[];

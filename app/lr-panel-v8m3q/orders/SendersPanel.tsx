@@ -33,6 +33,7 @@ function GroupRow({ row, offices, onSaved }: { row: SenderEditRow; offices: { c:
         <option value="">— няма офис —</option>
         {shown.map((o) => <option key={o.c} value={o.c}>{o.n} ({o.c}) · {o.a}</option>)}
       </select>
+      {row.sender_group === "chronobg" && <div style={{ fontSize: 12, color: "rgba(255,255,255,0.6)" }}>Подател: фирмата от Еконт акаунта на CHRONOBG (никога Лоренцо Ричи ЕООД). Офисът, лицето за контакт и телефонът трябва да са на CHRONOBG - наш офис, Коко или Деивид спират товарителницата.</div>}
       {account === "lr" && <div style={{ fontSize: 12, color: "rgba(255,255,255,0.6)" }}>Подател на товарителницата: <b style={{ color: "#fff" }}>{OUR_COMPANY}</b> (винаги). Името и телефонът по-долу са лицето за контакт, което предава пратката.</div>}
       <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
         <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Лице за контакт (име и фамилия)" style={{ ...field, flex: "1 1 180px" }} />

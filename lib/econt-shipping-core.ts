@@ -42,6 +42,7 @@ export type LabelOrder = {
   total?: number | null;
   status?: string | null;
   source_site?: string | null;
+  external_order_id?: string | null;   // the storefront's own order number (CHRONOBG): what its customer knows
   ship_country?: string | null;
   is_international?: boolean | null;
   excluded_from_stock?: boolean | null;
@@ -228,6 +229,24 @@ export function codMismatch(
 /** The sender printed on every label of OUR Econt account (owner, 02.12.2026): always the company, never Коко / Деивид by name. */
 export const OUR_COMPANY = "Лоренцо Ричи ЕООД";
 
+/**
+ * A CHRONOBG label must carry NOTHING of Lorenzo Ricci (owner, 02.12.2026): not our company as sender, not one of our offices, not
+ * Коко's / Деивид's name or phone as the contact person. `ours` = the sender rows of our own groups (main / womens_jewelry).
+ */
+export function chronobgSenderLeak(sender: { client: { name: string; phones?: string[] }; agent?: { name: string; phones: string[] } | null; officeCode: string }, ours: (SenderRow | null | undefined)[]): string | null {
+  const digits = (p: unknown) => String(p ?? "").replace(/\D/g, "").replace(/^359/, "0");
+  const norm = (t: unknown) => String(t ?? "").trim().toLowerCase().replace(/\s+/g, " ");
+  const bad = (why: string) => `CHRONOBG: ${why}. Товарителница не се прави - поправи групата CHRONOBG в „⚙ Подател по групи“.`;
+  if (/лоренцо|lorenzo|ричи|ricci/i.test(sender.client.name)) return bad(`подателят „${sender.client.name}“ е Lorenzo Ricci - Еконт акаунтът на CHRONOBG трябва да е на неговата фирма`);
+  const rows = ours.filter(Boolean) as SenderRow[];
+  if (rows.some((r) => String(r.econt_office_code ?? "").trim() && String(r.econt_office_code).trim() === sender.officeCode)) return bad(`офисът ${sender.officeCode} е наш (Коко / Деивид)`);
+  const agentPhone = digits(sender.agent?.phones?.[0]);
+  const clientPhone = digits(sender.client.phones?.[0]);
+  if (rows.some((r) => { const p = digits(r.sender_phone); return !!p && (p === agentPhone || p === clientPhone); })) return bad("телефонът е на Коко / Деивид");
+  if (sender.agent && rows.some((r) => norm(r.sender_name) && norm(r.sender_name) === norm(sender.agent!.name))) return bad("лицето за контакт е Коко / Деивид");
+  return null;
+}
+
 /** client = the company (ours: OUR_COMPANY; CHRONOBG / partner: their Econt profile); agent = the group's contact person (Коко / Деивид)
  *  who hands the parcel over (Econt "упълномощено лице", printed after the company: "Лоренцо Ричи ЕООД, К. Петров"); officeCode = the group's office. */
 export type Sender = {
@@ -259,7 +278,8 @@ export function buildLabel(o: LabelOrder, sender: Sender, categoryOf: CategoryOf
     shipmentType: "PACK",
     weight: orderWeight(o, categoryOf),
     shipmentDescription: LABEL_DESCRIPTION,
-    orderNumber: o.order_ref ?? String(o.id),   // printed on the label: Koko matches box <-> order
+    // printed on the label (Koko matches box <-> order); a CHRONOBG label carries CHRONOBG's own order number, never ours
+    orderNumber: o.source_site === "chronobg" && String(o.external_order_id ?? "").trim() ? String(o.external_order_id).trim() : (o.order_ref ?? String(o.id)),
   };
 
   if (isOfficeDelivery(o)) {

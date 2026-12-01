@@ -15,6 +15,7 @@ import { NEW_COLLECTION_SLUGS } from "@/lib/new-collection";
 import { EUR_RON } from "@/lib/ro/config";
 import { isUnpaidCardAttempt } from "@/lib/order-status";
 import { sofiaDay } from "@/lib/sofia-time";
+import { MAIN_SITE_FILTER } from "./source-site";
 
 export type CategoryKey = "collection" | "watches" | "mens_jewellery" | "cardholders" | "leather" | "other";
 export const CATEGORY_LABEL: Record<CategoryKey, string> = {
@@ -77,7 +78,7 @@ async function fetchRows(): Promise<Row[]> {
     const out: Row[] = [];
     let failed = false;
     for (let from = 0; from < 50_000; from += 1000) {
-      const q = await sb.from("orders").select(cols).in("status", ["completed", "shipped", "new", "confirmed"]).order("created_at").range(from, from + 999);
+      const q = await sb.from("orders").select(cols).in("status", ["completed", "shipped", "new", "confirmed"]).or(MAIN_SITE_FILTER).order("created_at").range(from, from + 999);
       if (q.error) { failed = true; break; }
       out.push(...((q.data ?? []) as unknown as Row[]));
       if ((q.data ?? []).length < 1000) break;
