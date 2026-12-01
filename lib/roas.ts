@@ -125,6 +125,12 @@ async function spendForDays(firstDay: string, lastDay: string, spendEntries: Spe
   return { spend: round2(metaSpend + manualSpend), source: { metaDays, manualDays, noDataDays, metaSpend: round2(metaSpend), manualSpend: round2(manualSpend), lastMetaDay } };
 }
 
+/** Ad spend (€) over Sofia days from..to inclusive — the Оборот tab's period filter. Owner only (null otherwise). */
+export async function getSpendForDays(firstDay: string, lastDay: string): Promise<number | null> {
+  if (!(await isOwner())) return null;
+  return (await spendForDays(firstDay, lastDay, await fetchSpend())).spend;
+}
+
 export type SpendPeriods = {
   current_month: { spend: number; source: SpendSource };
   last_month: { spend: number; source: SpendSource };
