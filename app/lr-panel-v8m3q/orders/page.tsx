@@ -1,3 +1,4 @@
+import { redirect } from "next/navigation";
 import { AdminNav } from "@/components/admin/AdminNav";
 import { logout } from "../actions";
 import { getOrders, getCustomerHistories, getStatusLog } from "@/lib/orders";
@@ -29,7 +30,9 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
   // panel entirely. Raised so every order shows; paginate properly when it grows.
   // A card payment Stripe has but the board does not (missed webhook) is written first, so nobody ships a paid order as COD.
   const session = await getAdminSession().catch(() => null);
-  const role = session?.role ?? "employee";
+  const role: string = session?.role ?? "employee";
+  // Коко works only on "За пращане днес" (owner, 01.12.2026); the middleware already sends him there, this is the second lock.
+  if (role === "fulfillment") redirect("/lr-panel-v8m3q/za-prashtane");
   if ((process.env.STRIPE_SECRET_KEY ?? "").trim()) await reconcileBeforePanel(supabaseAdmin());
   const ordersRaw = await getOrders(1000);
   // Fulfillment role: hide orders that contain ONLY women's-collection jewelry.

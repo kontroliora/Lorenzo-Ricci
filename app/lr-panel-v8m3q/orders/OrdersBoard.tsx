@@ -10,10 +10,10 @@ import { SendersPanel } from "./SendersPanel";
 import { AbandonedCartsView } from "./AbandonedCarts";
 import { cartSection, type AbandonedCart } from "@/lib/abandoned-carts";
 import type { StuckSummary } from "@/lib/checkout-events";
-import { PaymentFilters } from "./PaymentUi";
+import { FiltersButton, FilterBar, NO_FILTERS, activeNames, payMethodOf, payStateOf, type BoardFilters } from "./FiltersButton";
 import { checkEcontStatuses } from "./actions";
 import type { AdminOrder, CustomerHistory, StatusLogRow } from "@/lib/orders";
-import { boardStatus, isReturn, isPendingPayment, isUnpaidCardAttempt, matchesPayment, hasComplaint, complaintAmountOf, isOpenComplaint, type PayMethodFilter, type PayStateFilter } from "@/lib/order-status";
+import { boardStatus, isReturn, isPendingPayment, isUnpaidCardAttempt, matchesPayment, hasComplaint, complaintAmountOf, isOpenComplaint } from "@/lib/order-status";
 import { isCard } from "@/lib/payments";
 import { isRoOrder, marketOf, type Market } from "@/lib/market";
 import { activeWindow, nextWindow, callTimer } from "@/lib/callSchedule";
@@ -156,20 +156,21 @@ export function OrdersBoard({
 }) {
   // A PAID card order needs no confirmation call: it is shown under "За изпълнение" (also when its row still says "new"), never under "За обаждане".
   const orders = ordersRaw.map(boardStatus);
-  const [tab, setTab] = useState<Tab>("new");
+  // Koko (fulfillment) opens on "За изпълнение" (owner, 01.12.2026).
+  const [tab, setTab] = useState<Tab>(role === "fulfillment" ? "confirmed" : "new");
   const [market, setMarket] = useState<MarketFilter>(initialMarket);
-  const [showPending, setShowPending] = useState(false);   // the "Чакат плащане" chip view (unpaid card attempts)
-  const [showCarts, setShowCarts] = useState(false);       // the "Изоставени колички" chip view (Bulgaria only)
+  // Every filter lives behind the "Филтри" button (FiltersButton.tsx) and changes only on "Приложи". Plain state: a reload = no filter.
+  const [filters, setFilters] = useState<BoardFilters>(NO_FILTERS);
+  const payMethod = payMethodOf(filters.pay), payState = payStateOf(filters.pay);
+  const dupOnly = filters.dup;          // "Повторни": only orders that have a repeat order of the same customer within 72 h
+  const riskOnly = filters.risk;        // "Некоректни": only orders of a НЕКОРЕКТЕН customer
+  const partnerOnly = filters.partner;  // "От партньора": only orders the partner marked on /partner
+  const showPending = filters.pending;  // "Чакат плащане": unpaid card attempts
+  const showFake = filters.fake;        // "Фалшиви"
   const [showDead, setShowDead] = useState(false);
-  const [payMethod, setPayMethod] = useState<PayMethodFilter>("all");
-  const [payState, setPayState] = useState<PayStateFilter>("all");
-  const [dupOnly, setDupOnly] = useState(false);          // "Само повторни": only orders that have a repeat order of the same customer within 72 h
-  const [riskOnly, setRiskOnly] = useState(false);         // "Само некоректни": only orders of a НЕКОРЕКТЕН customer
   const riskOf = (o: AdminOrder) => (o.phone ? risk[o.phone] : undefined);
   const isBad = (o: AdminOrder) => riskLevel(riskOf(o)) === "bad";
-  const [partnerOnly, setPartnerOnly] = useState(false);   // "С отметка от партньора": only orders the partner marked on /partner
   const [notice, setNotice] = useState(""); // an action's warning (e.g. the Romanian e-mail did not go out) must outlive the card that raised it
-  const [showFake, setShowFake] = useState(false);
   const [showCreate, setShowCreate] = useState(false);
   const [query, setQuery] = useState(initialQuery);
   const [splitGroups, setSplitGroups] = useState<Set<string>>(new Set());
@@ -221,14 +222,17 @@ export function OrdersBoard({
   const fake = orders.filter((o) => o.excluded_from_stock && inMarket(o)).sort((a, b) => markedAtMs(b) - markedAtMs(a));
   const fakeRecent = fake.filter((o) => now - markedAtMs(o) <= 14 * 86_400_000).length;
   const marketCount = (m: MarketFilter) => orders.filter((o) => !o.excluded_from_stock && notLead(o) && !isUnpaidCardAttempt(o) && (m === "all" || marketOf(o) === m)).length;
-  const openTab = (t: Tab) => { setTab(t); setShowPending(false); setShowCarts(false); setShowFake(false); };
+  // A tab is navigation: it leaves the "Други" views (Фалшиви / колички / чакат плащане) and shows the tab; the other filters stay.
+  const openTab = (t: Tab) => { setTab(t); setFilters((f) => ({ ...f, fake: false, carts: false, pending: false })); };
   // Abandoned carts are Bulgarian: the view and its chip disappear under the Romania filter.
-  const cartsOpen = showCarts && market !== "ro";
+  const cartsOpen = filters.carts && market !== "ro";
+  const otherView = cartsOpen || showFake || showPending;
   const cartsRecent = carts.filter((c) => cartSection(c.updatedAt, now) === "recent").length;
   const cartsMissed = carts.filter((c) => cartSection(c.updatedAt, now) === "missed").length;
 
-  const count = (t: Tab) => real.filter((o) => inTab(o, t)).length;
-  const stuckCount = real.filter((o) => o.status === "new" && ageH(o) > 24).length;
+  // Tab counters always show the full number, whatever the filters (owner, 01.12.2026).
+  const count = (t: Tab) => salesOrders.filter((o) => inTab(o, t)).length;
+  const stuckCount = salesOrders.filter((o) => o.status === "new" && ageH(o) > 24).length;
 
   // Orders due for a call in the currently-active window — drives the banner count.
   const dueNow = (o: AdminOrder) =>
@@ -245,8 +249,24 @@ export function OrdersBoard({
   // never the already-filtered `real`: a search must never be silently narrowed by whatever market / payment / "С отметка от
   // партньора" / "Само повторни" chip happens to still be active from earlier in the session (found 22.11.2026 - a women's
   // jewellery order existed in the DB but was invisible to both name and address search because "partnerOnly" was on).
+  // 01.12.2026: the filters DO narrow a search now - never silently: the yellow bar above the list names them and "Покажи всички"
+  // clears filters and search together. Market / shop and the Фалшиви / колички views still never narrow a search.
   const searching = query.trim().length > 0;
-  const matches = searching ? orders.filter((o) => orderMatches(o, query)) : [];
+  const allMatches = searching ? orders.filter((o) => orderMatches(o, query)) : [];
+  const pickedByFilters = (o: AdminOrder) => matchesPayment(o, payMethod, payState) && (!partnerOnly || !!o.partner_mark) && (!dupOnly || dup.byId.has(o.id)) && (!riskOnly || isBad(o));
+  const matches = allMatches.filter(pickedByFilters);
+
+  // The yellow bar: active filter names (+ the search text) and "виждаш X от Y".
+  const filterNames = activeNames({ ...filters, carts: cartsOpen });
+  const barNames = searching ? [...filterNames, `търсене „${query.trim()}“`] : filterNames;
+  const cartsShown = cartsRecent + cartsMissed;
+  const shownNow = searching ? matches.length
+    : otherView ? (showFake ? fake.length : 0) + (showPending ? openAttempts.length : 0) + (cartsOpen ? cartsShown : 0)
+    : tabOrders.length;
+  // Y = what the same view holds with no filter: every order (search), the whole tab, or - for the "Други" lists, which the
+  // payment / mark filters never narrow - those lists themselves.
+  const totalNow = searching ? salesOrders.length : otherView ? shownNow : count(tab);
+  const resetAll = () => { setFilters(NO_FILTERS); setQuery(""); };
 
   const card = (o: AdminOrder) => (
     <OrderCard key={o.id} order={o} history={o.phone ? histories[o.phone] : undefined} log={log[o.id]} now={now} onNotice={setNotice} stripeKey={stripeKey} dup={dup.byId.get(o.id)} onFocusOrder={setQuery} labelsMode={labelsMode} risk={riskOf(o)} role={role} extConfigured={extConfigured} />
@@ -374,28 +394,13 @@ export function OrdersBoard({
 
       {/* Search box (always visible) + sub-tabs (hidden while searching) */}
       <div className="max-w-5xl mx-auto px-4 sm:px-6 pt-4">
-        <SearchBox value={query} onChange={setQuery} count={matches.length} searching={searching} />
+        <div style={{ display: "flex", gap: 8, alignItems: "stretch" }}>
+          <div style={{ flex: 1, minWidth: 0 }}><SearchBox value={query} onChange={setQuery} count={matches.length} searching={searching} /></div>
+          <FiltersButton value={filters} onApply={setFilters} showCarts={market !== "ro"}
+            counts={{ partner: markedCount, dup: dupCount, risk: badCount, fake: fake.length, pending: openAttempts.length, carts: `${cartsRecent}${cartsMissed > 0 ? ` (+${cartsMissed})` : ""}` }} />
+        </div>
 
-        <div className="mt-3">
-          <PaymentFilters method={payMethod} state={payState} onMethod={setPayMethod} onState={setPayState} />
-        </div>
-        <div className="mt-2">
-          <button type="button" onClick={() => setPartnerOnly((v) => !v)} aria-pressed={partnerOnly}
-            style={{ fontSize: 12, padding: "5px 12px", borderRadius: 999, border: `1px solid ${partnerOnly ? "#97C459" : "rgba(255,255,255,0.2)"}`, color: partnerOnly ? "#97C459" : "rgba(255,255,255,0.65)", background: partnerOnly ? "rgba(151,196,89,0.12)" : "transparent" }}>
-            С отметка от партньора · {markedCount}
-          </button>
-          {" "}
-          <button type="button" onClick={() => setDupOnly((v) => !v)} aria-pressed={dupOnly} data-testid="dup-only"
-            style={{ fontSize: 12, padding: "5px 12px", borderRadius: 999, border: `1px solid ${dupOnly ? "#FAC775" : "rgba(255,255,255,0.2)"}`, color: dupOnly ? "#FAC775" : "rgba(255,255,255,0.65)", background: dupOnly ? "rgba(250,199,117,0.14)" : "transparent" }}>
-            ⚠ Само повторни · {dupCount}
-          </button>
-          {" "}
-          <button type="button" onClick={() => setRiskOnly((v) => !v)} aria-pressed={riskOnly} data-testid="risk-only"
-            style={{ fontSize: 12, padding: "5px 12px", borderRadius: 999, border: `1px solid ${riskOnly ? "#E24B4A" : "rgba(255,255,255,0.2)"}`, color: riskOnly ? "#fff" : "rgba(255,255,255,0.65)", background: riskOnly ? "#E24B4A" : "transparent", fontWeight: riskOnly ? 600 : 400 }}>
-            ⛔ Само некоректни · {badCount}
-          </button>
-          {role === "owner" && extConfigured && <>{" "}<NekorektenHealthButton /></>}
-        </div>
+        {role === "owner" && extConfigured && <div className="mt-2"><NekorektenHealthButton /></div>}
 
         {!searching && (
           <div className="flex gap-2 flex-wrap items-center mt-3">
@@ -407,7 +412,7 @@ export function OrdersBoard({
               + Създай поръчка
             </button>
             {TABS.map((t) => {
-              const active = !showPending && !cartsOpen && !showFake && tab === t.key;
+              const active = !otherView && tab === t.key;
               const c = count(t.key);
               return (
                 <button
@@ -427,62 +432,13 @@ export function OrdersBoard({
                 </button>
               );
             })}
-            {/* Unpaid card attempts: not orders, read-only, shown only here */}
-            {(openAttempts.length > 0 || deadAttempts.length > 0 || showPending) && (
-              <button
-                onClick={() => { setShowPending(true); setShowCarts(false); setShowFake(false); }}
-                aria-current={showPending ? "page" : undefined}
-                style={{
-                  display: "inline-flex", alignItems: "center", gap: 6,
-                  background: showPending ? "rgba(250,199,117,0.14)" : "transparent",
-                  border: `${showPending ? "1px" : "0.5px"} dashed ${showPending ? "#FAC775" : "rgba(255,255,255,0.25)"}`,
-                  borderRadius: 20, padding: "5px 12px", cursor: "pointer",
-                  fontSize: 11, color: showPending ? "#FAC775" : "rgba(255,255,255,0.5)",
-                }}
-              >
-                Чакат плащане · {openAttempts.length}
-              </button>
-            )}
-            {/* Orders marked "Фалшива": hidden from every tab and from the turnover; here they can be checked and put back with "Върни" */}
-            {(fake.length > 0 || showFake) && (
-              <button
-                onClick={() => { setShowFake(true); setShowPending(false); setShowCarts(false); }}
-                aria-current={showFake ? "page" : undefined}
-                data-testid="fake-chip"
-                style={{
-                  display: "inline-flex", alignItems: "center", gap: 6,
-                  background: showFake ? "rgba(211,209,199,0.14)" : "transparent",
-                  border: `${showFake ? "1px" : "0.5px"} dashed ${showFake ? "#D3D1C7" : "rgba(255,255,255,0.25)"}`,
-                  borderRadius: 20, padding: "5px 12px", cursor: "pointer",
-                  fontSize: 11, color: showFake ? "#D3D1C7" : "rgba(255,255,255,0.5)",
-                }}
-              >
-                Фалшиви · {fake.length}
-              </button>
-            )}
-            {/* Saved carts with a phone and no order: to be phoned (Bulgaria only). Always visible under Всички / България: it also holds the "засядания в чекаута" strip. */}
-            {market !== "ro" && (
-              <button
-                onClick={() => { setShowCarts(true); setShowPending(false); setShowFake(false); }}
-                aria-current={cartsOpen ? "page" : undefined}
-                data-testid="carts-chip"
-                style={{
-                  display: "inline-flex", alignItems: "center", gap: 6,
-                  background: cartsOpen ? "rgba(133,183,235,0.14)" : "transparent",
-                  border: `${cartsOpen ? "1px" : "0.5px"} dashed ${cartsOpen ? "#85B7EB" : "rgba(255,255,255,0.25)"}`,
-                  borderRadius: 20, padding: "5px 12px", cursor: "pointer",
-                  fontSize: 11, color: cartsOpen ? "#85B7EB" : "rgba(255,255,255,0.5)",
-                }}
-              >
-                Изоставени колички · {cartsRecent}{cartsMissed > 0 ? ` (+${cartsMissed})` : ""}
-              </button>
-            )}
           </div>
         )}
       </div>
 
       {/* Content */}
       <main className="max-w-5xl mx-auto px-6 py-6 flex flex-col gap-4">
+        {barNames.length > 0 && <FilterBar names={barNames} shown={shownNow} total={totalNow} onReset={resetAll} />}
         {searching ? (
           <>
             <div style={{ color: "rgba(255,255,255,0.5)", fontSize: 12 }}>
@@ -495,9 +451,10 @@ export function OrdersBoard({
           </>
         ) : (
           <>
-            {cartsOpen ? (
-              <AbandonedCartsView carts={carts} now={now} onNotice={setNotice} stuck={stuck} />
-            ) : showFake ? (
+            {otherView ? (
+              <>
+              {cartsOpen && <AbandonedCartsView carts={carts} now={now} onNotice={setNotice} stuck={stuck} />}
+              {showFake && (
               <>
                 <SectionHeader label={`Фалшиви · ${fake.length}`} color="#D3D1C7" />
                 <p style={{ color: "rgba(255,255,255,0.5)", fontSize: 12, margin: 0 }}>
@@ -508,9 +465,8 @@ export function OrdersBoard({
                 {fake.length === 0
                   ? <Empty text="Няма маркирани като фалшиви." />
                   : fake.map(card)}
-              </>
-            ) : showPending ? (
-              <>
+              </>)}
+              {showPending && (<>
                 <SectionHeader label={`Чакат плащане · ${openAttempts.length}`} color="#FAC775" />
                 <p style={{ color: "rgba(255,255,255,0.5)", fontSize: 12, margin: 0 }}>
                   Незавършени плащания с карта. Не са поръчки: не се звъни и не се изпраща. Наличността е резервирана и се връща автоматично, ако клиентът не плати.
@@ -529,6 +485,7 @@ export function OrdersBoard({
                     {showDead && <div className="flex flex-col gap-4 mt-3">{deadAttempts.map(card)}</div>}
                   </div>
                 )}
+              </>)}
               </>
             ) : tab === "new" ? (
               <>

@@ -11,7 +11,7 @@ export function PartnerHeader({ active }: { active: "orders" | "carts" | "pieces
         <button onClick={logout} className="text-[11px] tracking-widest uppercase text-white/45 py-2 pl-4">Изход</button>
       </div>
       <nav className="max-w-2xl mx-auto px-2 flex">
-        <Link href="/partner" className={tab(active === "orders")}>Поръчки</Link>
+        <Link href="/partner/poruchki" className={tab(active === "orders")}>Поръчки</Link>
         <Link href="/partner/kolichki" className={tab(active === "carts")}>Колички</Link>
         <Link href="/partner/bijuta" className={tab(active === "pieces")}>Бижута</Link>
       </nav>

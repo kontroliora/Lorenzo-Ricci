@@ -83,8 +83,8 @@ async function route(request: NextRequest): Promise<NextResponse> {
   // Login screen: always reachable. If already authenticated, skip straight in.
   if (pathname === "/lr-panel-v8m3q/login") {
     if (user && isAdmin) {
-      // Fulfillment role lands on /orders (no access to /inventory).
-      const target = adminRole === "fulfillment" ? "/lr-panel-v8m3q/orders" : "/lr-panel-v8m3q/inventory";
+      // Fulfillment role (Коко) lands on "За пращане днес" (owner, 01.12.2026), no access to anything else.
+      const target = adminRole === "fulfillment" ? "/lr-panel-v8m3q/za-prashtane" : "/lr-panel-v8m3q/inventory";
       return redirectWithCookies(new URL(target, request.url), supabaseResponse);
     }
     return supabaseResponse;
@@ -108,12 +108,12 @@ async function route(request: NextRequest): Promise<NextResponse> {
     return redirectWithCookies(new URL("/lr-panel-v8m3q/login", request.url), supabaseResponse);
   }
 
-  // Fulfillment role: the orders board only (not its sub-pages such as confirm-emails); no admin API at all.
+  // Fulfillment role (Коко): ONLY "За пращане днес" (owner, 01.12.2026) - not the orders board, not its sub-pages; no admin API.
   if (adminRole === "fulfillment") {
-    const ordersBase = "/lr-panel-v8m3q/orders";
+    const shipBase = "/lr-panel-v8m3q/za-prashtane";
     if (pathname.startsWith("/api/admin")) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-    if (pathname !== ordersBase && pathname !== `${ordersBase}/`) {
-      return redirectWithCookies(new URL(ordersBase, request.url), supabaseResponse);
+    if (pathname !== shipBase && pathname !== `${shipBase}/`) {
+      return redirectWithCookies(new URL(shipBase, request.url), supabaseResponse);
     }
   }
 
