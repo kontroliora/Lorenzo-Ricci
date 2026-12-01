@@ -222,7 +222,11 @@ export function OrdersBoard({
   const cartsOpen = shownView === "carts";
   const showFake = shownView === "fake";
   const showPending = shownView === "pending";
-  const otherView = cartsOpen || showFake || showPending;
+  // "Непотърсени (в офиса)": parcels at the customer's Econt office since day 3+, the longest-waiting first (the page set o.pickups)
+  const showPickup = shownView === "pickup";
+  const maxPickupDay = (o: AdminOrder) => Math.max(0, ...(o.pickups ?? []).map((p) => p.info.day));
+  const pickupOrders = salesOrders.filter((o) => (o.pickups?.length ?? 0) > 0).sort((a, b) => maxPickupDay(b) - maxPickupDay(a));
+  const otherView = cartsOpen || showFake || showPending || showPickup;
   const tab: Tab | "all" = otherView ? "all" : (shownView as Tab | "all");
   const cartsRecent = carts.filter((c) => cartSection(c.updatedAt, now) === "recent").length;
   const cartsMissed = carts.filter((c) => cartSection(c.updatedAt, now) === "missed").length;
@@ -254,7 +258,7 @@ export function OrdersBoard({
 
   const cartsShown = cartsRecent + cartsMissed;
   const shownNow = searching ? matches.length
-    : otherView ? (showFake ? fake.length : 0) + (showPending ? openAttempts.length : 0) + (cartsOpen ? cartsShown : 0)
+    : otherView ? (showFake ? fake.length : 0) + (showPending ? openAttempts.length : 0) + (cartsOpen ? cartsShown : 0) + (showPickup ? pickupOrders.length : 0)
     : tabOrders.length;
   // Y = what the same view holds with no filter: every order (search), the whole tab, or - for the "Още" lists, which the
   // payment / mark filters never narrow - those lists themselves.
@@ -270,6 +274,7 @@ export function OrdersBoard({
       key: t.key, label: t.label, count: count(t.key), shown: narrowed(t.key),
       tone: t.key === "new" ? "warn" : t.key === "complaints" && count(t.key) > 0 ? "alert" : undefined,
     })),
+    { key: "pickup", label: "Непотърсени (в офиса)", count: pickupOrders.length, tone: pickupOrders.length > 0 ? "alert" : undefined },
   ];
   const clearFilters = () => setFilters(NO_FILTERS);
   // 0 orders BECAUSE of the filters (the tab / search has orders without them): its own empty state, never "няма поръчки".
@@ -407,6 +412,15 @@ export function OrdersBoard({
                 {fake.length === 0
                   ? <Empty text="Няма маркирани като фалшиви." />
                   : fake.map(card)}
+              </>)}
+              {showPickup && (<>
+                <SectionHeader label={`Непотърсени · в офиса на Еконт от 3+ дни · ${pickupOrders.length}`} color="#F0997B" />
+                <p style={{ color: "rgba(255,255,255,0.5)", fontSize: 12, margin: 0 }}>
+                  Пратката чака клиента в офиса на Еконт от 3 или повече дни. Звънни му да я вземе: Еконт я пази ~9 дни, после я връща.
+                </p>
+                {pickupOrders.length === 0
+                  ? <Empty text="Няма непотърсени пратки в офис." />
+                  : pickupOrders.map(card)}
               </>)}
               {showPending && (<>
                 <SectionHeader label={`Чакат плащане · ${openAttempts.length}`} color="#FAC775" />

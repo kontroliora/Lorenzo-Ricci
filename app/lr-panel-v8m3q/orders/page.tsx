@@ -14,6 +14,10 @@ import { reconcileBeforePanel } from "@/lib/stripe-reconcile";
 import { getAdminSession } from "@/lib/supabase/admin-db";
 import { STAFF_GROUP_LABEL, cartInScope, orderInScope, type StaffGroup } from "@/lib/staff-scope";
 import { StaffBell } from "./StaffBell";
+import { parcelGroupOf } from "@/lib/staff-scope";
+import { orderGroups } from "@/lib/shipment-split";
+import { econtPickupFacts } from "@/lib/pickup-facts";
+import { pickupInfoOf } from "@/lib/partner/pickup";
 import { labelMode } from "@/lib/econt-shipping";
 import { getRiskMap } from "@/lib/customer-risk";
 import { nekorektenConfigured } from "@/lib/nekorekten";
@@ -72,6 +76,25 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
     }
   } catch (e) { console.error("[orders] parcels unavailable:", e instanceof Error ? e.message : e); }
   const nowMs = Date.now();
+  // "Непотърсени" (owner, 02.12.2026; was in the old /partner panel): shipped parcels waiting at the customer's Econt office since day 3+,
+  // so the one who ships it phones the customer to collect it. Коко / Деивид: only HIS parcels. Econt is asked once an hour per parcel.
+  try {
+    const mine = staff ? parcelGroupOf(staff) : null;
+    const recent = nowMs - 30 * 86_400_000;
+    const cands: { o: (typeof orders)[number]; group: "partner" | "fulfillment"; awb: string }[] = [];
+    for (const o of orders) {
+      if (Date.parse(String(o.created_at)) < recent || o.is_international) continue;
+      const parcels = o.shipments?.length
+        ? o.shipments.filter((p) => p.status === "shipped" && p.tracking_number).map((p) => ({ group: p.ship_group as "partner" | "fulfillment", awb: String(p.tracking_number) }))
+        : o.status === "shipped" && o.tracking_number ? [{ group: orderGroups(o as never)[0], awb: String(o.tracking_number) }] : [];
+      for (const p of parcels) if (!mine || p.group === mine) cands.push({ o, ...p });
+    }
+    const facts = await econtPickupFacts(cands.map((c) => c.awb));
+    for (const c of cands) {
+      const info = pickupInfoOf(facts.get(c.awb.replace(/\s+/g, "")), nowMs);
+      if (info) (c.o.pickups ??= []).push({ group: c.group, info });
+    }
+  } catch (e) { console.error("[orders] pickups unavailable:", e instanceof Error ? e.message : e); }
   // Only the MODE of the site's Stripe key goes to the browser (never the key): the cancel dialog says whether a card order will be refunded.
   const rawKey = (process.env.STRIPE_SECRET_KEY ?? "").trim();
   const stripeKey: "live" | "test" | "none" = !rawKey ? "none" : modeOfKey(rawKey) === "live" ? "live" : "test";

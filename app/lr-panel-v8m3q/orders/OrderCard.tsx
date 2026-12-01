@@ -298,6 +298,16 @@ export function OrderCard({
           ? <ParcelsBox order={order} mode={labelsMode} onNotice={onNotice} />
           : <LabelBox order={order} mode={labelsMode} onNotice={onNotice} />)}
 
+      {/* Непотърсени: waiting at the customer's Econt office since day 3+ (o.pickups, set by the page; Коко / Деивид: only his parcel) */}
+      {(order.pickups ?? []).map((p) => (
+        <div key={p.group} data-testid="order-pickup" style={{ margin: "10px 0 0", padding: "10px 12px", borderRadius: 10, border: "1px solid #D85A30", background: "rgba(216,90,48,0.14)", fontSize: 13, color: "#F5C4B3" }}>
+          <b style={{ color: "#F0997B" }}>📦 НЕПОТЪРСЕНА · ден {p.info.day} в офиса</b>
+          {(order.shipments?.length ?? 0) > 1 && <span style={{ color: "rgba(255,255,255,0.5)" }}> · пратка {p.group === "partner" ? "Деивид" : "Коко"}</span>}
+          <br />{p.info.office} · от {new Date(p.info.since).toLocaleDateString("bg-BG", { timeZone: "Europe/Sofia", day: "2-digit", month: "2-digit" })}
+          <br />{p.info.returnsInDays > 0 ? `Връща се след ~${p.info.returnsInDays} ${p.info.returnsInDays === 1 ? "ден" : "дни"}.` : "Всеки момент се връща."} Звънни на клиента да я вземе.
+        </div>
+      ))}
+
       {/* Repeat orders of this customer (badge + banner + group) */}
       {dupHere && dup && <DuplicateStrip group={dup} currentIds={[order.id]} onFocusOrder={onFocusOrder ?? (() => {})} onNotice={onNotice} />}
 

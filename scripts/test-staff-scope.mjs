@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { orderInScope, cartInScope, productAllowed, parcelGroupOf, senderGroupOfStaff, staffGroupOf } from "../lib/staff-scope.ts";
 import { staffPathAllowed, STAFF_HOME } from "../lib/staff-paths.ts";
 import { STAFF_GROUP_LABEL } from "../lib/staff-scope.ts";
+import { pickupInfoOf } from "../lib/partner/pickup.ts";
 
 const watch = { slug: "yachting-black", name: "Yachting Black", quantity: 1, price: 140 };
 const jewel = { slug: "bracelet-verdis-gold", name: "Гривна Verdis", quantity: 1, price: 59 };
@@ -55,5 +56,15 @@ t("pages: only Поръчки + За пращане днес", () => {
     "/lr-panel-v8m3q/waitlist", "/lr-panel-v8m3q/partner", "/lr-panel-v8m3q/romania", "/lr-panel-v8m3q/orders/confirm-emails", "/lr-panel-v8m3q", "/lr-panel-v8m3q/revenue/audit"])
     assert.equal(staffPathAllowed(no), false, no);
   assert.equal(STAFF_HOME, "/lr-panel-v8m3q/orders");
+});
+t("Непотърсени: from day 3 at the office, not collected / not returning", () => {
+  const now = Date.parse("2026-12-10T12:00:00Z"), day = 86_400_000;
+  const at = (d) => ({ delivered: false, returning: false, atFinalOffice: true, arrivedAtFinalOfficeMs: now - (d - 1) * day - 3600_000, officeName: "Еконт София Младост" });
+  assert.equal(pickupInfoOf(at(2), now), null);
+  assert.equal(pickupInfoOf(at(3), now)?.day, 3);
+  assert.equal(pickupInfoOf(at(5), now)?.returnsInDays, 4);
+  assert.equal(pickupInfoOf({ ...at(5), delivered: true }, now), null);
+  assert.equal(pickupInfoOf({ ...at(5), returning: true }, now), null);
+  assert.equal(pickupInfoOf({ ...at(5), atFinalOffice: false }, now), null);
 });
 console.log(`\nok: ${n} checks`);

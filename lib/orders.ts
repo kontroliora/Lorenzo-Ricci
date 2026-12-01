@@ -84,6 +84,9 @@ export type AdminOrder = {
   updated_at?: string | null;           // bumped by trg_enforce_tracking on every change: the optimistic-lock token (lib/order-conflict.ts)
   // Econt label made from the panel (supabase/econt_labels.sql). Undefined until that migration runs.
   shipments?: ParcelView[];   // the order's parcels (order_shipments, lib/shipments.ts): 1, or 2 for a mixed order
+  /** "Непотърсени": a parcel of it waiting at the customer's Econt office since day 3+ (set by the orders page from Econt; Коко / Деивид
+   *  get only HIS parcel's). group: whose parcel; info: lib/partner/pickup.ts. */
+  pickups?: { group: "partner" | "fulfillment"; info: { day: number; office: string; since: string; returnsInDays: number } }[];
   econt_shipment_number?: string | null;
   econt_label_pdf_url?: string | null;
   econt_label_status?: "none" | "pending" | "created" | "error" | "cancelled" | null;

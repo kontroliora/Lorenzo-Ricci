@@ -6,12 +6,12 @@ import { useEffect, useRef, useState } from "react";
 
 // ---- the view (status bar) ----
 export type Tab = "new" | "confirmed" | "shipped" | "completed" | "returned" | "complaints" | "cancelled";
-export type View = "all" | Tab | "pending" | "fake" | "carts";
-export type MoreView = "pending" | "fake" | "carts";
+export type View = "all" | Tab | "pending" | "fake" | "carts" | "pickup";
+export type MoreView = "pending" | "fake" | "carts" | "pickup";
 
 const VIEW_SLUG: Record<View, string> = {
   all: "all", new: "to_call", confirmed: "to_fulfil", shipped: "shipped", completed: "completed", returned: "returned",
-  cancelled: "cancelled", complaints: "complaints", pending: "pending", fake: "fake", carts: "carts",
+  cancelled: "cancelled", complaints: "complaints", pending: "pending", fake: "fake", carts: "carts", pickup: "uncollected",
 };
 const SLUG_VIEW: Record<string, View> = Object.fromEntries(Object.entries(VIEW_SLUG).map(([v, s]) => [s, v as View]));
 
