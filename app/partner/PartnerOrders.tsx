@@ -3,6 +3,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { PartnerFilter, PartnerOrderView, PartnerStatus, RealStatusKey } from "@/lib/partner/orders";
 import Image from "next/image";
 import { partnerDuplicateText } from "@/lib/partner/dup-text";
+// "📞 Звънни" (owner, 02.12.2026): tel: + "копирай" + his mark buttons highlighted after the call. Nothing is recorded (no new table).
+import { CallButton, useDialReturn, sofiaHM } from "@/app/lr-panel-v8m3q/orders/CallUi";
 
 // Product photo left of each line (owner, 28.11.2026: "със снимки както в моята система"): the same main catalogue photo as the
 // admin panel, lazy + Next-optimized, a plain placeholder when there is no product or the photo fails.
@@ -107,6 +109,7 @@ function OrderCard({ o, highlight, onSaved, onToast, preview }: { o: PartnerOrde
   useEffect(() => setNote(o.state.note), [o.state.note]);
   const card = o.payment.kind === "card";
   const cancelled = o.real.key === "cancelled";   // the SHOP cancelled it (not his mark): loud everywhere on the card
+  const dial = useDialReturn(`p_${o.ref}`, true);   // the dial time lives in this browser only
 
   const save = async (patch: { status?: PartnerStatus; note?: string }) => {
     if (patch.status === "cancelled" && !window.confirm(`Отбележи поръчка #${o.ref} като „Отказано“?\n\nТова е само твоя отметка за нас: статусът на поръчката не се променя.`)) return;
@@ -176,11 +179,7 @@ function OrderCard({ o, highlight, onSaved, onToast, preview }: { o: PartnerOrde
             <span className="text-[#6b6456]"> · статус на поръчката: {o.real.label}</span>
           </p>
         )}
-        {o.phone && (
-          <a href={`tel:${o.phone.replace(/\s+/g, "")}`} className="mt-3 flex items-center justify-center gap-2 bg-[#0a0e1f] text-white rounded-lg py-3 text-[16px] font-semibold">
-            📞 {o.phone}
-          </a>
-        )}
+        {o.phone && <CallButton phone={o.phone} light prominent={!cancelled && (o.state.status === "new" || o.state.status === "no_answer")} onDial={dial.onDial} />}
         <p className="mt-3 text-[14px]"><span className="text-[#6b6456]">{o.delivery.courier} · {o.delivery.office ? "офис / автомат" : "до адрес"}:</span> {o.delivery.place || "-"}</p>
         <ul className="mt-3 divide-y divide-[#efe7d6] border-y border-[#efe7d6]">
           {o.items.map((i, k) => (
@@ -199,13 +198,17 @@ function OrderCard({ o, highlight, onSaved, onToast, preview }: { o: PartnerOrde
           <li className="py-2 flex justify-between text-[14px]"><span>Общо поръчка</span><span>{money(o.total, o.currency)}</span></li>
           <li className="py-2 flex justify-between text-[15px] font-bold"><span>{card ? "Платено с карта - за събиране" : "За събиране"}</span><span>{money(o.payment.collect, o.currency)}</span></li>
         </ul>
-        <div className="mt-3 grid grid-cols-2 gap-2">
+        {/* after "📞 Звънни": his mark buttons, highlighted, scrolled under the thumb when he comes back */}
+        <div ref={dial.scrollRef} className={dial.dialedAt ? `mt-3 rounded-xl p-2.5 border-2 ${dial.back ? "border-amber-500 bg-amber-50" : "border-amber-300 bg-amber-50/60"}` : ""}>
+        {dial.dialedAt && <p className="text-[13px] font-bold text-amber-800 mb-2">📞 Звъннато в {sofiaHM(dial.dialedAt)} · как мина?</p>}
+        <div className={`${dial.dialedAt ? "" : "mt-3 "}grid grid-cols-2 gap-2`}>
           {ACTIONS.map((a) => (
             <button key={a.key} disabled={saving} onClick={() => save({ status: a.key })}
               className={`py-3 rounded-lg text-white text-[14px] font-semibold disabled:opacity-50 ${a.cls} ${o.state.status === a.key ? "ring-2 ring-offset-2 ring-[#0a0e1f]" : "opacity-90"}`}>
               {a.label}
             </button>
           ))}
+        </div>
         </div>
         <div className="mt-3 flex gap-2">
           <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={2} maxLength={1000} placeholder="Бележка…"

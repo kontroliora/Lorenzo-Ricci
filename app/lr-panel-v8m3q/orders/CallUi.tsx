@@ -29,17 +29,17 @@ export function toE164(raw: string | null | undefined): PhoneInfo {
   return { href: cleaned, display: (raw ?? "").trim() || "—", ok: false };
 }
 
-const dialKey = (id: number) => `lr_dial_${id}`;
-function readDial(id: number): number | null {
+const dialKey = (id: number | string) => `lr_dial_${id}`;
+function readDial(id: number | string): number | null {
   try { const v = Number(sessionStorage.getItem(dialKey(id))); return Number.isFinite(v) && v > 0 ? v : null; } catch { return null; }
 }
-function writeDial(id: number, ms: number) { try { sessionStorage.setItem(dialKey(id), String(ms)); } catch { /* private mode: state only */ } }
+function writeDial(id: number | string, ms: number) { try { sessionStorage.setItem(dialKey(id), String(ms)); } catch { /* private mode: state only */ } }
 
 /**
  * The dial time of this card (this browser only) + `back`: true once the person returns to the panel after dialling.
  * `scrollRef` is scrolled into view on the return, so the result buttons are right under the thumb.
  */
-export function useDialReturn(id: number, active: boolean) {
+export function useDialReturn(id: number | string, active: boolean) {   // id: order id (panel) or "p_<ref>" (/partner)
   const [dialedAt, setDialedAt] = useState<number | null>(null);
   const [back, setBack] = useState(false);
   const away = useRef(false);
@@ -73,7 +73,7 @@ export function useDialReturn(id: number, active: boolean) {
 export const sofiaHM = (ms: number) => new Date(ms).toLocaleTimeString("bg-BG", { timeZone: "Europe/Sofia", hour: "2-digit", minute: "2-digit" });
 
 /** The big green "📞 Звънни" (За обаждане) or a smaller neutral one (other statuses), with "копирай" and the readable number. */
-export function CallButton({ phone, prominent, onDial }: { phone: string | null | undefined; prominent: boolean; onDial?: () => void }) {
+export function CallButton({ phone, prominent, onDial, light = false }: { phone: string | null | undefined; prominent: boolean; onDial?: () => void; light?: boolean }) {   // light: the /partner look
   const info = toE164(phone);
   const [copied, setCopied] = useState(false);
   if (!phone || !info.href) return <div style={{ margin: "12px 0 4px", color: "rgba(255,255,255,0.35)", fontSize: 14 }}>☎ няма телефон</div>;
@@ -93,6 +93,9 @@ export function CallButton({ phone, prominent, onDial }: { phone: string | null 
             flex: 1, minHeight: 52, display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 10,
             background: "#1D9E75", color: "#fff", borderRadius: 12, fontSize: 18, fontWeight: 800, textDecoration: "none",
             boxShadow: "0 4px 14px rgba(29,158,117,0.35)", border: "1px solid #3FC596",
+          } : light ? {
+            flex: 1, minHeight: 44, display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 8, padding: "0 16px",
+            background: "#fff", color: "#0a0e1f", borderRadius: 10, fontSize: 15, fontWeight: 700, textDecoration: "none", border: "1px solid #0a0e1f",
           } : {
             minHeight: 44, display: "inline-flex", alignItems: "center", gap: 8, padding: "0 16px",
             background: "rgba(255,255,255,0.05)", color: "rgba(255,255,255,0.85)", borderRadius: 10, fontSize: 14, fontWeight: 600,
@@ -102,13 +105,13 @@ export function CallButton({ phone, prominent, onDial }: { phone: string | null 
         </a>
         <button type="button" onClick={copy} data-testid="call-copy" aria-label={`Копирай номера ${info.display}`}
           style={{ minHeight: prominent ? 52 : 44, padding: "0 12px", borderRadius: prominent ? 12 : 10, cursor: "pointer", fontSize: 12,
-            background: "transparent", color: "rgba(255,255,255,0.6)", border: "0.5px solid rgba(255,255,255,0.2)" }}>
+            background: light ? "#fff" : "transparent", color: light ? "#3d3829" : "rgba(255,255,255,0.6)", border: light ? "1px solid #d8ccb3" : "0.5px solid rgba(255,255,255,0.2)" }}>
           копирай
         </button>
       </div>
-      <div style={{ marginTop: 6, color: "#85B7EB", fontSize: 15, fontWeight: 500, letterSpacing: "0.02em", display: "flex", alignItems: "center", gap: 6 }}>
+      <div style={{ marginTop: 6, color: light ? "#0a0e1f" : "#85B7EB", fontSize: 15, fontWeight: 500, letterSpacing: "0.02em", display: "flex", alignItems: "center", gap: 6 }}>
         {info.display}
-        {!info.ok && <span title="Номерът не е разпознат като български - провери го преди да звъннеш" style={{ color: "#FAC775", fontSize: 13 }}>⚠</span>}
+        {!info.ok && <span title="Номерът не е разпознат като български - провери го преди да звъннеш" style={{ color: light ? "#b45309" : "#FAC775", fontSize: 13 }}>⚠</span>}
       </div>
       {copied && (
         <div role="status" style={{ position: "fixed", left: "50%", bottom: "calc(24px + env(safe-area-inset-bottom))", transform: "translateX(-50%)", zIndex: 60,
