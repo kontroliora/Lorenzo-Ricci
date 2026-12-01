@@ -30,7 +30,7 @@ const catalog: Product[] = [
     category: "watches",
     // Early Black Friday 2026-10-30: €140 → €79. originalPrice = €140.
     price: 74,
-    originalPrice: 135,
+    originalPrice: 140,
     currency: "€",
     badge: "ЧЕРЕН ПЕТЪК",
     inStock: true,
@@ -82,7 +82,7 @@ const catalog: Product[] = [
     category: "watches",
     // Early Black Friday 2026-10-30: €140 → €79. originalPrice = €140.
     price: 74,
-    originalPrice: 135,
+    originalPrice: 140,
     currency: "€",
     badge: "ЧЕРЕН ПЕТЪК",
     inStock: true,
@@ -133,7 +133,7 @@ const catalog: Product[] = [
     category: "watches",
     // Early Black Friday 2026-10-30: €140 → €79. originalPrice = €140.
     price: 74,
-    originalPrice: 135,
+    originalPrice: 140,
     currency: "€",
     badge: "ЧЕРЕН ПЕТЪК",
     inStock: true,
@@ -721,7 +721,7 @@ const catalog: Product[] = [
     category: "wallets",
     // Early Black Friday 2026-10-30: €178 → €139. originalPrice = €178.
     price: 134,
-    originalPrice: 173,
+    originalPrice: 178,
     priceAED: 1200,
     currency: "€",
     badge: "ЧЕРЕН ПЕТЪК",
@@ -1410,7 +1410,7 @@ const catalog: Product[] = [
     category: "bags",
     // Early Black Friday 2026-10-30: €749 → €299. originalPrice = €749.
     price: 244, // 22.11.2026 (owner): €299 → €249, struck €749 unchanged.
-    originalPrice: 744,
+    originalPrice: 749,
     currency: "€",
     inStock: true,
     badge: "ЧЕРЕН ПЕТЪК",
@@ -1454,7 +1454,7 @@ const catalog: Product[] = [
     category: "bags",
     // Early Black Friday 2026-10-30: €749 → €299. originalPrice = €749.
     price: 244, // 22.11.2026 (owner): €299 → €249, struck €749 unchanged.
-    originalPrice: 744,
+    originalPrice: 749,
     currency: "€",
     inStock: true,
     badge: "ЧЕРЕН ПЕТЪК",
@@ -1498,7 +1498,7 @@ const catalog: Product[] = [
     category: "bags",
     // 2026-10-31: raised to €349; 2026-11-15 (owner): back to €299 like every evening clutch.
     price: 244, // 22.11.2026 (owner): €299 → €249, struck €749 unchanged.
-    originalPrice: 744,
+    originalPrice: 749,
     currency: "€",
     badge: "ЧЕРЕН ПЕТЪК",
     inStock: true,
@@ -1545,7 +1545,7 @@ const catalog: Product[] = [
     category: "bags",
     // Early Black Friday 2026-10-30: €749 → €299. originalPrice = €749.
     price: 244, // 22.11.2026 (owner): €299 → €249, struck €749 unchanged.
-    originalPrice: 744,
+    originalPrice: 749,
     currency: "€",
     inStock: true,
     badge: "ЧЕРЕН ПЕТЪК",
@@ -1592,7 +1592,7 @@ const catalog: Product[] = [
     category: "bags",
     // 2026-10-31: raised to €349; 2026-11-15 (owner): back to €299 like every evening clutch.
     price: 244, // 22.11.2026 (owner): €299 → €249, struck €749 unchanged.
-    originalPrice: 744,
+    originalPrice: 749,
     currency: "€",
     badge: "ЧЕРЕН ПЕТЪК",
     inStock: true,
