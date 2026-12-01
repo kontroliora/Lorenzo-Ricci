@@ -3,13 +3,14 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import type { PeriodRevenue, Totals, PeriodKey } from "@/lib/revenue-period";
+import { fmtNum, fmtEur0, fmtEur2 } from "@/lib/num-format";
 
 // Оборот по период (owner, 01.12.2026): period buttons + month dropdown + от–до, the period's figures against the previous equal
 // period, ROAS for the same period, a by-day (by-week over 90 days) chart and the by-month table. All by the ORDER date (Sofia).
 
 const BASE = "/lr-panel-v8m3q/revenue";
-const eur0 = (n: number) => "€" + Math.round(Number(n ?? 0)).toLocaleString("bg-BG");
-const eur2 = (n: number) => "€" + Number(n ?? 0).toLocaleString("bg-BG", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const eur0 = fmtEur0;
+const eur2 = fmtEur2;
 const pct1 = (n: number) => (Math.round(n * 10) / 10).toLocaleString("bg-BG") + "%";
 const refusedPct = (t: Totals) => (t.ordered > 0 ? (t.refused / t.ordered) * 100 : 0);
 
@@ -116,7 +117,7 @@ export function PeriodRevenueBlock({ data, monthOptions }: { data: PeriodRevenue
         <Stat label="Отказан / върнат" value={`${eur0(cur.refused)} · ${pct1(refusedPct(cur))}`} accent="#F09595"
           sub={<>{cur.refusedCount} {cur.refusedCount === 1 ? "поръчка" : "поръчки"} отказани или непотърсени</>}
           delta={<Delta cur={refusedPct(cur)} prev={refusedPct(prev)} lowerIsBetter points />} prevText={pct1(refusedPct(prev))} />
-        <Stat label="Брой поръчки" value={cur.count.toLocaleString("bg-BG")}
+        <Stat label="Брой поръчки" value={fmtNum(cur.count)}
           delta={<Delta cur={cur.count} prev={prev.count} />} prevText={String(prev.count)} />
         <Stat label="Среден размер на поръчката" value={eur2(cur.avg)}
           delta={<Delta cur={cur.avg} prev={prev.avg} />} prevText={eur2(prev.avg)} />

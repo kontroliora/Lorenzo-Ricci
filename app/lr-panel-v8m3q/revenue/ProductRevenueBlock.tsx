@@ -1,8 +1,9 @@
 "use client";
 import { useState } from "react";
 import type { ProductRevenue, StateCells, CategoryKey } from "@/lib/revenue-products";
+import { fmtEur0 } from "@/lib/num-format";
 
-const eur0 = (n: number) => "€" + Math.round(Number(n ?? 0)).toLocaleString("bg-BG");
+const eur0 = fmtEur0;
 const COLORS = { delivered: "#4ade80", inMotion: "#38bdf8", waiting: "#94a3b8" } as const;
 const box = { background: "rgba(255,255,255,0.03)", border: "0.5px solid rgba(255,255,255,0.1)", borderRadius: 10, padding: "13px 16px" } as const;
 const title = { color: "rgba(255,255,255,0.4)", fontSize: 10, letterSpacing: "0.14em", textTransform: "uppercase" as const, marginBottom: 10 };

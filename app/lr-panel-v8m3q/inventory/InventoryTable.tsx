@@ -17,6 +17,7 @@ export type InventoryRow = {
   forSale: boolean;   // lib/products.ts inStock — false = owner's off switch
   price: number;
   originalPrice?: number;
+  unit_cost?: number | null;  // cost of goods in EUR (finance_settings default if null)
 };
 
 const CATEGORY_LABELS: Record<ProductCategory, string> = {
@@ -62,9 +63,12 @@ function StockDot({ qty }: { qty: number }) {
   return <span className={`inline-block w-2 h-2 rounded-full flex-shrink-0 ${color}`} />;
 }
 
-export function InventoryTable({ rows }: { rows: InventoryRow[] }) {
+export function InventoryTable({ rows, costEnabled = false }: { rows: InventoryRow[]; costEnabled?: boolean }) {
   const [stocks, setStocks] = useState<Record<string, number>>(
     Object.fromEntries(rows.map((r) => [r.slug, r.stock]))
+  );
+  const [unitCosts, setUnitCosts] = useState<Record<string, string>>(
+    Object.fromEntries(rows.map((r) => [r.slug, r.unit_cost != null ? String(r.unit_cost) : ""]))
   );
   const [saving, setSaving]   = useState<Record<string, boolean>>({});
   const [saved,  setSaved]    = useState<Record<string, boolean>>({});
@@ -90,10 +94,13 @@ export function InventoryTable({ rows }: { rows: InventoryRow[] }) {
     setSaving((s) => ({ ...s, [slug]: true }));
     setErrors((e) => ({ ...e, [slug]: "" }));
     try {
+      const rawCost = unitCosts[slug] ?? "";
+      const unit_cost = rawCost === "" ? null : (parseFloat(rawCost) || null);
       const res = await fetch("/api/admin/inventory", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ slug, quantity: stocks[slug] ?? 0 }),
+        // no cost price column yet (finance_settings.sql not run): the stock alone, exactly as before
+        body: JSON.stringify(costEnabled ? { slug, quantity: stocks[slug] ?? 0, unit_cost } : { slug, quantity: stocks[slug] ?? 0 }),
       });
       if (!res.ok) throw new Error("Failed");
       setSaved((s) => ({ ...s, [slug]: true }));
@@ -300,6 +307,20 @@ export function InventoryTable({ rows }: { rows: InventoryRow[] }) {
                     title="Налични за продажба"
                     className="w-16 sm:w-20 bg-white/5 border border-white/15 px-2 py-2 text-white text-sm text-center focus:outline-none focus:border-white/40 transition-colors font-sans"
                   />
+
+                  {/* Unit cost input (only once wallet_inventory.unit_cost exists) */}
+                  {costEnabled && <div className="flex flex-col items-center gap-0.5 flex-shrink-0">
+                    <span className="text-[9px] text-white/30 font-sans">€себест.</span>
+                    <input
+                      type="text"
+                      inputMode="decimal"
+                      placeholder="—"
+                      value={unitCosts[row.slug] ?? ""}
+                      onChange={(e) => setUnitCosts((u) => ({ ...u, [row.slug]: e.target.value }))}
+                      title="Доставна цена (себестойност) в EUR"
+                      className="w-14 bg-amber-500/5 border border-amber-500/20 px-2 py-2 text-amber-200/80 text-sm text-center focus:outline-none focus:border-amber-400/50 transition-colors font-sans"
+                    />
+                  </div>}
 
                   {/* Save button */}
                   <button

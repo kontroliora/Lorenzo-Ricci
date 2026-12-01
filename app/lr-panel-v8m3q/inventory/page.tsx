@@ -8,6 +8,15 @@ import { logout } from "../actions";
 
 export const dynamic = "force-dynamic";
 
+// wallet_inventory with the cost price (supabase/finance_settings.sql). Before that SQL the column does not exist and the whole
+// select would fail - then the page reads slug + stock exactly as before and the "€себест." field stays hidden.
+async function readInventory(): Promise<{ data: { slug: string; stock: number; unit_cost?: number | null }[] | null; costEnabled: boolean }> {
+  const withCost = await supabaseAdmin().from("wallet_inventory").select("slug, stock, unit_cost");
+  if (!withCost.error) return { data: withCost.data as never, costEnabled: true };
+  const plain = await supabaseAdmin().from("wallet_inventory").select("slug, stock");
+  return { data: plain.data as never, costEnabled: false };
+}
+
 export default async function AdminInventoryPage() {
   // Unified inventory: wallet_inventory.stock is the FREE-TO-SELL count for every
   // product — decremented at order time, put back on cancel / restocked return. It
@@ -16,12 +25,13 @@ export default async function AdminInventoryPage() {
   // only: it is already out of the count and must not be subtracted again. A product
   // with no row is sold WITHOUT a cap (reserve_wallet_stock skips it) — the table
   // flags it; saving a number creates the row.
-  const [{ data }, reserved, overrides] = await Promise.all([
-    supabaseAdmin().from("wallet_inventory").select("slug, stock"),
+  const [{ data, costEnabled }, reserved, overrides] = await Promise.all([
+    readInventory(),
     getReservedMap(),
     getPriceOverrides(),
   ]);
   const dbStock = new Map((data ?? []).map((r) => [r.slug as string, Number(r.stock)]));
+  const dbCost  = new Map((data ?? []).map((r) => [r.slug as string, (r as { unit_cost?: number | null }).unit_cost ?? null]));
   // allProducts: hidden products (prepared ahead of launch) are listed too, so their stock can be entered before they go live.
   const catalog = applyOverrides(allProducts, overrides);
 
@@ -41,6 +51,7 @@ export default async function AdminInventoryPage() {
       forSale:       p.inStock,
       price:         p.price,
       originalPrice: p.originalPrice,
+      unit_cost:     dbCost.get(p.slug) ?? null,
     };
   });
 
@@ -104,7 +115,7 @@ export default async function AdminInventoryPage() {
 
       {/* Main content */}
       <main className="max-w-5xl mx-auto px-6 py-10">
-        <InventoryTable rows={rows} />
+        <InventoryTable rows={rows} costEnabled={costEnabled} />
       </main>
     </div>
   );
