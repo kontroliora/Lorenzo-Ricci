@@ -24,7 +24,6 @@ import {
 import { EcontOfficePicker, useEcontOffices } from "@/components/checkout/EcontOfficePicker";
 import { officeLabel } from "@/lib/econt-label";
 import { cartSavingsEur } from "@/lib/cart-savings";
-import { PostPurchaseOffer } from "./PostPurchaseOffer";
 
 // ─── Shipping options ────────────────────────────────────────────────────────
 // What the customer is told is missing (the field names in the red summary above the button).
@@ -101,7 +100,6 @@ export function CheckoutForm({ items, total, promoCode, promoDiscount = 0, promo
   const [submitting, setSubmitting]         = useState(false);
   const [submitted, setSubmitted]           = useState(false);
   const purchaseFired  = useRef(false);
-  const addonShown     = useRef(false); // the post-purchase offer is on the success screen: no auto-close
   // Double-submit protection: a synchronous lock (a second click in the same tick sees the state still "not submitting") and ONE order
   // reference per attempt (the idempotency key: /api/order treats the same reference twice as the same order, never a second row).
   const submitLock     = useRef(false);
@@ -202,8 +200,6 @@ export function CheckoutForm({ items, total, promoCode, promoDiscount = 0, promo
   const [formSummary, setFormSummary]       = useState("");   // red line above the button: what stopped the order (never a silent button)
   const [orderRef, setOrderRef]             = useState("");
   const [submittedTotal, setSubmittedTotal] = useState(0);
-  // Post-purchase offer (cash on delivery only, lib/post-purchase.ts): the token /api/order gave and the order's own slugs.
-  const [addon, setAddon] = useState<{ token: string; slugs: string[] } | null>(null);
   // What the server actually gave as gifts (it can swap a sold-out cardholder for Bianco, or drop it).
   const [gifted, setGifted] = useState<{ gifts: { name: string; qty: number; forName: string }[]; notes: string[] }>({ gifts: [], notes: [] });
 
@@ -387,7 +383,6 @@ export function CheckoutForm({ items, total, promoCode, promoDiscount = 0, promo
             gifts: Array.isArray(body?.gifts) ? body.gifts : [],
             notes: Array.isArray(body?.giftNotes) ? body.giftNotes : [],
           });
-          if (typeof body?.addonToken === "string" && body.addonToken) { addonShown.current = true; setAddon({ token: body.addonToken, slugs: items.map((i) => i.product.slug) }); }
         }
       } catch { /* an unreadable body doesn't undo an accepted order */ }
 
@@ -436,8 +431,7 @@ export function CheckoutForm({ items, total, promoCode, promoDiscount = 0, promo
       }, ref);
     }
 
-    // With the post-purchase offer on screen the drawer stays open (the customer closes it); otherwise as before.
-    if (!addonShown.current) setTimeout(() => onSuccess(), 4000);
+    setTimeout(() => onSuccess(), 4000);
   };
 
   // "Не, имам само тази": the customer already has the order: thank-you screen with ITS number, nothing is created, no Purchase event.
@@ -494,10 +488,6 @@ export function CheckoutForm({ items, total, promoCode, promoDiscount = 0, promo
             </div>
           ))}
         </div>
-
-        {addon && !noNewOrder && (
-          <PostPurchaseOffer orderRef={orderRef} token={addon.token} orderSlugs={addon.slugs} onAdded={(t) => { if (Number.isFinite(t) && t > 0) setSubmittedTotal(t); }} />
-        )}
 
         {gifted.notes.length > 0 && (
           <div className="flex w-full flex-col gap-1.5 rounded-[8px] border border-[#E8D5A3] bg-[#FBF6E9] p-3 text-left">
