@@ -1,8 +1,10 @@
 "use client";
 import { useState, useTransition } from "react";
+import { createPortal } from "react-dom";
+import { CreateOrderForm } from "./CreateOrderForm";
 import { markCartCall, setCartNote } from "./cart-actions";
 import { cartSection, cartCallClosed, fmtAgo, CART_KEEP_DAYS, CART_MAX_NO_ANSWER, type AbandonedCart, type CartCallState } from "@/lib/abandoned-carts";
-import { callScript, orderDraftText, telOf } from "@/lib/call-carts";
+import { callScript, telOf } from "@/lib/call-carts";
 import { whoName } from "@/lib/admin-names";
 import type { StuckSummary } from "@/lib/checkout-events";
 
@@ -39,15 +41,9 @@ function CartCard({ cart, now, onNotice, onLocal }: {
 }) {
   const [pending, start] = useTransition();
   const [error, setError] = useState("");
-  const [copied, setCopied] = useState(false);
+  const [formOpen, setFormOpen] = useState(false);   // "Направи поръчка": the manual-order form, filled from this cart
   const tel = telOf(cart.phone);
-  // The order form cannot be pre-filled (CreateOrderForm has no such input on main): "Направи поръчка" copies the data.
-  const copyDraft = async () => {
-    try {
-      await navigator.clipboard.writeText(orderDraftText({ name: cart.name, phone: cart.phone, subtotal: cart.subtotal, items: cart.items.map((i) => ({ name: i.name, qty: i.quantity, price: i.price })) }));
-      setCopied(true); setTimeout(() => setCopied(false), 2500);
-    } catch { onNotice?.("Не успях да копирам данните."); }
-  };
+  const fromCart = { name: cart.name, phone: telOf(cart.phone), email: cart.email, items: cart.items.map((i) => ({ slug: i.slug, name: i.name, quantity: i.quantity })) };
 
   const log = (outcome: CartCallState) => start(async () => {
     if ((outcome === "declined" || outcome === "wrong_number") && !window.confirm(`${cart.name || cart.phone}: количката изчезва завинаги.`)) return;
@@ -56,7 +52,7 @@ function CartCard({ cart, now, onNotice, onLocal }: {
       const err = await markCartCall(cart.id, outcome);
       if (err) { setError(err); onNotice?.(`${cart.name || cart.phone}: ${err}`); return; }
       onLocal(cart.id, { callState: outcome, callAttempts: outcome === "no_answer" ? cart.callAttempts + 1 : cart.callAttempts });
-      if (outcome === "will_order") await copyDraft();
+      if (outcome === "will_order") setFormOpen(true);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Възникна грешка. Опитай пак.");
     }
@@ -113,7 +109,7 @@ function CartCard({ cart, now, onNotice, onLocal }: {
 
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
         <a href={`tel:${tel}`} style={{ background: "#33465c", color: "#fff", borderRadius: 20, padding: "9px 16px", fontSize: 13, fontWeight: 600, textDecoration: "none" }}>📞 Звънни</a>
-        <button type="button" onClick={copyDraft} style={outline("rgba(133,183,235,0.6)", "#85B7EB")}>{copied ? "Копирано ✓" : "Направи поръчка"}</button>
+        <button type="button" onClick={() => setFormOpen(true)} style={outline("rgba(133,183,235,0.6)", "#85B7EB")}>Направи поръчка</button>
       </div>
       <div style={{ color: "rgba(255,255,255,0.45)", fontSize: 11, lineHeight: 1.5 }}>„{callScript(cart.items)}“</div>
 
@@ -126,6 +122,7 @@ function CartCard({ cart, now, onNotice, onLocal }: {
         <button disabled={pending} onClick={() => log("wrong_number")} style={outline("rgba(255,255,255,0.3)", "rgba(255,255,255,0.75)")}>Грешен номер</button>
       </div>
       {error && <div role="alert" style={{ color: "#F09595", fontSize: 12 }}>{error}</div>}
+      {formOpen && createPortal(<CreateOrderForm fromCart={fromCart} onClose={() => setFormOpen(false)} />, document.body)}
     </div>
   );
 }

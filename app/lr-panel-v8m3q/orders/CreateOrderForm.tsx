@@ -45,10 +45,25 @@ export function draftFromOrder(o: AdminOrder) {
   };
 }
 
+// "Направи поръчка" on an abandoned cart (owner, 02.12.2026): the same form, filled with the cart's name, phone, e-mail and products.
+// Not "подобна" (no order number to refer to): the title says it comes from a cart and the note is pre-filled.
+export type CartDraft = { name: string; phone: string; email: string; items: { slug: string; name: string; quantity: number }[] };
+export function draftFromCart(c: CartDraft) {
+  const items: { slug: string; quantity: number }[] = [];
+  const skipped: string[] = [];
+  for (const it of c.items) {
+    const qty = Math.max(1, Number(it.quantity) || 1);
+    if (!it.slug || !products.some((p) => p.slug === it.slug)) { skipped.push(it.name || it.slug || "?"); continue; }
+    const same = items.find((x) => x.slug === it.slug);
+    if (same) same.quantity += qty; else items.push({ slug: it.slug, quantity: qty });
+  }
+  return { name: c.name, phone: c.phone, email: c.email, city: "", courier: "econt" as "econt" | "home", address: "", items, skipped, ref: "" };
+}
+
 // onlyNewCollection: Деивид (owner, 02.12.2026) may put only pieces of the new women's collection in an order (the server checks it too).
-export function CreateOrderForm({ onClose, from, onlyNewCollection = false }: { onClose: () => void; from?: AdminOrder; onlyNewCollection?: boolean }) {
+export function CreateOrderForm({ onClose, from, fromCart, onlyNewCollection = false }: { onClose: () => void; from?: AdminOrder; fromCart?: CartDraft; onlyNewCollection?: boolean }) {
   const picker = onlyNewCollection ? products.filter((p) => NEW_COLLECTION_SLUGS.has(p.slug)) : products;
-  const draft = from ? draftFromOrder(from) : null;
+  const draft = from ? draftFromOrder(from) : fromCart ? draftFromCart(fromCart) : null;
   const [pending, start] = useTransition();
   const [msg, setMsg]         = useState("");
   const [name, setName]       = useState(draft?.name ?? "");
@@ -62,7 +77,7 @@ export function CreateOrderForm({ onClose, from, onlyNewCollection = false }: { 
   const [items, setItems]     = useState<{ slug: string; quantity: number }[]>(draft?.items ?? []);
   const [total, setTotal]     = useState("");
   const [manualTotal, setManualTotal] = useState(false);
-  const [notes, setNotes]     = useState("");
+  const [notes, setNotes]     = useState(fromCart && !from ? "От изоставена количка (по телефона)" : "");
   const [status, setStatus]   = useState<"new" | "confirmed">("new");
   // Замяна по рекламация: клиентът не плаща нищо, но стоката реално излиза.
   const [replacement, setReplacement] = useState(false);
@@ -135,7 +150,7 @@ export function CreateOrderForm({ onClose, from, onlyNewCollection = false }: { 
       // when the owner typed one, so a discount they meant is never overwritten.
       total: replacement ? 0 : (manualTotal ? totalNum : null),
       replacementFor: replacement ? replacesRef.trim() : null,
-      createdFrom: draft?.ref ?? null,
+      createdFrom: draft?.ref || null,
       sendEmail: sendEmail && !!email.trim(),
       notes, status,
     });
@@ -153,7 +168,7 @@ export function CreateOrderForm({ onClose, from, onlyNewCollection = false }: { 
         style={{ width: "100%", maxWidth: 460, background: "#0d1220", border: "0.5px solid rgba(255,255,255,0.12)", borderRadius: 14, padding: "20px 22px", display: "flex", flexDirection: "column", gap: 14 }}
       >
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-          <span style={{ color: "#fff", fontSize: 16, fontWeight: 500 }}>{draft ? `Създай подобна на ${draft.ref}` : "+ Създай ръчна поръчка"}</span>
+          <span style={{ color: "#fff", fontSize: 16, fontWeight: 500 }}>{draft?.ref ? `Създай подобна на ${draft.ref}` : draft ? "Поръчка от изоставена количка" : "+ Създай ръчна поръчка"}</span>
           <button onClick={onClose} style={{ background: "none", border: "none", color: "rgba(255,255,255,0.4)", fontSize: 22, cursor: "pointer", lineHeight: 1 }}>×</button>
         </div>
 
@@ -293,7 +308,7 @@ export function CreateOrderForm({ onClose, from, onlyNewCollection = false }: { 
           )}
         </div>
 
-        {draft && (
+        {draft?.ref && (
           <p style={{ color: "rgba(255,255,255,0.45)", fontSize: 11, margin: 0 }}>
             В бележката автоматично се записва „Създадена от {draft.ref}“.
           </p>
