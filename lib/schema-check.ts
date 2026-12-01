@@ -6,10 +6,11 @@ import { PARTNER_ORDER_COLUMNS } from "./partner/orders";
 // (lib/health.ts, every 15 min) -> panel top bar + Telegram, naming each missing column. A new migration => add its columns here.
 const cols = (s: string) => s.split(",").map((c) => c.trim()).filter(Boolean);
 export const EXPECTED_SCHEMA: Record<string, string[]> = {
-  orders: [...cols(PARTNER_ORDER_COLUMNS), "email", "total", "partner_email_sent_at", "partner_email_error"],
+  orders: [...cols(PARTNER_ORDER_COLUMNS), "email", "total", "partner_email_sent_at", "partner_email_error", "cancellation_notified_at", "cancellation_notify_error"],
   partners: cols("email, name, enabled, notify, revoked_before, invited_at, last_login_at, created_at, password_hash"),
   partner_order_state: cols("order_ref, status, note, updated_at, updated_by"),
   partner_status_log: cols("id, order_ref, old_status, new_status, old_note, new_note, email, ip, changed_at"),
+  partner_notifications: cols("id, partner_email, order_id, order_ref, type, title, body, read_at, created_at"),
   wallet_inventory: cols("slug, stock"),
   cart_sessions: cols("id, session_id, phone, name, items, subtotal, status, lang, call_state, call_attempts, last_call_at, call_by, call_note, call_note_at, call_note_by"),
   health_status: cols("key, ok, title, detail, since, checked_at, last_alerted_at"),

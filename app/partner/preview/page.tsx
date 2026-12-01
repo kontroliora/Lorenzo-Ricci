@@ -16,12 +16,13 @@ export default async function PartnerPreview({ searchParams }: { searchParams: P
   const rows = [
     { ...base, order_ref: "LR-TSTCOD1", name: "Мария Иванова", phone: "0888 111 111", address: "Еконт офис София Център", items: [l("necklace-verdis-gold", 109), l("bracelet-lumen-silver", 109)], subtotal: 109, total: 109, status: "new", payment_method: "cod" },
     { ...base, order_ref: "LR-TSTCARD1", name: "Елена Петрова", phone: "0888 222 222", address: "Еконт офис Пловдив Тракия", items: [l("bracelet-spira-gold", 115)], subtotal: 115, total: 115, status: "confirmed", payment_method: "card", payment_status: "paid" },
+    { ...base, order_ref: "LR-TSTCANC1", name: "Петя Отказова", phone: "0888 444 444", address: "Еконт офис София Цигов чарк", items: [l("necklace-lumen-gold", 109)], subtotal: 109, total: 109, status: "cancelled", payment_method: "cod" },
     { ...base, order_ref: "LR-TSTMIX1", name: "Ива Георгиева", phone: "0888 333 333", courier: "home", address: "ул. Тестова 1, ет. 2", items: [l("necklace-verdis-gold", 109), { ...l("chrono-black", 119), name: "Chrono Black" }], subtotal: 228, total: 228, status: "new", payment_method: "cod" },
   ];
   const views = rows.map((r, i) => partnerView(r, i === 1 ? { status: "confirmed", note: "Ще вземе в петък", updated_at: null } : null));
   // preview of an uncollected parcel (day 4 at the office)
-  views[2] = { ...views[2], real: { key: "shipped", label: "Изпратена" }, pickup: { day: 4, office: "Еконт София - Младост 1", since: new Date(Date.now() - 3.5 * 86_400_000).toISOString(), returnsInDays: 5 } };
-  const email = q.email ? views[{ cod: 0, card: 1, mix: 2 }[q.email as "cod" | "card" | "mix"] ?? 0] : null;
+  views[3] = { ...views[3], real: { key: "shipped", label: "Изпратена" }, pickup: { day: 4, office: "Еконт София - Младост 1", since: new Date(Date.now() - 3.5 * 86_400_000).toISOString(), returnsInDays: 5 } };
+  const email = q.email ? views[{ cod: 0, card: 1, mix: 3 }[q.email as "cod" | "card" | "mix"] ?? 0] : null;
   if (email) return <div dangerouslySetInnerHTML={{ __html: buildPartnerOrderEmail(email).replace(/^[\s\S]*<body[^>]*>/, "").replace(/<\/body>[\s\S]*$/, "") }} />;
   if (q.page === "bijuta") {
     const pieces = COLLECTION_PIECES.map((p, i) => {
@@ -31,5 +32,9 @@ export default async function PartnerPreview({ searchParams }: { searchParams: P
     return (<><PartnerHeader active="pieces" /><PiecesList pieces={pieces} /></>);
   }
   const counts = Object.fromEntries(PARTNER_FILTERS.map((f) => [f, views.filter((v) => matchesFilter(v.real.key, f, v.pickup)).length])) as Record<PartnerFilter, number>;
-  return (<><PartnerHeader active="orders" /><PartnerOrders preview={{ orders: views, counts }} /></>);
+  const bell = [
+    { id: 2, orderRef: "LR-TSTCANC1", type: "order_cancelled", title: "❌ ОТКАЗАНА #LR-TSTCANC1 - НЕ изпращай", body: "Петя Отказова · отказана от Давид, 01.12.2026 г., 14:05\nПричина: Клиентът отказа · писа по имейл", read: false, createdAt: new Date().toISOString() },
+    { id: 1, orderRef: "LR-TSTOLD1", type: "order_cancelled", title: "❌ ОТКАЗАНА #LR-TSTOLD1 - НЕ изпращай", body: "Анна Стара · отказана от Давид, 28.11.2026 г., 10:12", read: true, createdAt: new Date(Date.now() - 3 * 86_400_000).toISOString() },
+  ];
+  return (<><PartnerHeader active="orders" bellSample={bell} /><PartnerOrders preview={{ orders: views, counts }} /></>);
 }

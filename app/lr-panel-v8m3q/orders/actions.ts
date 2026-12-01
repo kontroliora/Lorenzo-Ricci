@@ -6,6 +6,7 @@ import { restockOrderOnce, restockParcelOnce, readShipment, syncOrderFromShipmen
 import { markOnlyParcelShipped, mirrorOnlyParcel } from "@/lib/econt";
 import { notifyPartnerOnce } from "@/lib/partner/email";
 import { notifyKoko } from "@/lib/koko/email";
+import { notifyCancelledMany, notifyOrderCancelled } from "@/lib/partner/cancel-notify";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { adminDb, getAdminSession } from "@/lib/supabase/admin-db";
 import { applyOfMark } from "@/lib/partner/marks";
@@ -84,6 +85,13 @@ async function cancelLabels(supabase: SupabaseClient, ids: number[]): Promise<st
   }
   return msgs.length ? msgs.join(" ") : null;
 }
+// Cancelled -> Деивид is told (e-mail + his bell) when HIS parcel was in it (lib/partner/cancel-notify.ts). Runs after the answer
+// (and after the Econt labels were annulled, so the e-mail says whether his waybill is still alive); never blocks or fails the cancel.
+async function tellPartner(ids: number[]): Promise<void> {
+  if (!ids.length) return;
+  const by = (await getAdminSession().catch(() => null))?.email ?? null;
+  after(() => notifyCancelledMany(ids, by));
+}
 const joinMsgs = (...m: (string | null | undefined)[]): string | null => m.filter(Boolean).join(" ") || null;
 
 // Unified model: EVERY item is decremented from wallet_inventory at order time,
@@ -133,6 +141,13 @@ async function snapshot(supabase: SupabaseClient, ids: number[]): Promise<Snap[]
 function refundedBlock(snaps: Snap[]): string | null {
   const bad = snaps.filter((o) => o.payment_status === "refunded");
   return bad.length ? `Плащането е върнато в Stripe (${bad.map((o) => o.order_ref).join(", ")}): поръчката не може да се потвърди или изпрати.` : null;
+}
+
+// A cancelled order never goes out (owner, 01.12.2026): no "shipped", no tracking number. (The Econt label itself is refused in
+// lib/econt-shipping-core.ts labelBlockReason; a parcel in shipParcel.) Undo the cancel first if it really must go.
+function cancelledBlock(snaps: Snap[]): string | null {
+  const bad = snaps.filter((o) => o.status === "cancelled");
+  return bad.length ? `СТОП: поръчка ${bad.map((o) => o.order_ref ?? `#${o.id}`).join(", ")} е ОТКАЗАНА: не се изпраща.` : null;
 }
 
 // Romania is card only (25.10.2026): a Romanian order goes to "За изпълнение" or out to the courier ONLY with a succeeded card
@@ -195,6 +210,7 @@ export async function cancelOrder(id: number, category: string, reason: string, 
   await cancelParcelsOf(supabase, [id]);
   revalidatePath(ORDERS_PATH);
   const labelMsg = await cancelLabels(supabase, [id]);
+  await tellPartner([id]);
   // Romanian customer: cancellation e-mail (wording by category).
   return joinMsgs(labelMsg, await notifyRo(supabase, b ? [b] : [], (st) => st === "cancelled", { kind: "order_cancelled", category }));
 }
@@ -241,6 +257,7 @@ async function cancelPaidCardOrder(
   if (done.data?.length) { await restockOrderOnce(supabase, b.id, (done.data[0] as { items: OrderItem[] }).items, (it) => restockOrderItems(supabase, it as OrderItem[])); await cancelParcelsOf(supabase, [b.id]); }
   revalidatePath(ORDERS_PATH);
   const labelMsg = await cancelLabels(supabase, [b.id]);
+  if (done.data?.length) await tellPartner([b.id]);
   if (testPayment) return labelMsg;   // a test order: the customer (a Romanian test address too) gets no e-mail
   return joinMsgs(labelMsg, await notifyRo(supabase, [b], (st) => st === "cancelled", { kind: "order_cancelled", category, refundLabel: fmtRON(Number(b.total ?? 0)) }));
 }
@@ -310,6 +327,7 @@ export async function cancelOrders(ids: number[], category: string, reason: stri
   await cancelParcelsOf(supabase, ids);
   revalidatePath(ORDERS_PATH);
   const labelMsg = await cancelLabels(supabase, ids);
+  await tellPartner(ids);
   return joinMsgs(labelMsg, await notifyRo(supabase, before, (st) => st === "cancelled", { kind: "order_cancelled", category }));
 }
 
@@ -332,7 +350,9 @@ export async function cancelAsDuplicate(id: number): Promise<string | null> {
   if (done.error) { console.error("[orders] cancel-as-duplicate error:", done.error.message); return done.error.message; }
   if (done.data?.length) { await restockOrderOnce(supabase, id, (done.data[0] as { items: OrderItem[] }).items, (it) => restockOrderItems(supabase, it as OrderItem[])); await cancelParcelsOf(supabase, [id]); }
   revalidatePath(ORDERS_PATH);
-  return cancelLabels(supabase, [id]);
+  const labelMsg = await cancelLabels(supabase, [id]);
+  if (done.data?.length) await tellPartner([id]);
+  return labelMsg;
 }
 
 // "Не е дубликат": the owner says these orders are legitimate. They stop counting for duplicate detection (also for any later order).
@@ -392,7 +412,7 @@ export async function shipOrder(id: number, tracking: string, expected?: string 
   const [snap] = await snapshot(await adminDb(), [id]);
   if (snap && isRoOrder(snap)) return shipRoOrder(id, t, ""); // a Romanian order has an AWB of its own courier, never an Econt waybill
   if (!t) return "Въведи тракинг номер от Еконт първо";
-  const blocked = refundedBlock(snap ? [snap] : []);
+  const blocked = cancelledBlock(snap ? [snap] : []) ?? refundedBlock(snap ? [snap] : []);
   if (blocked) return blocked;
   const codBlocked = await codGuard(snap, t);
   if (codBlocked) return codBlocked;
@@ -445,6 +465,10 @@ export async function cancelParcel(shipmentId: number): Promise<string | null> {
   await restockParcelOnce(p.sb, shipmentId, (it) => restockOrderItems(p.sb, it as OrderItem[]));
   await syncOrderFromShipments(p.sb, p.s.order_id);
   revalidatePath(ORDERS_PATH);
+  if (p.s.ship_group === "partner") {   // HIS parcel alone was cancelled (Коко's part still goes): tell him; Коко's parcel: nothing to him
+    const by = (await getAdminSession().catch(() => null))?.email ?? null;
+    after(() => notifyOrderCancelled(p.s.order_id, by).then(() => undefined));
+  }
   return lab.ok ? null : lab.message;
 }
 
@@ -483,7 +507,7 @@ export async function shipRoOrder(id: number, awb: string, trackUrl: string): Pr
   const { data: order, error: readErr } = await supabase.from("orders").select("*").eq("id", id).single();
   if (readErr || !order) return readErr?.message ?? "Поръчката не е намерена";
   if (!isRoOrder(order)) return "Това не е румънска поръчка.";
-  const blocked = refundedBlock([order as Snap]) ?? roUnpaidBlock([order as Snap]);
+  const blocked = cancelledBlock([order as Snap]) ?? refundedBlock([order as Snap]) ?? roUnpaidBlock([order as Snap]);
   if (blocked) return blocked;
 
   const now = new Date().toISOString();
@@ -734,7 +758,7 @@ export async function confirmMatch(orderId: number, awb: string): Promise<string
   { const denied = await fulfillmentBlock([orderId]); if (denied) return denied; }
   const supabase = await adminDb();
   const [snap] = await snapshot(supabase, [orderId]);
-  const blocked = refundedBlock(snap ? [snap] : []) ?? roUnpaidBlock(snap ? [snap] : []) ?? (await codGuard(snap, awb));
+  const blocked = cancelledBlock(snap ? [snap] : []) ?? refundedBlock(snap ? [snap] : []) ?? roUnpaidBlock(snap ? [snap] : []) ?? (await codGuard(snap, awb));
   if (blocked) return blocked;
   const err = await patchOrder(orderId, { tracking_number: awb, status: "shipped" });
   if (err) return err;

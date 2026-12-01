@@ -6,6 +6,7 @@ import { toMinor } from "@/lib/payments";
 import { modeOfKey } from "@/lib/stripe-mode";
 import { ANY_ORDER_REF_RE } from "@/lib/order-ref";
 import { markOrderPaid, markOrderRefunded, expireOrder } from "@/lib/payment-orders";
+import { notifyOrderCancelled } from "@/lib/partner/cancel-notify";
 import { notifyPaidOnce, alertTeam } from "@/lib/payment-notify";
 
 export const runtime = "nodejs";
@@ -120,6 +121,7 @@ export async function POST(req: NextRequest) {
         const r = await markOrderRefunded(sb, pi);
         if (!r) break;
         ref = r.order.order_ref;
+        if (r.cancelled) await notifyOrderCancelled(Number(r.order.id), "Stripe (върнато плащане)");   // never throws
         result = r.cancelled ? "refunded: order cancelled, stock released" : "refunded: order already shipped";
         await alertTeam(`Върнато плащане - ${ref}`, r.cancelled
           ? "Плащането е върнато изцяло в Stripe. Поръчката още не беше изпратена: отказана е и наличността е върната."

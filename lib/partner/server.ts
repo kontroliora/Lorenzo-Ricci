@@ -11,7 +11,7 @@ import { riskLevel, internalReason, externalReason } from "../customer-risk-shar
 import { PARTNER_COOKIE, partnerFromCookie, type Partner } from "./access";
 import { pickupInfoOf, type PickupFacts } from "./pickup";
 import {
-  PARTNER_FILTERS, PARTNER_ORDER_COLUMNS, PARTNER_SINCE, matchesFilter, partnerDuplicates, partnerView, partnerVisible, pieceInfo,
+  PARTNER_FILTERS, PARTNER_ORDER_COLUMNS, PARTNER_SINCE, REAL_STATUS_LABEL, matchesFilter, partnerDuplicates, partnerView, partnerVisible, pieceInfo,
   type PartnerFilter, type PartnerOrderView,
 } from "./orders";
 
@@ -63,11 +63,12 @@ export async function listPartnerOrders(filter: PartnerFilter): Promise<{ orders
   // HIS parcel's waybill (order_shipments, 01.12.2026): a mixed order's order-level number may be Коко's parcel. No parcel rows
   // (table not there yet / old order) = the order's own number, as before.
   const hisAwb = new Map<number, string | null>();
+  const hisCancelled = new Set<number>();   // his parcel alone was cancelled (a mixed order whose other part still goes): the card says so
   const ids = mine.map((r) => Number(r.id)).filter((n) => Number.isFinite(n));
   if (ids.length) {
     const ps = await sb.from("order_shipments").select("order_id, ship_group, tracking_number, status").in("order_id", ids);
     if (!ps.error) for (const p of (ps.data ?? []) as { order_id: number; ship_group: string; tracking_number: string | null; status: string }[]) {
-      if (p.ship_group === "partner") hisAwb.set(p.order_id, p.status === "shipped" ? p.tracking_number : null);
+      if (p.ship_group === "partner") { hisAwb.set(p.order_id, p.status === "shipped" ? p.tracking_number : null); if (p.status === "cancelled") hisCancelled.add(p.order_id); }
       else if (!hisAwb.has(p.order_id)) hisAwb.set(p.order_id, null);
     }
   }
@@ -75,6 +76,7 @@ export async function listPartnerOrders(filter: PartnerFilter): Promise<{ orders
   const facts = await econtFacts(mine.map(awbFor).filter((a): a is string => !!a));
   const all = mine.map((r) => {
     const v = partnerView(r, states.get(String(r.order_ref)) as never, dups.get(String(r.order_ref)));
+    if (hisCancelled.has(Number(r.id))) v.real = { key: "cancelled", label: REAL_STATUS_LABEL.cancelled };
     const awb = awbFor(r);
     if (awb) v.pickup = pickupInfoOf(facts.get(awbOf(awb)));
     return v;
