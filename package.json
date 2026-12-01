@@ -10,6 +10,7 @@
     "check:mail": "node scripts/check-mail-policy.mjs",
     "test:cancel": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-ext-hook.mjs scripts/test-cancel-notice.mjs",
     "test:koko": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-ext-hook.mjs scripts/test-koko-email.mjs",
+    "test:confirm": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-ext-hook.mjs scripts/test-confirm-request.mjs",
     "test:carts": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-ext-hook.mjs scripts/test-abandoned-ordered.mjs",
     "prebuild": "node scripts/make-image-variants.mjs"
   },

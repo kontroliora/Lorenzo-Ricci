@@ -30,12 +30,23 @@ export type ConfirmRow = {
   excluded_from_stock?: boolean | null; is_international?: boolean | null; ship_country?: string | null; lang?: string | null;
   payment_method?: string | null; payment_status?: string | null; stripe_payment_intent?: string | null;
   confirm_email_sent_at?: string | null; email_confirmed_at?: string | null; created_at?: string;
+  source_site?: string | null; tracking_number?: string | null; econt_shipment_number?: string | null;
 };
+
+/** The e-mail is Lorenzo Ricci's (logo, links, info@): an order of another storefront (chronobg, lib/orders.ts source_site) never gets it. */
+const MAIN_SITE = "lorenzo-ricci";
+
+/** Dry run (env CONFIRM_REQUEST_DRY_RUN=1): every check runs, but nothing is claimed or sent; the log line says who WOULD get it. */
+export const confirmDryRun = () => process.env.CONFIRM_REQUEST_DRY_RUN === "1";
+
+/** "iv***@gmail.com" - the customer's address in a log line. */
+export const maskEmail = (e: string) => e.replace(/^(.{0,2})[^@]*(@.*)$/, "$1***$2");
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 export const hasEmail = (o: { email?: string | null }) => EMAIL_RE.test(String(o.email ?? "").trim());
 
-/** At "не вдига (1)" / "не вдига (2)", still open (not cancelled / confirmed / shipped), Bulgarian, a real order. Email NOT checked. */
+/** At "не вдига (1)" / "не вдига (2)", still open (not cancelled / confirmed / shipped, no waybill), Bulgarian, a real Lorenzo Ricci
+ *  order. Email NOT checked. The same rule is repeated INSIDE the claim UPDATE (stillTarget), so it holds at the moment of sending. */
 export function isNoAnswerTarget(o: ConfirmRow): boolean {
   return o.status === "new"
     && o.call_state === "no_answer"
@@ -44,6 +55,8 @@ export function isNoAnswerTarget(o: ConfirmRow): boolean {
     && !o.excluded_from_stock
     && !o.is_international
     && o.payment_status !== "refunded"
+    && !o.tracking_number && !o.econt_shipment_number
+    && (o.source_site ?? MAIN_SITE) === MAIN_SITE
     && langOf(o) === "bg";
 }
 
@@ -145,16 +158,40 @@ function getResend(): Resend | null {
 
 export const CONFIRM_SELECT = "*";
 
+/**
+ * The target rule as filters of ONE database statement (audit 02.12.2026). The claim UPDATE carries it, so the row is checked and marked
+ * in the same statement: an order confirmed / cancelled / marked fake / given a waybill a moment earlier (phone, panel, the customer's
+ * own click) no longer matches and gets no e-mail - nothing is decided from the copy read a few milliseconds before.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export function stillTarget<Q>(q: Q): Q { const b = q as any;
+  return b.is("confirm_email_sent_at", null).eq("status", "new").eq("call_state", "no_answer").in("call_attempts", [1, 2])
+    .is("email_confirmed_at", null).is("tracking_number", null).is("econt_shipment_number", null)
+    .not("excluded_from_stock", "is", true).not("is_international", "is", true)
+    .or(`source_site.is.null,source_site.eq.${MAIN_SITE}`) as Q;
+}
+
+/** One row per e-mail in email_log (supabase/email_log.sql). Best effort: a missing table never blocks or undoes a send. */
+async function logEmail(sb: SupabaseClient, row: { order_id: number; kind: string; resend_id: string | null; recipient: string; dry_run?: boolean }) {
+  const { error } = await sb.from("email_log").insert({ ...row, dry_run: row.dry_run ?? false });
+  if (error) console.warn("[confirm-request] email_log insert failed", row.order_id, error.message);
+}
+
+/** The claim found no row: mailed already, or no longer a target at the moment of sending (confirmed / cancelled / shipped meanwhile). */
+export const NOT_CLAIMED = "вече изпратен или вече не е цел";
+
 export type SendOutcome = { ok: true } | { ok: false; reason: string };
 
 /**
- * Sends the e-mail for ONE order, once. Re-reads the order, checks it is still a target, claims confirm_email_sent_at, sends.
+ * Sends the e-mail for ONE order, once. Re-reads the order, checks it is still a target, then claims confirm_email_sent_at in one
+ * UPDATE that repeats every condition (stillTarget), sends, and writes the Resend id to email_log.
  * Never throws.
  */
 export async function sendConfirmRequest(sb: SupabaseClient, orderId: number): Promise<SendOutcome> {
   try {
+    const dry = confirmDryRun();
     const resend = getResend();
-    if (!resend) return { ok: false, reason: "няма RESEND_API_KEY" };
+    if (!resend && !dry) return { ok: false, reason: "няма RESEND_API_KEY" };
     const { data, error } = await sb.from("orders").select(CONFIRM_SELECT).eq("id", orderId).maybeSingle();
     if (error || !data) return { ok: false, reason: error?.message ?? "поръчката липсва" };
     const o = data as ConfirmRow;
@@ -164,21 +201,33 @@ export async function sendConfirmRequest(sb: SupabaseClient, orderId: number): P
     const url = confirmUrl(o.id);
     if (!url) return { ok: false, reason: "няма ORDER_CONFIRM_SECRET / CRON_SECRET" };
 
-    const nowIso = new Date().toISOString();
-    const claim = await sb.from("orders").update({ confirm_email_sent_at: nowIso })
-      .eq("id", o.id).is("confirm_email_sent_at", null).eq("status", "new").select("id");
-    if (claim.error) return { ok: false, reason: claim.error.message };
-    if (!claim.data?.length) return { ok: false, reason: "вече изпратен" };
+    const to = String(o.email).trim();
+    const ref = String(o.order_ref ?? o.id);
+    if (dry) {
+      const still = await stillTarget(sb.from("orders").select("id").eq("id", o.id));
+      if (still.error) return { ok: false, reason: still.error.message };
+      if (!still.data?.length) return { ok: false, reason: "вече не е цел (проверка в базата)" };
+      console.log(`[confirm-request] DRY-RUN would send ${ref} to ${maskEmail(to)}`);
+      await logEmail(sb, { order_id: o.id, kind: "confirm_request", resend_id: null, recipient: maskEmail(to), dry_run: true });
+      return { ok: false, reason: "dry-run" };
+    }
 
-    const { error: e } = await resend.emails.send({
-      from: FROM, to: [String(o.email).trim()], replyTo: ORDER_REPLY_TO,
-      subject: confirmSubject(String(o.order_ref ?? o.id)), html: buildConfirmRequestEmail(o, url),
+    // Check + mark in ONE statement (stillTarget): only the row that is still a target at this moment is claimed; 0 rows = no e-mail.
+    const nowIso = new Date().toISOString();
+    const claim = await stillTarget(sb.from("orders").update({ confirm_email_sent_at: nowIso }).eq("id", o.id)).select("id");
+    if (claim.error) return { ok: false, reason: claim.error.message };
+    if (!claim.data?.length) return { ok: false, reason: NOT_CLAIMED };
+
+    const { data: sent, error: e } = await resend!.emails.send({
+      from: FROM, to: [to], replyTo: ORDER_REPLY_TO,
+      subject: confirmSubject(ref), html: buildConfirmRequestEmail(o, url),
     });
     if (e) {
       console.error("[confirm-request] send failed", o.id, e.message);
       await sb.from("orders").update({ confirm_email_sent_at: null }).eq("id", o.id).eq("confirm_email_sent_at", nowIso);
       return { ok: false, reason: e.message };
     }
+    await logEmail(sb, { order_id: o.id, kind: "confirm_request", resend_id: sent?.id ?? null, recipient: to });
     return { ok: true };
   } catch (err) {
     console.error("[confirm-request] exception", orderId, err);

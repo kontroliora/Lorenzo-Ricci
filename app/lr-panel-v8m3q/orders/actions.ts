@@ -20,7 +20,7 @@ import { isPaidCard, hasCardMoney, cardMoneyMissing } from "@/lib/payments";
 import { refundPlan, isMissingStripeObject } from "@/lib/stripe-mode";
 import { fmtRON, roTrackUrl } from "@/lib/ro/config";
 import { refreshStockPages } from "@/lib/stock-pages";
-import { CONFIRM_REQUEST_AUTO, sendConfirmRequest } from "@/lib/confirm-request";
+import { CONFIRM_REQUEST_AUTO, NOT_CLAIMED, sendConfirmRequest } from "@/lib/confirm-request";
 import { allProducts } from "@/lib/products";
 import { getPriceOverrides, applyOverrides } from "@/lib/price-overrides";
 import { calcBundleDiscount } from "@/lib/bundles";
@@ -270,7 +270,7 @@ async function cancelPaidCardOrder(
 async function autoConfirmRequest(supabase: SupabaseClient, id: number): Promise<void> {
   if (!CONFIRM_REQUEST_AUTO) return;
   const r = await sendConfirmRequest(supabase, id);
-  if (!r.ok && r.reason !== "вече изпратен" && r.reason !== "няма имейл" && r.reason !== "не е „не вдига (1/2)“") console.warn("[orders] confirm e-mail not sent", id, r.reason);
+  if (!r.ok && r.reason !== "dry-run" && r.reason !== NOT_CLAIMED && r.reason !== "вече изпратен" && r.reason !== "няма имейл" && r.reason !== "не е „не вдига (1/2)“") console.warn("[orders] confirm e-mail not sent", id, r.reason);
 }
 
 // „Не вдига" → never locks. Atomic server-side increment (no race on rapid
