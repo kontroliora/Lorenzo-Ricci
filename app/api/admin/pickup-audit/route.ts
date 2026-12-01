@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { kv } from "@vercel/kv";
 import { getAdminSession } from "@/lib/supabase/admin-db";
 import { supabaseAdmin } from "@/lib/supabase-admin";
-import { analyzeShipment, getRawStatuses } from "@/lib/econt";
+import { analyzeShipment, getRawStatuses, getShipmentStatusesRaw } from "@/lib/econt";
 import { pickupInfoOf, type PickupFacts } from "@/lib/partner/pickup";
 
 export const runtime = "nodejs";
@@ -13,9 +13,16 @@ export const dynamic = "force-dynamic";
 // events, so the list can be split into waiting / going back / unclear. Owner only. Changes no order. Remove after the audit.
 type Ev = { destinationType?: string; officeName?: string; time?: number; destinationDetails?: string };
 
-export async function GET() {
+export async function GET(req: Request) {
   const me = await getAdminSession();
   if (me?.role !== "owner") return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  // ?awb=a,b: Econt's raw answer for those numbers (to see why a number comes back without a status)
+  const ask = new URL(req.url).searchParams.get("awb");
+  if (ask) {
+    const list = ask.split(",").map((a) => a.replace(/\D/g, "")).filter(Boolean).slice(0, 20);
+    try { return NextResponse.json({ raw: await getShipmentStatusesRaw(list) }, { headers: { "Cache-Control": "no-store" } }); }
+    catch (e) { return NextResponse.json({ error: e instanceof Error ? e.message : String(e) }, { status: 500 }); }
+  }
   const sb = supabaseAdmin();
   const now = Date.now();
   const since = new Date(now - 30 * 86_400_000).toISOString();
