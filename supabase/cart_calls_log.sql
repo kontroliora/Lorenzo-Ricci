@@ -16,7 +16,7 @@
 
 CREATE TABLE IF NOT EXISTS public.cart_call_log (
   id         bigserial   PRIMARY KEY,
-  cart_id    uuid        NOT NULL REFERENCES public.cart_sessions(id) ON DELETE CASCADE,
+  cart_id    bigint      NOT NULL REFERENCES public.cart_sessions(id) ON DELETE CASCADE,   -- cart_sessions.id is bigint in production
   outcome    text        NOT NULL CHECK (outcome IN ('will_order', 'declined', 'no_answer', 'wrong_number')),
   by_who     text        NOT NULL,                 -- the admin's e-mail, or 'партньор'
   by_uid     uuid,                                 -- the Supabase user (set by the trigger), null for the partner
@@ -59,7 +59,10 @@ BEGIN
   END IF;
 END $$;
 
--- check: table, trigger, 2 policies
+-- the API (PostgREST) sees the new table at once
+NOTIFY pgrst, 'reload schema';
+
+-- check: table, trigger, 2 policies (expected 1 / 1 / 2)
 SELECT (SELECT count(*) FROM information_schema.tables WHERE table_name = 'cart_call_log') AS log_table,
        (SELECT count(*) FROM pg_trigger WHERE tgname = 'cart_call_log_stamp_trg') AS stamp_trigger,
        (SELECT count(*) FROM pg_policies WHERE tablename = 'cart_call_log') AS policies;
