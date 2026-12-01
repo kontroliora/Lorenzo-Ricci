@@ -109,9 +109,10 @@ function CallCard({ c, now, api, onDone, onToast }: {
 
         {callInfo && <p className="mt-2 text-[13px] text-[#5b6675]">{callInfo}{c.callBy ? ` · ${c.callBy}` : ""}</p>}
 
-        <div className="mt-3 grid grid-cols-2 gap-2">
-          <a href={`tel:${c.tel}`} className="flex items-center justify-center gap-2 bg-[#33465c] text-white rounded-lg py-3 text-[16px] font-semibold">📞 Звънни</a>
-          <button type="button" onClick={draft} className="rounded-lg py-3 text-[15px] font-semibold bg-white text-[#33465c] border border-[#33465c]">Направи поръчка</button>
+        {/* phone: two big halves; desktop (>=768px): compact buttons sized by their content, 40px high (owner, 02.12.2026) */}
+        <div className="mt-3 grid grid-cols-2 gap-2 md:flex md:items-center">
+          <a href={`tel:${c.tel}`} className="flex items-center justify-center gap-2 bg-[#33465c] text-white rounded-lg py-3 text-[16px] font-semibold md:h-10 md:py-0 md:px-5 md:min-w-[160px] md:text-[14px]">📞 Звънни</a>
+          <button type="button" onClick={draft} className="rounded-lg py-3 text-[15px] font-semibold bg-white text-[#33465c] border border-[#33465c] md:h-10 md:py-0 md:px-5 md:text-[14px]">Направи поръчка</button>
         </div>
 
         <p className="mt-3 text-[12px] leading-snug text-[#6b7480]">„{callScript(c.items)}“</p>

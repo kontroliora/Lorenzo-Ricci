@@ -100,7 +100,8 @@ function CartCard({ c, onSaved, onToast }: { c: PartnerCartView; onSaved: (id: s
           <p className="mt-2 text-[12px]"><span className={`font-bold px-2 py-0.5 rounded ${state.cls}`}>{state.t}</span>
             <span className="text-[#6b6456]"> · {c.call.byPartner ? "ти" : "магазинът"}{c.call.at ? `, ${when(c.call.at)}` : ""}</span></p>
         )}
-        <a href={`tel:${c.phone.replace(/[^\d+]/g, "")}`} className="mt-3 flex items-center justify-center gap-2 bg-[#0a0e1f] text-white rounded-lg py-3 text-[16px] font-semibold">📞 {c.phone}</a>
+        {/* phone: full width; desktop (>=768px): compact, sized by its content, 40px high (owner, 02.12.2026) */}
+        <a href={`tel:${c.phone.replace(/[^\d+]/g, "")}`} className="mt-3 flex items-center justify-center gap-2 bg-[#0a0e1f] text-white rounded-lg py-3 text-[16px] font-semibold md:inline-flex md:h-10 md:py-0 md:px-5 md:text-[14px]">📞 {c.phone}</a>
         <ul className="mt-3 divide-y divide-[#efe7d6] border-y border-[#efe7d6]">
           {c.items.map((i, k) => (
             <li key={k} className={`py-2 flex justify-between gap-3 text-[14px] ${i.collection ? "bg-[#fbf3e2] -mx-4 px-4" : ""}`}>

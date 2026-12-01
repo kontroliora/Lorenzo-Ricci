@@ -85,34 +85,31 @@ export function CallButton({ phone, prominent, onDial, light = false }: { phone:
     setCopied(true);
     setTimeout(() => setCopied(false), 1600);
   };
+  // Layout (owner, 02.12.2026): phone (<768px) = the big button + "копирай" on one row, the number under them;
+  // desktop (>=768px) = compact: "📞 Звънни  0888 806 571  копирай" on ONE row, the button sized by its content, 40px high.
+  // Colour: green only when `prominent` (За обаждане / Нова / Не вдига - the caller decides), otherwise neutral.
+  const size = prominent ? "flex-1 h-[52px] rounded-xl text-[18px] font-extrabold" : light ? "flex-1 h-11 rounded-[10px] text-[15px] font-bold" : "h-11 rounded-[10px] text-[14px] font-semibold";
+  const colors: React.CSSProperties = prominent
+    ? { background: "#1D9E75", color: "#fff", boxShadow: "0 4px 14px rgba(29,158,117,0.35)", border: "1px solid #3FC596" }
+    : light ? { background: "#fff", color: "#0a0e1f", border: "1px solid #0a0e1f" }
+    : { background: "rgba(255,255,255,0.05)", color: "rgba(255,255,255,0.85)", border: "0.5px solid rgba(255,255,255,0.2)" };
   return (
-    <div data-testid="call-block" style={{ margin: "12px 0 8px" }}>
-      <div style={{ display: "flex", alignItems: "stretch", gap: 8 }}>
+    <div data-testid="call-block" className="my-3 flex flex-wrap items-center gap-2 md:flex-nowrap md:gap-3">
         <a href={`tel:${info.href}`} onClick={onDial} data-testid="call-button" aria-label={`Звънни на ${info.display}`}
-          style={prominent ? {
-            flex: 1, minHeight: 52, display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 10,
-            background: "#1D9E75", color: "#fff", borderRadius: 12, fontSize: 18, fontWeight: 800, textDecoration: "none",
-            boxShadow: "0 4px 14px rgba(29,158,117,0.35)", border: "1px solid #3FC596",
-          } : light ? {
-            flex: 1, minHeight: 44, display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 8, padding: "0 16px",
-            background: "#fff", color: "#0a0e1f", borderRadius: 10, fontSize: 15, fontWeight: 700, textDecoration: "none", border: "1px solid #0a0e1f",
-          } : {
-            minHeight: 44, display: "inline-flex", alignItems: "center", gap: 8, padding: "0 16px",
-            background: "rgba(255,255,255,0.05)", color: "rgba(255,255,255,0.85)", borderRadius: 10, fontSize: 14, fontWeight: 600,
-            textDecoration: "none", border: "0.5px solid rgba(255,255,255,0.2)",
-          }}>
+          className={`${size} inline-flex items-center justify-center gap-2 px-4 no-underline md:flex-none md:h-10 md:min-w-[160px] md:rounded-lg md:px-5 md:text-[14px] md:font-bold`}
+          style={{ ...colors, textDecoration: "none" }}>
           <span aria-hidden>📞</span> Звънни
         </a>
-        <button type="button" onClick={copy} data-testid="call-copy" aria-label={`Копирай номера ${info.display}`}
-          style={{ minHeight: prominent ? 52 : 44, padding: "0 12px", borderRadius: prominent ? 12 : 10, cursor: "pointer", fontSize: 12,
-            background: light ? "#fff" : "transparent", color: light ? "#3d3829" : "rgba(255,255,255,0.6)", border: light ? "1px solid #d8ccb3" : "0.5px solid rgba(255,255,255,0.2)" }}>
-          копирай
-        </button>
-      </div>
-      <div style={{ marginTop: 6, color: light ? "#0a0e1f" : "#85B7EB", fontSize: 15, fontWeight: 500, letterSpacing: "0.02em", display: "flex", alignItems: "center", gap: 6 }}>
+      <span data-testid="call-number" className="order-3 basis-full md:order-none md:basis-auto inline-flex items-center gap-1.5 whitespace-nowrap"
+        style={{ color: light ? "#0a0e1f" : "#85B7EB", fontSize: 15, fontWeight: 500, letterSpacing: "0.02em" }}>
         {info.display}
         {!info.ok && <span title="Номерът не е разпознат като български - провери го преди да звъннеш" style={{ color: light ? "#b45309" : "#FAC775", fontSize: 13 }}>⚠</span>}
-      </div>
+      </span>
+        <button type="button" onClick={copy} data-testid="call-copy" aria-label={`Копирай номера ${info.display}`}
+          className={`order-2 md:order-none px-3 text-[12px] cursor-pointer ${prominent ? "h-[52px] rounded-xl" : "h-11 rounded-[10px]"} md:h-10 md:rounded-lg`}
+          style={{ background: light ? "#fff" : "transparent", color: light ? "#3d3829" : "rgba(255,255,255,0.6)", border: light ? "1px solid #d8ccb3" : "0.5px solid rgba(255,255,255,0.2)" }}>
+          копирай
+        </button>
       {copied && (
         <div role="status" style={{ position: "fixed", left: "50%", bottom: "calc(24px + env(safe-area-inset-bottom))", transform: "translateX(-50%)", zIndex: 60,
           background: "#fff", color: "#0a0e1f", fontSize: 13, fontWeight: 700, padding: "8px 16px", borderRadius: 999, boxShadow: "0 8px 24px rgba(0,0,0,0.4)" }}>
