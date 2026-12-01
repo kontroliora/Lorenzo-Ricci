@@ -5,6 +5,7 @@ import { sendTelegram } from "../telegram";
 import { whoName } from "../admin-names";
 import { money, partnerView, partnerVisible } from "./orders";
 import { partnerOrderUrl, sendWithRetry } from "./email";
+import { deividOrderUrl } from "./main-panel";
 
 // A cancelled order -> the partner is told AT ONCE (owner, 01.12.2026: a customer cancelled by e-mail 20 minutes after he had spoken
 // to her; he did not know and sent the parcel). ONE function, called from every place an order becomes "cancelled":
@@ -59,7 +60,7 @@ export function cancelSubject(ref: string, parcelOnly = false): string {
 }
 
 /** parcelOnly: the order still goes (Коко's part), only HIS parcel was cancelled. */
-export function buildCancelEmail(row: Row, by: string, at: Date, reason: string, his: HisParcel = null, parcelOnly = false): string {
+export function buildCancelEmail(row: Row, by: string, at: Date, reason: string, his: HisParcel = null, parcelOnly = false, url?: string): string {
   const v = partnerView(row);   // HIS parcel only: his lines, his amount (lib/shipment-split.ts)
   const warn = labelWarning(row, his);
   const r = (k: string, val: string, shade: boolean) =>
@@ -86,7 +87,7 @@ export function buildCancelEmail(row: Row, by: string, at: Date, reason: string,
     ${r("Кога", esc(fmtSofia(at)), true)}
     ${reason ? r("Причина", esc(reason), false) : ""}
    </table>
-   ${goldButton(partnerOrderUrl(v.ref), "Отвори поръчката", { margin: "22px auto 0" })}
+   ${goldButton(url ?? partnerOrderUrl(v.ref), "Отвори поръчката", { margin: "22px auto 0" })}
   </div>
  </div>
 </body></html>`;
@@ -160,7 +161,7 @@ export async function notifyOrderCancelled(orderId: number, cancelledBy: string 
     const to = test ? opts.to! : partners.filter((p) => p.enabled && p.notify).map((p) => p.email).filter(Boolean);
     if (!to.length) return "no-recipient";
     try {
-      await sendWithRetry({ to, subject: cancelSubject(ref, parcelOnly), html: buildCancelEmail(row, by, at, reason, his, parcelOnly) });
+      await sendWithRetry({ to, subject: cancelSubject(ref, parcelOnly), html: buildCancelEmail(row, by, at, reason, his, parcelOnly, await deividOrderUrl(ref, !!partnerView(row).mixed, partnerOrderUrl(ref))) });
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
       await sb.from("orders").update({ cancellation_notify_error: msg.slice(0, 500) }).eq("id", orderId);

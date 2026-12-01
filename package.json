@@ -9,6 +9,7 @@
     "lint": "next lint",
     "check:mail": "node scripts/check-mail-policy.mjs",
     "test:cancel": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-ext-hook.mjs scripts/test-cancel-notice.mjs",
+    "test:staff": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-ext-hook.mjs scripts/test-staff-scope.mjs",
     "test:koko": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-ext-hook.mjs scripts/test-koko-email.mjs",
     "test:confirm": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-ext-hook.mjs scripts/test-confirm-request.mjs",
     "test:carts": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-ext-hook.mjs scripts/test-abandoned-ordered.mjs",

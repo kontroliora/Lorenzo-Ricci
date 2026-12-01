@@ -1,7 +1,17 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { getAdminSession } from "@/lib/supabase/admin-db";
+import { getAdminSession, type AdminSession } from "@/lib/supabase/admin-db";
+import { supabaseAdmin } from "@/lib/supabase-admin";
+import { cartInScope, staffGroupOf } from "@/lib/staff-scope";
+
+/** Коко / Деивид: only a cart of his group (lib/staff-scope.ts; Деивид = new-collection carts, as in his old /partner Колички). */
+async function cartBlocked(admin: AdminSession, id: string): Promise<string | null> {
+  if (admin.role !== "fulfillment") return null;
+  const { data } = await supabaseAdmin().from("cart_sessions").select("items").eq("id", id).maybeSingle();
+  const items = Array.isArray((data as { items?: unknown } | null)?.items) ? ((data as { items: { slug?: string }[] }).items) : null;
+  return items && cartInScope(staffGroupOf(admin.shipGroup), items) ? null : "Количката не е намерена.";
+}
 import { recordCartCall, saveCartNote } from "@/lib/cart-calls";
 import type { CartCallState } from "@/lib/abandoned-carts";
 
@@ -16,6 +26,7 @@ export async function markCartCall(id: string, outcome: CartCallState): Promise<
   try {
     const admin = await getAdminSession();
     if (!admin) return "Нямаш достъп. Влез отново в панела.";
+    { const b = await cartBlocked(admin, id); if (b) return b; }
     const err = await recordCartCall(id, outcome, admin.email ?? "админ");
     if (!err) revalidatePath(ORDERS_PATH);
     return err;
@@ -29,6 +40,7 @@ export async function markCartCall(id: string, outcome: CartCallState): Promise<
 export async function setCartNote(id: string, note: string): Promise<string | null> {
   const admin = await getAdminSession();
   if (!admin) return "Нямаш достъп. Влез отново в панела.";
+  { const b = await cartBlocked(admin, id); if (b) return b; }
   const err = await saveCartNote(id, note, admin.email ?? "админ");
   if (!err) revalidatePath(ORDERS_PATH);
   return err;

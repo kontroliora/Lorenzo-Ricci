@@ -4,7 +4,7 @@
 // signed-in admin's e-mail, so the history says who did it (Давид / Коко / ...).
 import { revalidatePath } from "next/cache";
 import { adminDb, getAdminSession } from "@/lib/supabase/admin-db";
-import { fulfillmentVisible } from "@/lib/fulfillment-filter";
+import { orderInScope, staffGroupOf } from "@/lib/staff-scope";
 import { isReturn, type OrderItem } from "@/lib/orders";
 import { normPhone, bgDate } from "@/lib/customer-risk-shared";
 import { checkCustomer, createReport, nekorektenConfigured, SOURCE, type ReportPayload } from "@/lib/nekorekten";
@@ -16,7 +16,7 @@ type OrderRow = {
   return_kind?: string | null; total: number | null; created_at: string; items: OrderItem[] | null; source_site?: string | null; ship_country?: string | null;
 };
 
-/** The order, if this admin may see it (Коко: not the jewellery-only ones - same rule as the board). */
+/** The order, if this admin may see it (Коко / Деивид: his group only - same rule as the board, lib/staff-scope.ts). */
 async function loadOrder(id: number): Promise<{ row: OrderRow } | { error: string }> {
   const me = await getAdminSession();
   if (!me) return { error: "Нямате достъп (влезте отново в панела)." };
@@ -24,7 +24,7 @@ async function loadOrder(id: number): Promise<{ row: OrderRow } | { error: strin
   if (error) return { error: error.message };
   if (!data) return { error: "Поръчката не е намерена." };
   const row = data as OrderRow;
-  if (me.role === "fulfillment" && !fulfillmentVisible(row)) return { error: "Поръчката не е намерена." };
+  if (me.role === "fulfillment" && !orderInScope(staffGroupOf(me.shipGroup), row as never)) return { error: "Поръчката не е намерена." };   // Коко / Деивид: his group only
   return { row };
 }
 

@@ -34,6 +34,7 @@ import { onePlusOneOfOrder } from "@/lib/one-plus-one";
 import type { DupGroup } from "@/lib/duplicate-orders";
 import { DuplicateStrip, DUP_BG, DUP_BORDER } from "./DuplicateStrip";
 import { hasJewelleryLines } from "@/lib/fulfillment-filter";
+import { hasFulfillmentPart } from "@/lib/shipment-split";
 import { actionText, actionLine, whoName, shortWhen } from "@/lib/admin-names";
 import { LabelBox } from "./LabelBox";
 import { CallButton, useDialReturn, sofiaHM } from "./CallUi";
@@ -283,7 +284,8 @@ export function OrderCard({
         </div>
       </div>
       {/* Portal: the card's own opacity (a fake order) must not dim the form. */}
-      {similarOpen && createPortal(<CreateOrderForm from={order} onClose={() => setSimilarOpen(false)} />, document.body)}
+      {/* Деивид (fulfillment, his orders are all new collection): "Създай подобна" offers only the new collection too */}
+      {similarOpen && createPortal(<CreateOrderForm from={order} onClose={() => setSimilarOpen(false)} onlyNewCollection={role === "fulfillment" && !hasFulfillmentPart(order as never)} />, document.body)}
 
       {/* Некоректен клиент: the red band with the full history + external reports, manual mark, re-check, report */}
       {!excluded && !readOnly && <RiskPanel order={order} risk={risk} role={role} extConfigured={extConfigured} onFocusOrder={onFocusOrder} onNotice={onNotice} />}

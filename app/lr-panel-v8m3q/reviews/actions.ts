@@ -19,6 +19,7 @@ const COLS = "id, product_slug, name, rating, body, images, status, is_partnersh
 async function context(id: string) {
   const admin = await getAdminSession();
   if (!admin) return { error: "Нямате достъп (влезте отново в панела)." as const };
+  if (admin.role === "fulfillment") return { error: "Нямате достъп до това действие." as const };   // Коко / Деивид: no Ревюта (02.12.2026)
   if (!/^[0-9a-f-]{36}$/i.test(id)) return { error: "Невалидно ревю." as const };
   const sb = await adminDb();
   const { data, error } = await sb.from("reviews").select(COLS).eq("id", id).maybeSingle();

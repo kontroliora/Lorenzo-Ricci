@@ -1,6 +1,7 @@
 "use client";
 import { useState, useTransition, useEffect } from "react";
-import { allProducts as products } from "@/lib/products"; // the whole catalogue, as before the shop window was narrowed (lib/storefront.ts)
+import { allProducts as products } from "@/lib/products";
+import { NEW_COLLECTION_SLUGS } from "@/lib/new-collection"; // the whole catalogue, as before the shop window was narrowed (lib/storefront.ts)
 import { usePriceOverrides } from "@/lib/use-price-overrides";
 import { calcBundleDiscount, bundleLineText } from "@/lib/bundles";
 import { BG_SHIPPING_EUR } from "@/lib/shipping-rules";
@@ -44,7 +45,9 @@ export function draftFromOrder(o: AdminOrder) {
   };
 }
 
-export function CreateOrderForm({ onClose, from }: { onClose: () => void; from?: AdminOrder }) {
+// onlyNewCollection: Деивид (owner, 02.12.2026) may put only pieces of the new women's collection in an order (the server checks it too).
+export function CreateOrderForm({ onClose, from, onlyNewCollection = false }: { onClose: () => void; from?: AdminOrder; onlyNewCollection?: boolean }) {
+  const picker = onlyNewCollection ? products.filter((p) => NEW_COLLECTION_SLUGS.has(p.slug)) : products;
   const draft = from ? draftFromOrder(from) : null;
   const [pending, start] = useTransition();
   const [msg, setMsg]         = useState("");
@@ -100,7 +103,7 @@ export function CreateOrderForm({ onClose, from }: { onClose: () => void; from?:
   const underGoods = due > 0 && manualTotal && totalNum < due - 0.01;
 
   const addProduct = (slug: string) => {
-    if (!products.some((x) => x.slug === slug)) return;
+    if (!picker.some((x) => x.slug === slug)) return;
     setItems((cur) => cur.some((i) => i.slug === slug)
       ? cur.map((i) => i.slug === slug ? { ...i, quantity: i.quantity + 1 } : i)
       : [...cur, { slug, quantity: 1 }]);
@@ -188,7 +191,7 @@ export function CreateOrderForm({ onClose, from }: { onClose: () => void; from?:
           <span style={label}>Продукти (резервира наличност)</span>
           <select onChange={(e) => { addProduct(e.target.value); e.target.value = ""; }} value="" style={{ ...field, cursor: "pointer" }}>
             <option value="">+ добави продукт…</option>
-            {products.map((p) => withSale(p)).map((p) => (
+            {picker.map((p) => withSale(p)).map((p) => (
               <option key={p.slug} value={p.slug} style={{ color: "#000" }}>
                 {p.name} — {eurText(p.price, p.currency)}{isOnSale(p) ? ` (промо, беше ${eurText(p.originalPrice!, p.currency)})` : ""}{opoGroupOf(p.slug) ? " · 1+1" : ""}
               </option>

@@ -5,6 +5,7 @@ import { SITE_ORIGIN } from "../meta-capi";
 import { sendTelegram } from "../telegram";
 import { supabaseAdmin } from "../supabase-admin";
 import { partnerDuplicateText } from "./dup-text";
+import { deividOrderUrl } from "./main-panel";
 import { PARTNER_ORDER_COLUMNS, money, partnerDuplicates, partnerView, partnerVisible, type PartnerDuplicate, type PartnerOrderView } from "./orders";
 
 // The partner's order e-mail (owner, 09.11.2026). Not a customer e-mail: Bulgarian text, to the ENABLED partners with notify on
@@ -43,7 +44,8 @@ async function duplicateOf(ref: string): Promise<PartnerDuplicate | null> {
   }
 }
 
-export function buildPartnerOrderEmail(v: PartnerOrderView): string {
+/** url: the "Отвори поръчката" link (lib/partner/main-panel.ts deividOrderUrl); the old /partner link by default. */
+export function buildPartnerOrderEmail(v: PartnerOrderView, url: string = partnerOrderUrl(v.ref)): string {
   const card = v.payment.kind === "card";
   const badge = card
     ? `<div style="background:#e7f6ec;border:2px solid #16a34a;color:#14532d;padding:16px 18px;font-size:18px;font-weight:700;text-align:center">✅ ПЛАТЕНО С КАРТА — не се събира нищо</div>`
@@ -58,7 +60,6 @@ export function buildPartnerOrderEmail(v: PartnerOrderView): string {
       <td style="padding:9px 12px;border-bottom:1px solid #e5e7eb;text-align:right;white-space:nowrap">${i.gift ? "0" : esc(money(i.price * i.qty, v.market))}</td>
     </tr>`).join("");
   const sum = (label: string, val: string, style = "") => `<tr${style ? ` style="${style}"` : ""}><td colspan="2" style="padding:9px 12px">${label}</td><td style="padding:9px 12px;text-align:right;white-space:nowrap">${val}</td></tr>`;
-  const url = partnerOrderUrl(v.ref);
 
   return `<!DOCTYPE html><html lang="bg">${emailHead(esc(partnerSubject(v)))}
 <body style="margin:0;padding:16px;font-family:Arial,sans-serif;background:${EMAIL_IVORY};color:${EMAIL_NAVY}">
@@ -155,7 +156,7 @@ export async function notifyPartnerOnce(ref: string, opts: { to?: string[] } = {
 
     const v = partnerView(r, undefined, await duplicateOf(ref));
     try {
-      await sendWithRetry({ to, subject: partnerSubject(v), html: buildPartnerOrderEmail(v) });
+      await sendWithRetry({ to, subject: partnerSubject(v), html: buildPartnerOrderEmail(v, await deividOrderUrl(v.ref, !!v.mixed, partnerOrderUrl(v.ref))) });
       return "sent";
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);

@@ -23,6 +23,11 @@ const OWNER_TABS: { href: string; label: string; match?: string[] }[] = [
   { href: "/lr-panel-v8m3q/orders/confirm-emails", label: "Имейл потвърждения" },
 ];
 
+const STAFF_TABS: { href: string; label: string; match?: string[] }[] = [
+  { href: "/lr-panel-v8m3q/orders", label: "Поръчки" },
+  { href: "/lr-panel-v8m3q/za-prashtane", label: "За пращане днес" },
+];
+
 /**
  * Primary admin navigation — big, tappable tabs shown on every panel page.
  * Distinct from the public storefront menu.
@@ -47,8 +52,8 @@ export function AdminNav({ role: serverRole }: { role?: string } = {}) {
       });
   }, [serverRole]);
 
-  // fulfillment sees only Поръчки
-  const tabs = role === "fulfillment" ? TABS.filter((t) => t.href.includes("/orders")) : owner ? [...TABS, ...OWNER_TABS] : TABS;
+  // fulfillment (Коко, Деивид): only Поръчки + За пращане днес (owner, 02.12.2026); the middleware enforces it on the server
+  const tabs = role === "fulfillment" ? STAFF_TABS : owner ? [...TABS, ...OWNER_TABS] : TABS;
 
   // Narrow screens: the row scrolls (scrollbar hidden); a fade on the right while more tabs are out of view.
   const row = useRef<HTMLDivElement>(null);

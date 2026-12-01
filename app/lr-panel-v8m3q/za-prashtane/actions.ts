@@ -1,8 +1,9 @@
 "use server";
-// "За пращане днес" for the admin side (Коко = fulfillment -> group 'main'). The group comes from the SESSION, never from the
-// browser: Коко always gets 'main'. Only the owner may look at another group (the `group` argument), to check the screen.
+// "За пращане днес" for the admin side. The group comes from the SESSION, never from the browser: Коко (ship_group 'koko') always
+// gets 'main' (Княжево), Деивид ('womens_jewelry') always 'womens_jewelry' (Ракитово). Only the owner may look at another group.
 import { adminDb, getAdminSession } from "@/lib/supabase/admin-db";
 import { whoName } from "@/lib/admin-names";
+import { senderGroupOfStaff, staffGroupOf } from "@/lib/staff-scope";
 import {
   listShipToday, shipCreate, shipSetOffice, shipOffices, shipPrint, shipHandOver, shipSender, shipSaveSender,
   type ShipActor, type ShipGroup,
@@ -11,7 +12,9 @@ import {
 async function scope(asked?: ShipGroup): Promise<{ group: ShipGroup; who: ShipActor } | null> {
   const s = await getAdminSession();
   if (!s) return null;
-  const group: ShipGroup = s.role === "owner" && asked === "womens_jewelry" ? "womens_jewelry" : "main";
+  // Коко / Деивид: ALWAYS his own group from the session (admin_users.ship_group); only the owner may switch, to look
+  const group: ShipGroup = s.role === "owner" ? (asked === "womens_jewelry" ? "womens_jewelry" : "main")
+    : s.role === "fulfillment" ? senderGroupOfStaff(staffGroupOf(s.shipGroup)) : "main";
   return { group, who: { uid: s.userId, email: s.email ?? "", name: whoName(s.email) } };
 }
 const NO = { ok: false, message: "Нямате достъп. Влезте отново." };

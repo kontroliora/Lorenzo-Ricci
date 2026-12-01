@@ -6,6 +6,7 @@ import { redirect } from "next/navigation";
 import { getAdminSession } from "@/lib/supabase/admin-db";
 import { logout } from "../actions";
 import { ShipToday } from "@/components/ship/ShipToday";
+import { AdminNav } from "@/components/admin/AdminNav";
 import type { ShipGroup } from "@/lib/ship-today";
 import {
   adminShipList, adminShipCreate, adminShipSetOffice, adminShipOffices, adminShipPrint, adminShipHandOver, adminShipSaveSender,
@@ -36,6 +37,8 @@ export default async function ShipTodayPage({ searchParams }: { searchParams: Pr
           <form action={logout}><button type="submit" className="text-[14px] text-white/70 py-2 pl-3">Изход</button></form>
         </div>
       </header>
+      {/* Поръчки | За пращане днес for Коко / Деивид (the owner gets his full row of tabs) */}
+      <AdminNav role={session.role} />
       {owner && (
         <nav aria-label="Чий екран" data-testid="ship-switch" className="max-w-[640px] mx-auto px-4 pt-4">
           <div className="flex rounded-xl border border-[#c9bda4] bg-white p-1 gap-1">

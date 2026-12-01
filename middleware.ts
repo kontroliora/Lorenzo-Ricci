@@ -5,6 +5,7 @@ import { decideGeoRedirect, LANG_COOKIE } from "@/lib/geo-redirect";
 import { RO_ALWAYS_OPEN, RO_STORE_ENABLED } from "@/lib/ro-store";
 import { roToBgPath } from "@/lib/ro/route-map";
 import { offShelfTarget } from "@/lib/storefront-redirects";
+import { STAFF_HOME, staffPathAllowed } from "@/lib/staff-paths";
 
 // Two jobs: (1) the admin panel / admin API session gate (below, unchanged); (2) the first-visit redirect of Romanian
 // visitors to the Romanian store (lib/geo-redirect.ts has the rules). The storefront pages themselves stay static: only this
@@ -83,8 +84,8 @@ async function route(request: NextRequest): Promise<NextResponse> {
   // Login screen: always reachable. If already authenticated, skip straight in.
   if (pathname === "/lr-panel-v8m3q/login") {
     if (user && isAdmin) {
-      // Fulfillment role (Коко) lands on "За пращане днес" (owner, 01.12.2026), no access to anything else.
-      const target = adminRole === "fulfillment" ? "/lr-panel-v8m3q/za-prashtane" : "/lr-panel-v8m3q/inventory";
+      // Fulfillment role (Коко, Деивид) lands on Поръчки (owner, 02.12.2026): Поръчки + За пращане днес, nothing else.
+      const target = adminRole === "fulfillment" ? STAFF_HOME : "/lr-panel-v8m3q/inventory";
       return redirectWithCookies(new URL(target, request.url), supabaseResponse);
     }
     return supabaseResponse;
@@ -108,13 +109,12 @@ async function route(request: NextRequest): Promise<NextResponse> {
     return redirectWithCookies(new URL("/lr-panel-v8m3q/login", request.url), supabaseResponse);
   }
 
-  // Fulfillment role (Коко): ONLY "За пращане днес" (owner, 01.12.2026) - not the orders board, not its sub-pages; no admin API.
+  // Fulfillment role (Коко, Деивид; owner 02.12.2026): ONLY Поръчки and За пращане днес (lib/staff-paths.ts), each scoped to his group
+  // on the server (lib/staff-scope.ts). Every other panel page (Инвентар, Ревюта, Оборот, Международни, Партньор, Имейл
+  // потвърждения ...) -> Поръчки; no admin API at all.
   if (adminRole === "fulfillment") {
-    const shipBase = "/lr-panel-v8m3q/za-prashtane";
     if (pathname.startsWith("/api/admin")) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-    if (pathname !== shipBase && pathname !== `${shipBase}/`) {
-      return redirectWithCookies(new URL(shipBase, request.url), supabaseResponse);
-    }
+    if (!staffPathAllowed(pathname)) return redirectWithCookies(new URL(STAFF_HOME, request.url), supabaseResponse);
   }
 
   return supabaseResponse;

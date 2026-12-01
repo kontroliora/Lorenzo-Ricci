@@ -130,7 +130,7 @@ function sameAddress(g: AdminOrder[]): boolean {
 type MarketFilter = "all" | Market;
 
 export function OrdersBoard({
-  orders: ordersRaw, histories, log, nowMs, query: urlQuery = {}, carts = [], stuck = null, stripeKey = "none", role = "employee", labelsMode = "off", risk = {}, extConfigured = false, initialQuery = "",
+  orders: ordersRaw, histories, log, nowMs, query: urlQuery = {}, carts = [], stuck = null, stripeKey = "none", role = "employee", staffGroup = null, labelsMode = "off", risk = {}, extConfigured = false, initialQuery = "",
 }: {
   orders: AdminOrder[];
   histories: Record<string, CustomerHistory>;
@@ -142,14 +142,15 @@ export function OrdersBoard({
   stuck?: StuckSummary | null;            // where customers got stuck in the checkout in the last 24 h (table checkout_events), shown with the carts
   stripeKey?: "live" | "test" | "none";   // mode of the site's Stripe key (not the key): what a card order's cancel will do
   role?: string;   // 'owner' | 'employee' | 'fulfillment'
+  staffGroup?: "koko" | "womens_jewelry" | null;   // fulfillment: whose orders (lib/staff-scope.ts); the page already cut the list to them
   labelsMode?: "off" | "demo" | "live";   // Econt labels from the panel (lib/econt-shipping.ts): off = no label UI at all
   risk?: Record<string, CustomerRisk>;   // некоректни клиенти, keyed by the order's phone as stored (lib/customer-risk.ts)
   extConfigured?: boolean;
 }) {
   // A PAID card order needs no confirmation call: it is shown under "За изпълнение" (also when its row still says "new"), never under "За обаждане".
   const orders = ordersRaw.map(boardStatus);
-  // Koko (fulfillment) opens on "За изпълнение" (owner, 01.12.2026); everyone else on "За обаждане". Status + filters come from the URL.
-  const defaultView: View = role === "fulfillment" ? "confirmed" : "new";
+  // Everyone opens on "За обаждане" (Коко and Деивид call their own customers too, owner 02.12.2026). Status + filters come from the URL.
+  const defaultView: View = "new";
   const [initial] = useState(() => parseBoardQuery(urlQuery, defaultView));
   const [view, setView] = useState<View>(initial.view);
   const [filters, setFilters] = useState<BoardFilters>(initial.filters);
@@ -215,8 +216,8 @@ export function OrdersBoard({
   };
   const fake = orders.filter((o) => o.excluded_from_stock && inMarket(o)).sort((a, b) => markedAtMs(b) - markedAtMs(a));
   const fakeRecent = fake.filter((o) => now - markedAtMs(o) <= 14 * 86_400_000).length;
-  // Abandoned carts are Bulgarian (and not loaded for the fulfillment role): the view is not offered under the Romania filter.
-  const cartsAllowed = market !== "ro" && role !== "fulfillment";
+  // Abandoned carts are Bulgarian: the view is not offered under the Romania filter. Коко / Деивид get only HIS carts (the page cut them).
+  const cartsAllowed = market !== "ro";
   const shownView: View = view === "carts" && !cartsAllowed ? defaultView : view;
   const cartsOpen = shownView === "carts";
   const showFake = shownView === "fake";
@@ -343,8 +344,8 @@ export function OrdersBoard({
         </div>
       )}
 
-      {/* Summary — overview over everything; hidden while searching; revenue chips hidden for fulfillment role */}
-      {!searching && role !== "fulfillment" && (
+      {/* Summary counters (counts only, no money) — hidden while searching; Коко / Деивид see them for HIS orders (the page cut the list) */}
+      {!searching && (
         <div className="border-b border-white/6">
           <div className="max-w-5xl mx-auto px-4 sm:px-6 py-3.5 flex gap-2.5 items-stretch flex-wrap">
             <Chip onClick={() => openFromCard("new", true)} count={stuckCount}    title="Над 24 часа"   sub="заседнали · обработи спешно" accent="#A32D2D"                  fg="#F09595" bg="rgba(163,45,45,0.16)" strong />
@@ -444,7 +445,7 @@ export function OrdersBoard({
               </>
             ) : tab === "confirmed" ? (
               <>
-                {market !== "ro" && labelsMode !== "off" && <LabelToolbar mode={labelsMode} />}
+                {market !== "ro" && labelsMode !== "off" && role !== "fulfillment" && <LabelToolbar mode={labelsMode} />}
                 {market !== "ro" && role === "owner" && <SendersPanel />}
                 {market !== "ro" && <MatchPanel />}
                 {tabOrders.length === 0
@@ -453,7 +454,7 @@ export function OrdersBoard({
               </>
             ) : tab === "shipped" ? (
               <>
-                {market !== "ro" && <EcontCheck />}
+                {market !== "ro" && role !== "fulfillment" && <EcontCheck />}
                 {tabOrders.length === 0
                   ? <Empty text="Няма изпратени пратки." />
                   : tabOrders.map(card)}
@@ -467,7 +468,7 @@ export function OrdersBoard({
               </>
             ) : tab === "complaints" ? (
               <>
-                <ComplaintsSummary orders={tabOrders} delivered={count("completed")} />
+                <ComplaintsSummary orders={tabOrders} delivered={count("completed")} money={role !== "fulfillment"} />
                 {tabOrders.length === 0
                   ? <Empty text="Няма рекламации. Завеждат се от бутона „⚠ Рекламация“ върху завършена поръчка." />
                   : tabOrders.map(card)}
@@ -483,7 +484,7 @@ export function OrdersBoard({
         )}
       </main>
 
-      {showCreate && <CreateOrderForm onClose={() => setShowCreate(false)} />}
+      {showCreate && <CreateOrderForm onClose={() => setShowCreate(false)} onlyNewCollection={staffGroup === "womens_jewelry"} />}
     </>
   );
 }
@@ -610,7 +611,8 @@ function ReturnsSummary({ orders, dispatched }: { orders: AdminOrder[]; dispatch
 // Рекламации (supabase/orders_complaints.sql): how many delivered parcels came
 // back and how much money left the turnover with them. Bulgarian orders are in
 // euro and Romanian ones in lei, so the sums are kept apart — never added up.
-function ComplaintsSummary({ orders, delivered }: { orders: AdminOrder[]; delivered: number }) {
+// money: false for Коко / Деивид (no turnover figures for them, owner 02.12.2026)
+function ComplaintsSummary({ orders, delivered, money = true }: { orders: AdminOrder[]; delivered: number; money?: boolean }) {
   const total = orders.length;
   const open = orders.filter(isOpenComplaint).length;
   const rejected = orders.filter((o) => o.complaint_state === "rejected").length;
@@ -624,8 +626,8 @@ function ComplaintsSummary({ orders, delivered }: { orders: AdminOrder[]; delive
       {open > 0 && <span style={{ color: "#FAC775" }}>⏳ отворени: <b>{open}</b></span>}
       {awaitingGoods > 0 && <span style={{ color: "rgba(255,255,255,0.6)" }}>чакат стоката: <b>{awaitingGoods}</b></span>}
       {rejected > 0 && <span style={{ color: "rgba(255,255,255,0.45)" }}>неприети: <b>{rejected}</b></span>}
-      {bgMoney > 0 && <span style={{ color: "#C9A7F5" }}>извадени от оборота: <b>€{bgMoney.toFixed(2)}</b></span>}
-      {roMoney > 0 && <span style={{ color: "#C9A7F5" }}>🇷🇴 <b>{Math.round(roMoney).toLocaleString("ro-RO")} lei</b></span>}
+      {money && bgMoney > 0 && <span style={{ color: "#C9A7F5" }}>извадени от оборота: <b>€{bgMoney.toFixed(2)}</b></span>}
+      {money && roMoney > 0 && <span style={{ color: "#C9A7F5" }}>🇷🇴 <b>{Math.round(roMoney).toLocaleString("ro-RO")} lei</b></span>}
       {delivered > 0 && <span style={{ color: "rgba(255,255,255,0.5)" }}>~{rate}% <span style={{ color: "rgba(255,255,255,0.3)" }}>от доставените</span></span>}
     </div>
   );

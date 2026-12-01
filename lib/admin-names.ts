@@ -4,6 +4,7 @@
 const NAMES: Record<string, string> = {
   "sodolos3@gmail.com": "Давид",
   "protatatos@gmail.com": "Коко",
+  "dejvidvisev99@gmail.com": "Деивид",
 };
 
 export const PARTNER_NAME = "Деивид";

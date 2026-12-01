@@ -1,4 +1,3 @@
-import { redirect } from "next/navigation";
 import { AdminNav } from "@/components/admin/AdminNav";
 import { logout } from "../actions";
 import { getOrders, getCustomerHistories, getStatusLog } from "@/lib/orders";
@@ -13,7 +12,8 @@ import { hasCardMoney } from "@/lib/payments";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import { reconcileBeforePanel } from "@/lib/stripe-reconcile";
 import { getAdminSession } from "@/lib/supabase/admin-db";
-import { fulfillmentVisible } from "@/lib/fulfillment-filter";
+import { STAFF_GROUP_LABEL, cartInScope, orderInScope, type StaffGroup } from "@/lib/staff-scope";
+import { StaffBell } from "./StaffBell";
 import { labelMode } from "@/lib/econt-shipping";
 import { getRiskMap } from "@/lib/customer-risk";
 import { nekorektenConfigured } from "@/lib/nekorekten";
@@ -36,12 +36,14 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
   const session = await getAdminSession().catch(() => null);
   const role: string = session?.role ?? "employee";
   // Коко works only on "За пращане днес" (owner, 01.12.2026); the middleware already sends him there, this is the second lock.
-  if (role === "fulfillment") redirect("/lr-panel-v8m3q/za-prashtane");
+  // Коко / Деивид (fulfillment, owner 02.12.2026): this same board, cut to HIS group on the server (lib/staff-scope.ts): the list, the
+  // counters, the search and ?order= only ever hold his orders; every action re-checks the order (actions.ts fulfillmentBlock).
+  const staff: StaffGroup | null = role === "fulfillment" ? session?.shipGroup ?? "koko" : null;
   if ((process.env.STRIPE_SECRET_KEY ?? "").trim()) await reconcileBeforePanel(supabaseAdmin());
   const ordersRaw = await getOrders(1000);
   // Fulfillment role: hide orders that contain ONLY women's-collection jewelry.
   // Same classification as the partner view — lib/fulfillment-filter.ts uses isCollectionLine from lib/partner/orders.ts.
-  const orders = role === "fulfillment" ? ordersRaw.filter(fulfillmentVisible) : ordersRaw;
+  const orders = staff ? ordersRaw.filter((o) => orderInScope(staff, o as never)) : ordersRaw;
   const histories = await getCustomerHistories(orders.map((o) => o.phone ?? "").filter(Boolean));
   // Некоректни клиенти: ONE database call for every phone on the page (lib/customer-risk.ts); never takes the page down.
   let risk: Record<string, CustomerRisk> = {};
@@ -76,10 +78,9 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
   // "Изоставени колички": a problem reading them must never take the orders page down.
   let carts: AbandonedCart[] = [];
   let stuck: StuckSummary | null = null;
-  if (role !== "fulfillment") {
-    try { carts = await getAbandonedCarts(nowMs); } catch (e) { console.error("[orders] abandoned carts unavailable:", e instanceof Error ? e.message : e); }
-    try { stuck = await getStuckSummary(nowMs); } catch { /* the summary is optional */ }
-  }
+  try { carts = await getAbandonedCarts(nowMs); } catch (e) { console.error("[orders] abandoned carts unavailable:", e instanceof Error ? e.message : e); }
+  if (staff) carts = carts.filter((c) => cartInScope(staff, c.items));   // his carts only (Деивид: new-collection carts, as in /partner)
+  else { try { stuck = await getStuckSummary(nowMs); } catch { /* the summary is optional */ } }
 
   return (
     <div className="min-h-screen bg-[#0a0e1f] text-white">
@@ -88,11 +89,14 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
         <div className="max-w-5xl mx-auto flex items-center justify-between">
           <div>
             <p className="text-white tracking-widest uppercase" style={{ fontFamily: "Georgia, serif", fontSize: "16px" }}>Lorenzo Ricci</p>
-            <p className="font-sans text-[10px] tracking-[0.25em] uppercase text-white/30 mt-0.5">Admin · Поръчки</p>
+            <p className="font-sans text-[10px] tracking-[0.25em] uppercase text-white/30 mt-0.5">Admin · Поръчки{staff ? ` · ${STAFF_GROUP_LABEL[staff]}` : ""}</p>
           </div>
+          <div className="flex items-center gap-4">
+          {staff === "womens_jewelry" && <StaffBell />}
           <form action={logout}>
             <button type="submit" className="font-sans text-xs text-white/35 hover:text-white tracking-widest uppercase transition-colors">Изход ↗</button>
           </form>
+          </div>
         </div>
       </header>
 
@@ -100,7 +104,7 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
       <AdminNav role={session?.role} />
 
       {/* Summary counters + filterable list */}
-      <OrdersBoard orders={orders} histories={histories} log={log} nowMs={nowMs} query={query} carts={carts} stuck={stuck} stripeKey={stripeKey} role={role} labelsMode={labelMode()} risk={risk} extConfigured={nekorektenConfigured()} initialQuery={initialQuery} />
+      <OrdersBoard orders={orders} histories={histories} log={log} nowMs={nowMs} query={query} carts={carts} stuck={stuck} stripeKey={stripeKey} role={role} staffGroup={staff} labelsMode={labelMode()} risk={risk} extConfigured={nekorektenConfigured()} initialQuery={initialQuery} />
     </div>
   );
 }

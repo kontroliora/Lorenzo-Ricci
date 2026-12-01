@@ -25,7 +25,7 @@ import { allProducts } from "@/lib/products";
 import { getPriceOverrides, applyOverrides } from "@/lib/price-overrides";
 import { calcBundleDiscount } from "@/lib/bundles";
 import { BG_SHIPPING_EUR } from "@/lib/shipping-rules";
-import { fulfillmentVisible } from "@/lib/fulfillment-filter";
+import { orderInScope, parcelGroupOf, productAllowed, staffGroupOf, type StaffGroup } from "@/lib/staff-scope";
 import { createEcontLabel, cancelEcontLabel, labelMode, promoteAcceptedLabels } from "@/lib/econt-shipping";
 import { lockCheck, CHANGED_JUST_NOW } from "@/lib/order-conflict";
 import { buildCustomerEmail, customerSubjects, sendCustomerEmail } from "@/lib/order-notify";
@@ -33,16 +33,22 @@ import { langOf, mayEmail } from "@/lib/mail-policy";
 
 const ORDERS_PATH = "/lr-panel-v8m3q/orders";
 
-// Fulfillment role: an order hidden from the board (jewelry-only, lib/fulfillment-filter.ts) is "not found" for every action too.
-// Коко (fulfillment) works ONLY from "За пращане днес" (lib/ship-today.ts), which is scoped to HIS parcels. Every action here acts
-// on a whole order (Деивид's parcel of a mixed order included), so since 01.12.2026 they are all refused to him on the server, not
-// only hidden (server actions can be called from any page).
-async function fulfillmentBlock(ids: number[]): Promise<string | null> {
-  void ids;
-  return (await denyFulfillment()) ? "Нямате достъп до това действие." : null;
+// Коко / Деивид (fulfillment, owner 02.12.2026) work on this board, each on HIS group only (lib/staff-scope.ts): an order outside
+// his group is "not found" for every action, checked here on the server (a server action can be called from any page, with any id).
+// Коко owns the whole MIXED order (call, confirm, cancel); Деивид only the orders that are all new-collection jewellery.
+async function staffGroup(): Promise<StaffGroup | null> {
+  const s = await getAdminSession();
+  return s?.role === "fulfillment" ? staffGroupOf(s.shipGroup) : null;
 }
-async function denyFulfillment(): Promise<boolean> {
-  return (await getAdminSession())?.role === "fulfillment";
+async function fulfillmentBlock(ids: number[]): Promise<string | null> {
+  const g = await staffGroup();
+  if (!g) return null;
+  const want = [...new Set(ids)];
+  if (!want.length) return null;
+  const { data, error } = await (await adminDb()).from("orders").select("id, items, source_site").in("id", want);
+  if (error) return "Поръчката не е намерена.";
+  const rows = (data ?? []) as { items: OrderItem[] | null; source_site: string | null }[];
+  return rows.length === want.length && rows.every((r) => orderInScope(g, r as never)) ? null : "Поръчката не е намерена.";
 }
 
 // token: the row's updated_at from lockCheck - the write only lands while nobody changed the order since (optimistic lock).
@@ -431,10 +437,12 @@ export async function shipOrder(id: number, tracking: string, expected?: string 
 // ONLY its own lines, once (restockParcelOnce).
 
 async function parcelForAdmin(shipmentId: number) {
-  if (await denyFulfillment()) return { err: "Нямате достъп до това действие." } as const;
+  const g = await staffGroup();
   const sb = await adminDb();
   const s = await readShipment(sb, shipmentId);
   if (!s) return { err: "Пратката не е намерена." } as const;
+  // Коко / Деивид: only HIS parcel (Коко never touches Деивид's parcel of a mixed order, and the other way round)
+  if (g && s.ship_group !== parcelGroupOf(g)) return { err: "Пратката не е намерена." } as const;
   return { sb, s } as const;
 }
 
@@ -729,11 +737,12 @@ export async function clearComplaint(id: number): Promise<string | null> {
 // orders. Sure matches (unique phone + amount + date) are auto-filled; uncertain
 // ones are returned for one-click confirmation. Uses the admin's own session.
 export async function matchTracking(): Promise<{ ok: boolean; message: string; result?: MatchResult }> {
-  if (await denyFulfillment()) return { ok: false, message: "Нямате достъп до това действие." };
+  const g = await staffGroup();
   const supabase = await adminDb();
   try {
     const promoted = await promoteAcceptedLabels(supabase).catch(() => 0);   // panel labels Econt has taken -> shipped
-    const r = await matchTrackingNumbers(supabase);
+    // Коко / Деивид: only the orders of his group are matched (lib/econt.ts matchTrackingNumbers { group })
+    const r = await matchTrackingNumbers(supabase, g ? { group: parcelGroupOf(g) } : {});
     // Instant Email 1 for parcels Econt has just physically accepted (sendTime
     // != null); dedup via ship_email_sent_at. Non-fatal — a mail/Econt/DB hiccup
     // (or the migration not yet run) must never fail the tracking match itself.
@@ -777,7 +786,8 @@ export async function confirmMatch(orderId: number, awb: string): Promise<string
 // admin's own session (works without the service-role key). Only completes
 // orders Econt actually reports delivered, so it's still tamper-proof.
 export async function checkEcontStatuses(): Promise<{ ok: boolean; message: string }> {
-  if (await denyFulfillment()) return { ok: false, message: "Нямате достъп до това действие." };
+  // every shipped order of the shop (both groups): the owner's / the team's button; the hourly cron does the same for everyone
+  if (await staffGroup()) return { ok: false, message: "Нямате достъп до това действие." };
   const supabase = await adminDb();
   try {
     const r = await reconcileShippedOrders(supabase);
@@ -852,7 +862,8 @@ export type ManualOrderInput = {
 };
 
 export async function createManualOrder(input: ManualOrderInput): Promise<{ ok: boolean; message: string; ref?: string; warning?: string }> {
-  if (await denyFulfillment()) return { ok: false, message: "Нямате достъп до това действие." };
+  // Деивид makes orders of the new women's collection only (owner, 02.12.2026); checked here, the picker only offers those
+  { const g = await staffGroup(); if (g && input.items.some((i) => !productAllowed(g, String(i.slug ?? "")))) return { ok: false, message: "Можеш да добавяш само продукти от новата дамска колекция." }; }
   const name = input.name.trim();
   const phone = input.phone.trim();
   const email = (input.email ?? "").trim();
