@@ -132,7 +132,7 @@ export function CartCrossSell() {
     const top = collectionCartTop3(items.map((i) => i.product.slug), canAdd, bestSellers)
       .flatMap(({ slug, tag }) => { const item = all.find((i) => i.slug === slug); return item ? [{ item, tag }] : []; });
     const addFree = (slug: string) => { const p = getProductBySlug(slug); if (p) addItem({ ...applyOverride(p), stock: stock?.[slug] ?? p.stock }); };
-    return <CartFreeJewel title={womenUnits === 1 ? "Добавете второ бижу – безплатно" : "Добавете още едно – безплатно"} top={top} all={all} text={FREE_JEWEL_BG} onAdd={addFree} />;
+    return <CartFreeJewel title={womenUnits === 1 ? "Избери си подаръка – второто бижу е безплатно" : "Избери си подаръка – още едно бижу е безплатно"} top={top} all={all} text={FREE_JEWEL_BG} onAdd={addFree} />;
   }
 
   // 1. A watch in the cart: "Допълнете визията" (lib/watch-jewel.ts) replaces the usual watch pairings - men's pieces at €19, in

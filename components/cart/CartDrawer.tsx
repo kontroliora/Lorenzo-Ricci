@@ -14,9 +14,7 @@ import { DrawerTop, ReserveLine, LineItem, SumRow, TotalRow, TrustRow, type Trus
 import { isOnSale } from "@/lib/price";
 import { cartSavingsEur } from "@/lib/cart-savings";
 import { BG_SHIPPING_LABEL, bgShippingCost } from "@/lib/shipping-rules";
-import { CollectionOddModal, ODD_MODAL_BG } from "./CollectionOddModal";
-import { collectionFreeRanking, collectionUnits, pieceLive } from "@/lib/new-collection";
-import { opoGroupOf } from "@/lib/one-plus-one";
+import { CartGiftChooser } from "./CartGiftChooser";
 import { getProductBySlug } from "@/lib/products";
 import { useLeatherStock } from "@/lib/use-gifts";
 import { useCountry } from "@/lib/country";
@@ -43,14 +41,12 @@ function cartWarranty(items: CartItem[]): { icon: TrustIcon; label: string } {
 
 export function CartDrawer({ reviewStats }: { reviewStats?: ReviewStats | null }) {
   const { isOpen, closeCart, items, removeItem, updateQuantity, totalPrice, totalItems, bundleDiscount,
-    pendingCheckout, clearPendingCheckout, addItem, addLineGift } =
+    pendingCheckout, clearPendingCheckout, addLineGift } =
     useCartStore();
   const [showCheckout, setShowCheckout] = useState(false);
-  // Women's collection 1+1: an odd number of collection pieces = one more is free; "Поръчай сега" first offers it (CollectionOddModal).
-  const [oddOpen, setOddOpen] = useState(false);
-  // Watch + free cardholder (lib/watch-gift.ts): a watch without its cardholder chosen -> "Забравихте подаръка си" before checkout.
-  const [giftOpen, setGiftOpen] = useState(false);
-  // The order was refused because a clutch's chosen cardholder just ran out: this message heads the picker that asks for another one.
+  // Owner, 01.12.2026: nothing pops up between the cart and the checkout any more. The 1+1 free piece (CartCrossSell) and a watch's /
+  // clutch's free cardholder ("Избери си подаръка", CartGiftChooser) are chosen IN the cart; "Продължи към плащане" is never blocked.
+  // The order was refused because a clutch's chosen cardholder just ran out: this message heads the cart's gift choice.
   const [giftSoldOutMsg, setGiftSoldOutMsg] = useState<string | null>(null);
   const liveStock = useLeatherStock(isOpen);
   const country = useCountry();
@@ -95,14 +91,12 @@ export function CartDrawer({ reviewStats }: { reviewStats?: ReviewStats | null }
   // ───────────────────────────────────────────────────────────────────────────
 
   useEffect(() => {
-    if (!isOpen) { setShowCheckout(false); setOddOpen(false); setGiftOpen(false); }
+    if (!isOpen) setShowCheckout(false);
   }, [isOpen]);
 
   const goCheckout = () => {
-    setOddOpen(false);
-    setGiftOpen(false);
     setShowCheckout(true);
-    const now = useCartStore.getState().items; // includes a free piece just added from the modal
+    const now = useCartStore.getState().items;
     if (firstInitiateCheckout(`bg:${useCartStore.getState().reservedAt ?? "none"}`)) trackWithCapi("InitiateCheckout", {
       content_ids: now.map((i) => i.product.sku),
       num_items:   now.reduce((s, i) => s + i.quantity, 0),
@@ -110,24 +104,6 @@ export function CartDrawer({ reviewStats }: { reviewStats?: ReviewStats | null }
       currency:    "EUR",
     }, genEventId("IC"));
   };
-  const collectionLines = items.map((i) => ({ slug: i.product.slug, quantity: i.quantity }));
-  const oddCollection = collectionUnits(collectionLines) % 2 === 1 && !!opoGroupOf(collectionLines.find((l) => collectionUnits([l]) > 0)?.slug);
-  const oddSuggestions = oddCollection
-    ? collectionFreeRanking(
-        items.map((i) => i.product.slug),
-        (slug) => { const p = getProductBySlug(slug); return !!p && p.inStock && pieceLive(slug) && (liveStock?.[slug] ?? p.stock ?? 1) > 0; },
-        new Set(items.map((i) => i.product.slug)),
-      ).slice(0, 4).flatMap((slug) => {
-        const p = getProductBySlug(slug);
-        return p ? [{ slug, name: p.name, image: p.coverImage, priceText: displayPrice(p, country).text }] : [];
-      })
-    : [];
-  const addFree = (slug: string) => {
-    const p = getProductBySlug(slug);
-    if (p) addItem({ ...p, stock: liveStock?.[slug] ?? p.stock });
-    goCheckout();
-  };
-
   // The first line still owed a cardholder - a watch while its offer runs, or a clutch (lib/gifts.ts) - and the cardholders that can
   // be its free one (in stock, not already used up by the cart); a clutch's matching colour first.
   const owesGift = (i: CartItem) =>
@@ -146,19 +122,12 @@ export function CartDrawer({ reviewStats }: { reviewStats?: ReviewStats | null }
   const chooseGift = (slug: string) => {
     if (!giftlessLine) return;
     addLineGift(giftlessLine.product.id, slug);
-    setGiftSoldOutMsg(null);
-    // another line (or unit) still without one: ask again; otherwise on to the checkout
-    const left = useCartStore.getState().items.some(owesGift);
-    if (!left) goCheckout();
+    setGiftSoldOutMsg(null);   // another line (or unit) still without one: the block stays and asks for the next
   };
   const giftText = giftlessClutch
-    ? { title: giftSoldOutMsg ?? "Изберете безплатния кардхолдър към клъча", sub: giftSoldOutMsg ? "Изберете друг – безплатно към клъча:" : "Към всеки клъч получавате кардхолдър от крокодилска кожа безплатно. Изберете го с едно докосване:", add: "Избери", free: "Безплатно", decline: "Продължи само с клъча", close: "Затвори" }
-    : { title: WATCH_GIFT_TEXT.reminderTitle, sub: WATCH_GIFT_TEXT.reminderSub, add: WATCH_GIFT_TEXT.reminderAdd, free: WATCH_GIFT_TEXT.free, decline: WATCH_GIFT_TEXT.reminderDecline, close: "Затвори" };
-  const startCheckout = () => {
-    if (giftSuggestions.length > 0) setGiftOpen(true);
-    else if (oddSuggestions.length > 0) setOddOpen(true);
-    else goCheckout();
-  };
+    ? { title: giftSoldOutMsg ?? "Избери си подаръка – кардхолдър към клъча", sub: giftSoldOutMsg ? "Изберете друг – безплатно към клъча:" : "Към всеки клъч получавате кардхолдър от крокодилска кожа безплатно. Изберете го с едно докосване:", free: "Безплатно" }
+    : { title: "Избери си подаръка", sub: WATCH_GIFT_TEXT.reminderSub, free: WATCH_GIFT_TEXT.free };
+  const startCheckout = goCheckout;
 
   // Recovery link landed → jump straight to the checkout step.
   useEffect(() => {
@@ -245,9 +214,8 @@ export function CartDrawer({ reviewStats }: { reviewStats?: ReviewStats | null }
                 setShowCheckout(false);
               }}
               onGiftSoldOut={(msg) => {
-                setShowCheckout(false);
+                setShowCheckout(false);   // back to the cart: its "Избери си подаръка" block asks for another one
                 setGiftSoldOutMsg(msg);
-                setGiftOpen(true);
               }}
             />
           </div>
@@ -285,6 +253,7 @@ export function CartDrawer({ reviewStats }: { reviewStats?: ReviewStats | null }
                   </Fragment>
                 );
               })}
+              <CartGiftChooser title={giftText.title} sub={giftText.sub} choices={giftSuggestions} freeText={giftText.free} onChoose={chooseGift} />
               <CartCrossSell />
             </div>
 
@@ -320,19 +289,6 @@ export function CartDrawer({ reviewStats }: { reviewStats?: ReviewStats | null }
           </>
         )}
       </div>
-      {giftOpen && giftSuggestions.length > 0 && (
-        <CollectionOddModal
-          suggestions={giftSuggestions}
-          text={giftText}
-          kicker={giftlessClutch ? "Безплатно" : "Подарък"}
-          onAdd={chooseGift}
-          onContinue={() => (oddSuggestions.length > 0 ? (setGiftOpen(false), setOddOpen(true)) : goCheckout())}
-          onClose={() => { setGiftOpen(false); setGiftSoldOutMsg(null); }}
-        />
-      )}
-      {oddOpen && oddSuggestions.length > 0 && (
-        <CollectionOddModal suggestions={oddSuggestions} text={ODD_MODAL_BG} onAdd={addFree} onContinue={goCheckout} onClose={() => setOddOpen(false)} />
-      )}
     </>
   );
 }

@@ -27,6 +27,8 @@ import { checkPromoCode, PROMO_CODES_ENABLED, PROMO_DISABLED_ERROR, PROMO_NOT_ON
 import { reserveWithGifts, giftNotes, giftDisplayName, shortModelName, GIFT_FALLBACK, clutchGiftLabel, clutchGiftSlots, isClutchGiftChoice, isGiftClutch, type GiftLine, type GiftReservation, type MissedGift, type ReserveFn, type Shortfall } from "@/lib/gifts";
 import { watchGiftSlots, WATCH_GIFT_CHOICES } from "@/lib/watch-gift";
 import { BG_SHIPPING_LABEL } from "@/lib/shipping-rules";
+import { POST_PURCHASE_ENABLED } from "@/lib/post-purchase";
+import { addonToken } from "@/lib/addon-token";
 
 // Node runtime (not edge): the Nekorekten check after the response uses undici's ProxyAgent (lib/nekorekten.ts).
 export const runtime = "nodejs";
@@ -571,6 +573,8 @@ export async function POST(req: NextRequest) {
         success: true,
         gifts: gifts.map((g) => ({ name: giftDisplayName(g.giftSlug), qty: g.qty, forName: forNameOf(g.clutchSlug) })),
         giftNotes: notes,
+        // The thank-you screen's "Добави към поръчката си" (lib/post-purchase.ts): proof that this browser placed the order.
+        ...(POST_PURCHASE_ENABLED ? { addonToken: addonToken(savedRef) } : {}),
       },
       { status: 200 },
     );

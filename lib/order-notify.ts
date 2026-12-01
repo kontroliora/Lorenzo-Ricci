@@ -384,7 +384,9 @@ export async function sendCapiPurchase(
   order: Record<string, unknown>,
   orderRef: string,
   total: number,
-  ctx: CapiContext = {}
+  ctx: CapiContext = {},
+  // A post-purchase addition (lib/post-purchase.ts) is its own Purchase: "<ref>-addon-<n>", so it never deduplicates with the order's.
+  opts: { eventId?: string } = {}
 ): Promise<void> {
   if (!process.env.META_CAPI_ACCESS_TOKEN) {
     console.warn("[CAPI] META_CAPI_ACCESS_TOKEN not set - skipping");
@@ -408,7 +410,7 @@ export async function sendCapiPurchase(
   const result = await sendCapiEvents([{
     event_name:       "Purchase",
     event_time:       Math.floor(Date.now() / 1000),
-    event_id:         orderRef,            // deduplicates with browser pixel eventID
+    event_id:         opts.eventId ?? orderRef,   // deduplicates with browser pixel eventID
     event_source_url: eventSourceUrl(ctx.sourceUrl, "/"),
     action_source:    "website",
     user_data:        userData,
