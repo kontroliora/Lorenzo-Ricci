@@ -186,12 +186,6 @@ export function selectAbandoned(rows: CartRow[], orders: OrderRef[], nowMs: numb
   return out.sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
 }
 
-/** Whose cart it is, by the same product rule as the parcels (lib/shipment-split.ts lineGroup): a women's-collection piece = Деивид,
- *  anything else (watches, leather, the old jewellery line) = Коко. A mixed cart is on both lists. */
-export function cartOwners(items: Pick<CartItemView, "slug">[], isWomen: (slug: string) => boolean): { koko: boolean; deivid: boolean } {
-  return { koko: items.some((i) => !isWomen(i.slug)), deivid: items.some((i) => isWomen(i.slug)) };
-}
-
 /** "преди 3 ч 20 мин" */
 export function fmtAgo(nowMs: number, iso: string): string {
   const min = Math.max(0, Math.round((nowMs - Date.parse(iso)) / 60_000));

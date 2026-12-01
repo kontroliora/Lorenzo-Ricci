@@ -1,6 +1,6 @@
 // "ИЗОСТАВЕНИ КОЛИЧКИ" at the bottom of "За пращане днес" (owner, 02.12.2026): the carts Коко and Деивид phone. Pure (no server
 // imports): the card component and the tests read the same helpers. The list itself = lib/abandoned-carts.ts selectAbandoned (phone,
-// newest per phone, 7 days, no later order, not closed), split by product like the parcels (cartOwners). Never the customer's e-mail.
+// newest per phone, 7 days, no later order, not closed), split like the orders board (lib/staff-scope.ts cartInScope: mixed = Коко). Never the customer's e-mail.
 import { phoneCore, type CartCallState } from "./abandoned-carts";
 
 export type CallCartView = {

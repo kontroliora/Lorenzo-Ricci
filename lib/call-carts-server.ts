@@ -1,22 +1,19 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { getAbandonedCarts } from "./abandoned-carts-server";
-import { cartOwners, cartSection, type AbandonedCart, type CartCallState } from "./abandoned-carts";
+import { cartSection, type AbandonedCart, type CartCallState } from "./abandoned-carts";
 import { recordCartCall } from "./cart-calls";
-import { NEW_COLLECTION_SLUGS } from "./new-collection";
+import { cartInScope } from "./staff-scope";
 import { telOf, type CallCartView } from "./call-carts";
 import { PARTNER_NAME, whoName } from "./admin-names";
 
 const PARTNER_BY = "партньор";   // lib/partner/carts.ts
 
-// Server only. Whose carts: "main" = Коко (any watch / leather / old jewellery line), "womens_jewelry" = Деивид (any women's-collection
-// piece); a mixed cart is on both. The group always comes from the session / partner cookie of the caller, never from the browser.
+// Server only. Whose carts = the rule of the orders board (lib/staff-scope.ts cartInScope, owner 02.12.2026): only pieces of the new
+// women's collection -> Деивид ("womens_jewelry"); anything else, MIXED carts included -> Коко ("main"). The group always comes from
+// the session / partner cookie of the caller, never from the browser.
 export type CallGroup = "main" | "womens_jewelry";
 
-const isWomen = (slug: string) => NEW_COLLECTION_SLUGS.has(slug);
-export const cartInGroup = (c: Pick<AbandonedCart, "items">, g: CallGroup) => {
-  const o = cartOwners(c.items, isWomen);
-  return g === "main" ? o.koko : o.deivid;
-};
+export const cartInGroup = (c: Pick<AbandonedCart, "items">, g: CallGroup) => cartInScope(g === "main" ? "koko" : "womens_jewelry", c.items);
 
 const view = (c: AbandonedCart): CallCartView => ({
   id: c.id, name: c.name, phone: c.phone, tel: telOf(c.phone),

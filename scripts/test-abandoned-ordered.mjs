@@ -3,7 +3,7 @@
 // order still gets the reminder. Case of 30.11.2026: Мартин Петров, LR-RVDV8RNF, ordered on 29.11 22:30 and got "Вашата количка ви
 // очаква" on 30.11. Pure logic, no database. Node >= 22.18 runs the .ts import directly.
 import assert from "node:assert/strict";
-import { sessionsWithOrders, ordersNeededSince, selectAbandoned, cartOwners, ORDER_BEFORE_CART_H } from "../lib/abandoned-carts.ts";
+import { sessionsWithOrders, ordersNeededSince, selectAbandoned, ORDER_BEFORE_CART_H } from "../lib/abandoned-carts.ts";
 
 const H = 3_600_000;
 const T = Date.parse("2026-12-01T10:00:00Z");           // the carts below start at T
@@ -117,10 +117,6 @@ const at = (offsetH) => new Date(T + offsetH * H).toISOString();
   ];
   const ids = selectAbandoned(rows, [{ phone: "0888777777", created_at: at(5), payment_method: "cod", status: "cancelled" }], now).map((x) => x.id).sort();
   assert.deepEqual(ids, ["cheap", "na-2", "new-same"]);
-  const w = (s) => s.startsWith("verdis");
-  assert.deepEqual(cartOwners([{ slug: "yachting-blue" }], w), { koko: true, deivid: false });
-  assert.deepEqual(cartOwners([{ slug: "verdis-necklace" }], w), { koko: false, deivid: true });
-  assert.deepEqual(cartOwners([{ slug: "verdis-necklace" }, { slug: "wallet" }], w), { koko: true, deivid: true });
 }
 
 // 6. The orders read starts 48 h before the oldest cart.
