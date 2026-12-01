@@ -17,9 +17,21 @@ export async function getAbandonedCarts(nowMs = Date.now()): Promise<AbandonedCa
   const rows = (carts.data ?? []) as CartRow[];
   if (rows.length === 0) return [];
   // Every order (any status, fakes too) with its phone / e-mail: a customer who ordered after the cart was started is not "abandoned".
-  const orders = await sb.from("orders").select("phone, email, created_at").order("created_at", { ascending: false }).limit(3000);
-  if (orders.error) throw new Error(orders.error.message);
-  return selectAbandoned(rows, (orders.data ?? []) as OrderRef[], nowMs);
+  // The payment fields let selectAbandoned apply countsAsOrderForCart (an unpaid card attempt is not an order, it gives the badge).
+  // Only orders at or after the oldest cart's start can matter; paged by 1000 (the API returns at most 1000 rows per request, so the old
+  // .limit(3000) silently stopped at 1000 - with ~860 orders in 14 days that was about to hide orders).
+  const starts = rows.map((r) => Date.parse(r.created_at ?? r.updated_at ?? "")).filter(Number.isFinite);
+  const from = starts.length === rows.length ? new Date(Math.min(...starts)).toISOString() : null;
+  const orders: OrderRef[] = [];
+  for (let off = 0; ; off += 1000) {
+    let q = sb.from("orders").select("phone, email, created_at, status, payment_method, payment_status, stripe_payment_intent");
+    if (from) q = q.gte("created_at", from);
+    const page = await q.order("created_at", { ascending: false }).order("id", { ascending: true }).range(off, off + 999);
+    if (page.error) throw new Error(page.error.message);
+    orders.push(...((page.data ?? []) as OrderRef[]));
+    if ((page.data?.length ?? 0) < 1000 || off >= 20_000) break;
+  }
+  return selectAbandoned(rows, orders, nowMs);
 }
 
 /**

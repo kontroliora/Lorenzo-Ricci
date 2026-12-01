@@ -7,7 +7,9 @@
 //   - its value is ABOVE EUR 80;
 //   - it was abandoned (last activity) 1 to 24 hours ago -> section "recent"; older (up to 14 days) -> section "missed";
 //   - nobody has already called it off: not "не иска", not "не вдига" twice;
-//   - the same customer (phone OR e-mail) has not placed an order since the cart was started (then it disappears by itself).
+//   - the same customer (phone OR e-mail) has not placed an order since the cart was started (then it disappears by itself). "An order"
+//     is countsAsOrderForCart, the same rule as the reminder e-mail: an expired / failed / cancelled unpaid CARD attempt is not one - the
+//     cart stays in the list with the badge "Неуспешно плащане с карта" (cardFailedAt), so the caller can offer cash on delivery.
 
 import { hasCardMoney, isCard } from "./payments";
 
@@ -66,6 +68,7 @@ export type AbandonedCart = {
   note: string;
   noteAt: string | null;
   noteBy: string | null;
+  cardFailedAt: string | null;  // the customer's newest unpaid card attempt since the cart started (badge "Неуспешно плащане с карта")
 };
 
 /** Phone as comparable digits: no spaces/+/dashes, no country code (359 / 40), no leading zero. "0888 123 456" = "+359888123456". */
@@ -105,15 +108,19 @@ export function cartSection(updatedAt: string, nowMs: number): "wait" | "recent"
 /** The carts to show (newest first). The 1 h / 24 h split is applied by the caller with cartSection (the screen's clock keeps ticking). */
 export function selectAbandoned(rows: CartRow[], orders: OrderRef[], nowMs: number): AbandonedCart[] {
   // Later orders by phone / e-mail, newest-agnostic: a cart is covered when one of them was placed at or after the cart's start.
+  // Real orders (countsAsOrderForCart) hide the cart; unpaid card attempts only mark it with the badge.
   const byPhone = new Map<string, number[]>();
   const byEmail = new Map<string, number[]>();
+  const failPhone = new Map<string, number[]>();
+  const failEmail = new Map<string, number[]>();
   for (const o of orders) {
     const t = ms(o.created_at);
     if (!Number.isFinite(t)) continue;
+    const [ph, em_] = countsAsOrderForCart(o) ? [byPhone, byEmail] : [failPhone, failEmail];
     const pc = phoneCore(o.phone);
-    if (pc.length >= 8) byPhone.set(pc, [...(byPhone.get(pc) ?? []), t]);
+    if (pc.length >= 8) ph.set(pc, [...(ph.get(pc) ?? []), t]);
     const em = String(o.email ?? "").trim().toLowerCase();
-    if (em) byEmail.set(em, [...(byEmail.get(em) ?? []), t]);
+    if (em) em_.set(em, [...(em_.get(em) ?? []), t]);
   }
 
   const out: AbandonedCart[] = [];
@@ -136,6 +143,8 @@ export function selectAbandoned(rows: CartRow[], orders: OrderRef[], nowMs: numb
     const em = String(r.email ?? "").trim().toLowerCase();
     const ordered = [...(byPhone.get(pc) ?? []), ...(em ? byEmail.get(em) ?? [] : [])].some((t) => !Number.isFinite(startedAt) || t >= startedAt);
     if (ordered) continue;                                                      // the customer ordered after all
+    const failed = [...(failPhone.get(pc) ?? []), ...(em ? failEmail.get(em) ?? [] : [])]
+      .filter((t) => !Number.isFinite(startedAt) || t >= startedAt);
 
     out.push({
       id: r.id,
@@ -154,6 +163,7 @@ export function selectAbandoned(rows: CartRow[], orders: OrderRef[], nowMs: numb
       note: (r.call_note ?? "").trim(),
       noteAt: r.call_note_at ?? null,
       noteBy: r.call_note_by ?? null,
+      cardFailedAt: failed.length ? new Date(Math.max(...failed)).toISOString() : null,
     });
   }
   return out.sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt));

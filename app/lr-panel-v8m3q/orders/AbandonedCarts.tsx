@@ -90,6 +90,11 @@ function CartCard({ cart, now, onNotice, onLocal }: {
         <span style={{ fontSize: 11, padding: "3px 9px", borderRadius: 20, background: cart.emailedAt ? "rgba(133,183,235,0.14)" : "rgba(255,255,255,0.06)", color: cart.emailedAt ? "#85B7EB" : "rgba(255,255,255,0.55)" }}>
           {cart.emailedAt ? `Имейл за напомняне: изпратен ${dateFmt(cart.emailedAt)}` : cart.email ? "Имейл за напомняне: още не е изпратен" : "Няма имейл · не е получавал напомняне"}
         </span>
+        {cart.cardFailedAt && (
+          <span title="Опита да плати с карта, плащането изтече или не мина. Предложи наложен платеж." style={{ fontSize: 11, padding: "3px 9px", borderRadius: 20, background: "rgba(240,149,149,0.14)", color: "#F09595" }}>
+            Неуспешно плащане с карта · {dateFmt(cart.cardFailedAt)}
+          </span>
+        )}
         {stateBadge && <span style={{ fontSize: 11, padding: "3px 9px", borderRadius: 20, background: stateBadge.bg, color: stateBadge.fg }}>{stateBadge.text}{cart.callBy ? ` · ${cart.callBy === "партньор" ? "партньорът" : cart.callBy}` : ""}</span>}
       </div>
 
