@@ -9,6 +9,8 @@
 //   - nobody has already called it off: not "не иска", not "не вдига" twice;
 //   - the same customer (phone OR e-mail) has not placed an order since the cart was started (then it disappears by itself).
 
+import { hasCardMoney, isCard } from "./payments";
+
 export const CART_MIN_EUR = 80;          // strictly above
 export const CART_RECENT_FROM_H = 1;
 export const CART_RECENT_TO_H = 24;
@@ -40,7 +42,10 @@ export type CartRow = {
   call_note_by?: string | null;
 };
 
-export type OrderRef = { phone?: string | null; email?: string | null; created_at: string };
+export type OrderRef = {
+  phone?: string | null; email?: string | null; created_at: string;
+  status?: string | null; payment_method?: string | null; payment_status?: string | null; stripe_payment_intent?: string | null;
+};
 
 export type CartItemView = { name: string; slug: string; image: string | null; quantity: number; price: number };
 
@@ -168,7 +173,18 @@ export function fmtAgo(nowMs: number, iso: string): string {
 // "Не, имам само тази" answer left it "pending" and the customer got "Вашата количка ви очаква" after ordering (LR-RVDV8RNF, 29-30.11).
 // So before ANY recovery e-mail: did the same e-mail OR phone order anything (any status) at or after (cart start - 48 h)? Then the cart
 // is skipped. A NEW cart started more than 48 h after the customer's last order is a real new cart and gets the reminder.
+// An unpaid card attempt is NOT an order here (owner, 01.12.2026): 3 of 4 orders that followed a "needless" reminder came from customers
+// whose only earlier order was an expired card payment - the reminder is what brought them back.
 export const ORDER_BEFORE_CART_H = 48;
+
+/**
+ * Does this order count as "the customer ordered" for the recovery guard? Everything does (cancelled / fake cash-on-delivery included),
+ * EXCEPT a card order without card money: payment expired or failed, or cancelled while nothing was paid.
+ */
+export function countsAsOrderForCart(o: Pick<OrderRef, "status" | "payment_method" | "payment_status" | "stripe_payment_intent">): boolean {
+  if (!isCard(o) || hasCardMoney(o)) return true;
+  return !(o.payment_status === "expired" || o.payment_status === "failed" || o.status === "cancelled");
+}
 
 export type SessionContact = { session_id: string; email?: string | null; phone?: string | null; created_at?: string | null };
 
@@ -184,7 +200,8 @@ export function ordersNeededSince(sessions: SessionContact[]): number | null {
 }
 
 /**
- * session_ids whose customer (same e-mail, or same phone by phoneCore) has an order created at or after (cart created_at - 48 h).
+ * session_ids whose customer (same e-mail, or same phone by phoneCore) has an order (countsAsOrderForCart) created at or after
+ * (cart created_at - 48 h).
  * A cart without a readable created_at is covered by any order (the safe side: no reminder).
  */
 export function sessionsWithOrders(sessions: SessionContact[], orders: OrderRef[]): Set<string> {
@@ -195,6 +212,7 @@ export function sessionsWithOrders(sessions: SessionContact[], orders: OrderRef[
   for (const o of orders) {
     const t = ms(o.created_at);
     if (!Number.isFinite(t)) continue;
+    if (!countsAsOrderForCart(o)) continue;                                    // an unpaid card attempt is not an order
     const pc = phoneCore(o.phone);
     if (pc.length >= 8) keep(phones, pc, t);
     const em = String(o.email ?? "").trim().toLowerCase();

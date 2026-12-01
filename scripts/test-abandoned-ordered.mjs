@@ -58,8 +58,23 @@ const at = (offsetH) => new Date(T + offsetH * H).toISOString();
   assert.equal(sessionsWithOrders([{ session_id: "y", email: "a@example.com", created_at: at(0) }], []).size, 0);
 }
 
+// 7. Unpaid card attempts are not orders (owner, 01.12.2026); a paid card, and every cash-on-delivery status, still are.
+{
+  const s = [{ session_id: "c", email: "card@example.com", phone: null, created_at: at(0) }];
+  const o = (extra) => [{ email: "card@example.com", created_at: at(-2), ...extra }];
+  assert.ok(!sessionsWithOrders(s, o({ payment_method: "card", status: "cancelled", payment_status: "expired" })).has("c"), "expired card payment: reminder sent");
+  assert.ok(!sessionsWithOrders(s, o({ payment_method: "card", status: "cancelled", payment_status: "failed" })).has("c"), "failed card payment: reminder sent");
+  assert.ok(!sessionsWithOrders(s, o({ payment_method: "card", status: "cancelled", payment_status: "unpaid" })).has("c"), "cancelled card without money: reminder sent");
+  assert.ok(sessionsWithOrders(s, o({ payment_method: "card", status: "confirmed", payment_status: "paid" })).has("c"), "paid card: skipped");
+  assert.ok(sessionsWithOrders(s, o({ payment_method: "card", status: "cancelled", payment_status: "paid", stripe_payment_intent: "pi_1" })).has("c"), "cancelled but paid: skipped");
+  assert.ok(sessionsWithOrders(s, o({ payment_method: "cod", status: "cancelled", payment_status: "unpaid" })).has("c"), "cancelled cash on delivery still counts");
+  assert.ok(sessionsWithOrders(s, o({ payment_method: "card", status: "pending_payment", payment_status: "pending" })).has("c"), "an open card payment still counts");
+  // expired attempt + a later paid card -> the paid one counts
+  assert.ok(sessionsWithOrders(s, [...o({ payment_method: "card", status: "cancelled", payment_status: "expired" }), { email: "card@example.com", created_at: at(-1), payment_method: "card", status: "confirmed", payment_status: "paid" }]).has("c"));
+}
+
 // 6. The orders read starts 48 h before the oldest cart.
 assert.equal(ordersNeededSince([{ session_id: "a", created_at: at(0) }, { session_id: "b", created_at: at(-24) }]), T - 24 * H - 48 * H);
 assert.equal(ordersNeededSince([{ session_id: "a" }]), null);
 
-console.log("ok - order since cart-48 h skips the reminder (13 h before: skipped), a new cart 5 days after an order gets it");
+console.log("ok - order since cart-48 h skips the reminder (13 h before: skipped), a new cart 5 days after an order gets it; expired card -> sent, paid card -> skipped");
