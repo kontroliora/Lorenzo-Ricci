@@ -300,7 +300,7 @@ export function OrderCard({
             <span>Стока: <span style={{ color: "rgba(255,255,255,0.8)" }}>{money(codSub!)}</span></span>
             {opoOff > 0 && <span>1+1: <span style={{ color: "#97C459" }}>−{money(opoOff)}</span></span>}
             {cardOff > 0 && <span>Отстъпка карта −5%: <span style={{ color: "#97C459" }}>−{money(cardOff)}</span></span>}
-            <span>Доставка: <span style={{ color: "rgba(255,255,255,0.8)" }}>{codShip > 0 ? money(codShip) : "безплатна"}</span></span>
+            <span>Доставка: <span style={{ color: "rgba(255,255,255,0.8)" }}>{codShip > 0 ? money(codShip) : "—"}</span></span>
           </div>
         )}
         {ro ? (

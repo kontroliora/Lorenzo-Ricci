@@ -20,7 +20,7 @@ const onePlusOneOf = (order: Record<string, unknown>): number => {
 // Every money row under the products, so the e-mail adds up visibly (owner, 23.11.2026): goods at their prices, then each discount,
 // then delivery, then the total. Read back from the saved lines and amounts only (the card-paid e-mail has nothing else):
 //   goods (Σ line price × qty) − 1+1 − "Бижу към часовник" − other set discounts − promo = subtotal;  subtotal − card −5% + delivery = total.
-type MoneyRow = { label: string; amount: number; tone: "plain" | "discount" | "free" };
+type MoneyRow = { label: string; amount: number; tone: "plain" | "discount" };
 const r2 = (n: number) => Math.round(n * 100) / 100;
 export function moneyRows(order: Record<string, unknown>): MoneyRow[] {
   const items = (Array.isArray(order.items) ? order.items : []) as Record<string, unknown>[];
@@ -46,11 +46,12 @@ export function moneyRows(order: Record<string, unknown>): MoneyRow[] {
   if (otherSet > 0.004) rows.push({ label: "Отстъпка за комплект", amount: -otherSet, tone: "discount" });
   if (promo > 0) rows.push({ label: "Промо код", amount: -promo, tone: "discount" });
   if (card > 0) rows.push({ label: "Отстъпка за плащане с карта (-5%)", amount: -card, tone: "discount" });
-  rows.push(ship > 0 ? { label: "Доставка", amount: ship, tone: "plain" } : { label: "Доставка", amount: 0, tone: "free" });
+  // Delivery with Econt (€5 per order since 01.12.2026); an old order without a delivery amount shows no delivery row.
+  if (ship > 0) rows.push({ label: "Доставка с Еконт", amount: ship, tone: "plain" });
   return rows;
 }
 const moneyText = (r: MoneyRow): string =>
-  r.tone === "free" ? "Безплатна" : `${r.amount < 0 ? "-" : ""}€${Math.abs(r.amount).toFixed(2)}`;
+  `${r.amount < 0 ? "-" : ""}€${Math.abs(r.amount).toFixed(2)}`;
 
 // Order notifications shared by /api/order (cash on delivery) and the Stripe webhook (card orders, after payment):
 // the team e-mail, the customer confirmation e-mail and the Meta Conversions API Purchase. Moved here unchanged from

@@ -165,7 +165,7 @@ export function GroupedOrderCard({
         {groupSub != null && (
           <div style={{ fontSize: 12, color: "rgba(255,255,255,0.5)", marginTop: 2, display: "flex", gap: 14, flexWrap: "wrap" }}>
             <span>Стока: <span style={{ color: "rgba(255,255,255,0.8)" }}>{money(groupSub)}</span></span>
-            <span>Доставка: <span style={{ color: "rgba(255,255,255,0.8)" }}>{groupShip > 0 ? money(groupShip) : "безплатна"}</span></span>
+            <span>Доставка: <span style={{ color: "rgba(255,255,255,0.8)" }}>{groupShip > 0 ? money(groupShip) : "—"}</span></span>
           </div>
         )}
         <div style={{ color: "#fff", fontWeight: 500 }}>{ro ? fmtLeiWithEuro(total) : `€${total.toFixed(2)}`}<span style={{ color: "rgba(255,255,255,0.4)", fontWeight: 400, fontSize: 12 }}> · обща сума от {n}-те · наложен платеж</span></div>

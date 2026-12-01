@@ -19,6 +19,7 @@ import { CONFIRM_REQUEST_AUTO, sendConfirmRequest } from "@/lib/confirm-request"
 import { allProducts } from "@/lib/products";
 import { getPriceOverrides, applyOverrides } from "@/lib/price-overrides";
 import { calcBundleDiscount } from "@/lib/bundles";
+import { BG_SHIPPING_EUR } from "@/lib/shipping-rules";
 import { fulfillmentVisible } from "@/lib/fulfillment-filter";
 import { createEcontLabel, cancelEcontLabel, labelMode, promoteAcceptedLabels } from "@/lib/econt-shipping";
 import { lockCheck, CHANGED_JUST_NOW } from "@/lib/order-conflict";
@@ -803,9 +804,10 @@ export async function createManualOrder(input: ManualOrderInput): Promise<{ ok: 
     courier:         input.courier,
     items:           lines.map((l) => ({ name: l.name, sku: l.sku, slug: l.slug, price: l.price, currency: l.currency, quantity: l.quantity, qty: l.quantity })),
     subtotal:        freeReplacement ? 0 : goods,
-    shipping_cost:   0,
-    // null = auto (the priced basket). A number = the owner typed it in the form.
-    total:           freeReplacement ? 0 : (typeof input.total === "number" && Number.isFinite(input.total) ? input.total : goods),
+    // Delivery €5 per order like the site (lib/shipping-rules.ts, 01.12.2026); a typed total is taken as including it.
+    shipping_cost:   freeReplacement ? 0 : BG_SHIPPING_EUR,
+    // null = auto (the priced basket + delivery). A number = the owner typed it in the form.
+    total:           freeReplacement ? 0 : (typeof input.total === "number" && Number.isFinite(input.total) ? input.total : Math.round((goods + BG_SHIPPING_EUR) * 100) / 100),
     notes:           notes || null,
     status:          input.status === "confirmed" ? "confirmed" : "new",
     call_state:      input.status === "confirmed" ? "confirmed" : "pending",

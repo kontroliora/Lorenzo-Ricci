@@ -15,9 +15,8 @@ import { trackFbEvent, trackWithCapi, genEventId } from "@/lib/fbq";
 import { getProductBySlug } from "@/lib/products";
 import { PAGE_LOW_STOCK_MAX } from "@/lib/home-card-hints";
 import { usePromo } from "@/components/promo/PromoProvider";
-import { BG_FREE_SHIPPING_EUR, bgShipsFree } from "@/lib/shipping-rules";
 import { isVelvetBoxCardholder } from "@/lib/velvet-box";
-import { SavingsLine, OnePlusOneLine, OnePlusOneBadge, FreeShippingBadge, BoxLine, WarrantyLine, ExchangeLine, GoldLine } from "@/components/product/PriceExtras";
+import { SavingsLine, OnePlusOneLine, OnePlusOneBadge, BoxLine, WarrantyLine, ExchangeLine, GoldLine } from "@/components/product/PriceExtras";
 import { OnePlusOnePicker, type PickOption } from "@/components/product/OnePlusOnePicker";
 import { ProductDetails } from "@/components/product/ProductDetails";
 import { collectionSwatches, isCollectionSlug, collectionGroupOf, collectionMatchOf, collectionRank, collectionKindRow, collectionModelRow, COLLECTION_GROUP_LABEL } from "@/lib/new-collection";
@@ -351,8 +350,6 @@ export function ProductInfo({ product, reviewCount = 0, reviewAvg, soldOut = [],
   // Watches during the cardholder offer: + the free cardholder's €65 (lib/watch-gift.ts).
   const saved = effectiveInStock && (price.original || (product.category === "watches" && watchGiftActive())) ? savingsWithWatchGiftEur(product) : null;
   const campaign = usePromo().saleLabel; // lib/promo-phases.ts, else lib/sale-campaign.ts
-  // Beside it: the free-delivery badge when the product alone reaches the threshold (not on a sold-out product).
-  const shipsFree = effectiveInStock && bgShipsFree(product);
 
   // ── 1+1 (lib/one-plus-one.ts): the group's models, each available when its live stock, less what the cart already holds, covers
   //    it (the page's own model needs 2 for "the same one again"). A pick that stops being available is dropped.
@@ -399,9 +396,6 @@ export function ProductInfo({ product, reviewCount = 0, reviewAvg, soldOut = [],
   // Report the valid pick (not a stale one that became unavailable) to the page.
   const pickedSlug = picked?.slug ?? null;
   useEffect(() => { onPickChange?.(pickedSlug); }, [pickedSlug, onPickChange]);
-  // The pay line's card price: 5% (max €25) off what the button adds - the 1+1 pair price once a second piece is picked (same base as the checkout).
-  const cardGoods = picked ? opoPairPrice(product.price, pickedPrice) : product.price;
-  const eurComma = (n: number) => `€${n.toFixed(2).replace(".", ",")}`;
   const pairLabel = picked && opo ? opo.text.bg.addPair({ one: opoPairPriceBg(product.price, pickedPrice) }) : null;
 
   // ── Watch / clutch + free cardholder: every cardholder, available when its live stock less what the cart already holds (bought or
@@ -640,17 +634,10 @@ export function ProductInfo({ product, reviewCount = 0, reviewAvg, soldOut = [],
           {opo && <OnePlusOneBadge text={opo.text.bg.badge} />}
           {/* Watches (lib/watch-gift.ts): the same red badge - "+ КАРДХОЛДЪР ПОДАРЪК" */}
           {watchGift && <OnePlusOneBadge text={WATCH_GIFT_TEXT.badge} />}
-          {opo && shipsFree && <FreeShippingBadge text="Безплатна доставка" size="page" />}
         </div>
-        <SavingsLine text={saved !== null ? `Спестявате ${eurText(saved)}` : null} campaign={campaign} freeShipping={shipsFree && !opo ? "Безплатна доставка" : null} />
+        <SavingsLine text={saved !== null ? `Спестявате ${eurText(saved)}` : null} campaign={campaign} />
         {/* Promo countdown under the price (lib/promo-phases.ts); nothing when the running phase has none */}
         <ProductCountdown />
-        {/* Under €60 (owner, 08.11.2026): how much more for free delivery, counted on what the button adds */}
-        {effectiveInStock && !shipsFree && cardGoods < BG_FREE_SHIPPING_EUR && (
-          <p data-testid="free-ship-line" className="font-sans text-[13px] leading-snug text-ink-soft">
-            Безплатна доставка при поръчка над €{BG_FREE_SHIPPING_EUR} (още {eurComma(BG_FREE_SHIPPING_EUR - cardGoods).replace(/,00$/, "")})
-          </p>
-        )}
         {/* Women's jewellery only (owner, 21.11.2026): fake "останали" / "разглеждат" pair, independent
             of the real stock - lib/jewel-urgency.ts. Replaces the real low-stock block below while the
             piece is genuinely in stock; a genuinely sold-out piece still shows the real block (not this one). */}
@@ -972,7 +959,7 @@ export function ProductInfo({ product, reviewCount = 0, reviewAvg, soldOut = [],
           ))}
           {activeTab === "delivery" && (
             <div className="flex flex-col gap-4 text-sm font-light text-ink-soft leading-relaxed tracking-wide">
-              <p><strong className="text-charcoal font-normal">Безплатна доставка</strong> за поръчки над €60</p>
+              <p><strong className="text-charcoal font-normal">Доставка с Еконт</strong> до офис или адрес - €5 за поръчка</p>
               <p>Доставяме с <strong className="text-charcoal font-normal">Еконт</strong> в цяла България</p>
               <p>Обработваме до 14:00 ч. - изпращаме същия ден. <strong className="text-charcoal font-normal">Доставка за 1–2 работни дни с Еконт</strong>.</p>
               {CARD_PAYMENTS_ENABLED && <p><strong className="text-charcoal font-normal">Плащане с карта</strong> - −5% отстъпка от стоката (до €25).</p>}

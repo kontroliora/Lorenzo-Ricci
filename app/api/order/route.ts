@@ -26,6 +26,7 @@ import { checkOrderable } from "@/lib/order-availability";
 import { checkPromoCode, PROMO_CODES_ENABLED, PROMO_DISABLED_ERROR, PROMO_NOT_ON_SALE } from "@/lib/promo";
 import { reserveWithGifts, giftNotes, giftDisplayName, shortModelName, GIFT_FALLBACK, clutchGiftLabel, clutchGiftSlots, isClutchGiftChoice, isGiftClutch, type GiftLine, type GiftReservation, type MissedGift, type ReserveFn, type Shortfall } from "@/lib/gifts";
 import { watchGiftSlots, WATCH_GIFT_CHOICES } from "@/lib/watch-gift";
+import { BG_SHIPPING_LABEL } from "@/lib/shipping-rules";
 
 // Node runtime (not edge): the Nekorekten check after the response uses undici's ProxyAgent (lib/nekorekten.ts).
 export const runtime = "nodejs";
@@ -191,7 +192,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // ── CARD PAYMENT (Stripe): same guards as cash on delivery, plus FREE delivery - the server enforces it, the browser
+    // ── CARD PAYMENT (Stripe): same guards and the same €5 delivery as cash on delivery - the server enforces it, the browser
     //    only displays it. Nothing below sends e-mails or Meta events for a card order: that happens when it is PAID.
     const isCard = order.paymentMethod === "card";
     if (isCard && !CARD_PAYMENTS_ENABLED) {
@@ -414,10 +415,9 @@ export async function POST(req: NextRequest) {
           image: new URL(product.coverImage.src, SITE_URL).href,
         });
       }
-      // delivery is a line of its own on the Stripe page (same price as for cash on delivery: free from EUR 60, else 4.25 / 5.45)
+      // delivery is a line of its own on the Stripe page (same price as for cash on delivery: a flat €5, lib/shipping-rules.ts)
       if (pricing.shippingCost > 0) {
-        const home = String(((order.shipping ?? {}) as Record<string, unknown>).courier ?? "") === "home";
-        cardLines.push({ name: home ? "Доставка до адрес с Еконт" : "Доставка до офис или автомат на Еконт", sku: "SHIPPING", quantity: 1, unitPrice: pricing.shippingCost });
+        cardLines.push({ name: BG_SHIPPING_LABEL, sku: "SHIPPING", quantity: 1, unitPrice: pricing.shippingCost });
       }
       const started = await startCardPayment({
         sb: sbAdmin,

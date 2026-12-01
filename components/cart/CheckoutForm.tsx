@@ -2,7 +2,7 @@
 import { Fragment, useState, useRef, useEffect } from "react";
 import type { CartItem } from "@/lib/types";
 import { useCartStore } from "@/lib/store";
-import { BG_FREE_SHIPPING_EUR, BG_SHIPPING_HOME_EUR, BG_SHIPPING_OFFICE_EUR } from "@/lib/shipping-rules";
+import { BG_SHIPPING_EUR, BG_SHIPPING_LABEL, bgShippingCost } from "@/lib/shipping-rules";
 import { cardDiscountEur, cardDiscountIsCapped, CARD_DISCOUNT_CAP_EUR } from "@/lib/card-discount";
 import { calcBundleDiscount, bundleLineText } from "@/lib/bundles";
 import { clutchGiftLabel, giftDisplayName, isGiftClutch } from "@/lib/gifts";
@@ -30,11 +30,10 @@ import { cartSavingsEur } from "@/lib/cart-savings";
 const FIELD_LABEL_BG: Record<string, string> = { name: "Две имена", phone: "Телефон", email: "Имейл", city: "Град", address: "Адрес", postCode: "Пощенски код", officeAddress: "Офис на Еконт" };
 
 const SHIPPING_OPTIONS = [
-  { id: "econt-office",  label: "Доставка чрез Еконт до офис",  courier: "econt", price: BG_SHIPPING_OFFICE_EUR },
-  { id: "home-address",  label: "Доставка чрез Еконт до адрес", courier: "home",  price: BG_SHIPPING_HOME_EUR },
+  { id: "econt-office",  label: "Доставка чрез Еконт до офис",  courier: "econt", price: BG_SHIPPING_EUR },
+  { id: "home-address",  label: "Доставка чрез Еконт до адрес", courier: "home",  price: BG_SHIPPING_EUR },
 ] as const;
 
-const FREE_SHIPPING_THRESHOLD = BG_FREE_SHIPPING_EUR;
 
 // Same contact as the product-page Viber fallback (ProductInfo.tsx) - kept as a
 // local literal here since prepayment orders are an interim, manual-only path.
@@ -206,15 +205,14 @@ export function CheckoutForm({ items, total, promoCode, promoDiscount = 0, promo
 
   // ── Derived values ─────────────────────────────────────────────────────────
   const isCardPay        = paymentMethod === "card" && !needsPrepayment;
-  // Threshold is checked on the pre-promo amount so a discount code never adds shipping.
-  const freeShipping     = (total + promoDiscount) >= FREE_SHIPPING_THRESHOLD;
+  // Delivery: a flat €5 per order (lib/shipping-rules.ts, owner 01.12.2026) - office, automat or address, COD or card.
   const selectedOption   = SHIPPING_OPTIONS.find((o) => o.id === shippingId)!;
-  const shippingCost     = freeShipping ? 0 : selectedOption.price;
+  const shippingCost     = bgShippingCost();
   // Paying by card: 5% off the goods (max €25), never together with a promo code. The server recomputes it (lib/card-discount.ts).
   const cardDiscount     = isCardPay ? cardDiscountEur(total, promoDiscount) : 0;
   const grandTotal       = total - cardDiscount + shippingCost;
   // What the card option promises, whichever method is selected: the exact saving and the total if paid by card - with the same
-  // delivery as cash on delivery (lib/shipping-rules.ts: free from €60 for both), so it always equals the "Плати €X" button.
+  // delivery as cash on delivery (lib/shipping-rules.ts: flat €5 for both), so it always equals the "Плати €X" button.
   const cardSaving       = cardDiscountEur(total, promoDiscount);
   const cardTotal        = total - cardSaving + shippingCost;
   const eurBg            = (n: number) => eurText(n); // the site's € format (owner, 09.11.2026): €79, €75,05
@@ -541,7 +539,7 @@ export function CheckoutForm({ items, total, promoCode, promoDiscount = 0, promo
     ...(cardDiscount > 0
       ? [{ key: "card-discount", label: `−5% при плащане с карта${cardDiscountIsCapped(total, "EUR") ? ` (максимум €${CARD_DISCOUNT_CAP_EUR})` : ""}`, value: `-${eurBg(cardDiscount)}`, tone: "discount" as const }]
       : []),
-    { key: "shipping", label: "Доставка", value: freeShipping ? "Безплатна" : eurBg(shippingCost), tone: freeShipping ? ("free" as const) : undefined },
+    { key: "shipping", label: BG_SHIPPING_LABEL, value: eurBg(shippingCost) },
     // Right above the total: the cart's own "Спестявате" (same number, lib/cart-savings.ts), in green; only when there is a saving.
     ...(allSavings > 0 ? [{ key: "savings", label: "Спестявате", value: `−${eurBg(allSavings)}`, tone: "free" as const }] : []),
   ];
@@ -638,12 +636,7 @@ export function CheckoutForm({ items, total, promoCode, promoDiscount = 0, promo
                 icon={option.id === "econt-office" ? <IconOffice /> : <IconHome />}
                 title={option.id === "econt-office" ? "До офис или автомат на Еконт" : "До адрес с Еконт"}
                 subtitle="Доставка за 1–2 работни дни с Еконт"
-                right={freeShipping ? (
-                  <span className="flex flex-col items-end leading-tight">
-                    <span className="text-[#2F6B3B]">Безплатна</span>
-                    <span className="text-xs font-normal text-ink-muted line-through">{eurBg(option.price)}</span>
-                  </span>
-                ) : eurBg(option.price)}
+                right={eurBg(option.price)}
               />
             ))}
           </div>

@@ -3,6 +3,7 @@ import { useState, useTransition, useEffect } from "react";
 import { allProducts as products } from "@/lib/products"; // the whole catalogue, as before the shop window was narrowed (lib/storefront.ts)
 import { usePriceOverrides } from "@/lib/use-price-overrides";
 import { calcBundleDiscount, bundleLineText } from "@/lib/bundles";
+import { BG_SHIPPING_EUR } from "@/lib/shipping-rules";
 import { opoGroupOf } from "@/lib/one-plus-one";
 import { isOnSale, eurText } from "@/lib/price";
 import type { Product } from "@/lib/types";
@@ -55,16 +56,18 @@ export function CreateOrderForm({ onClose }: { onClose: () => void }) {
   // Сетове и 1+1 — точно сметката на количката (lib/bundles.ts).
   const { totalDiscount, active } = calcBundleDiscount(lines);
   const goods = Math.round(Math.max(0, gross - totalDiscount) * 100) / 100;
+  // Наложен платеж = стока + доставка €5 на поръчка (lib/shipping-rules.ts, от 01.12.2026), както на сайта.
+  const due = goods > 0 ? Math.round((goods + BG_SHIPPING_EUR) * 100) / 100 : 0;
 
   // Пре-попълни сумата с авто-изчислената (цена × количество), докато не бъде
   // редактирана ръчно. Изтриване на полето връща авто-режима. Пази срещу
   // случайно въвеждане на единична цена вместо общата (бъгът от LR-IRC30C).
   useEffect(() => {
-    if (!manualTotal) setTotal(goods > 0 ? goods.toFixed(2) : "");
-  }, [goods, manualTotal]);
+    if (!manualTotal) setTotal(due > 0 ? due.toFixed(2) : "");
+  }, [due, manualTotal]);
 
-  const totalNum = total.trim() && !isNaN(parseFloat(total)) ? parseFloat(total) : goods;
-  const underGoods = goods > 0 && manualTotal && totalNum < goods - 0.01;
+  const totalNum = total.trim() && !isNaN(parseFloat(total)) ? parseFloat(total) : due;
+  const underGoods = due > 0 && manualTotal && totalNum < due - 0.01;
 
   const addProduct = (slug: string) => {
     if (!products.some((x) => x.slug === slug)) return;
@@ -208,24 +211,24 @@ export function CreateOrderForm({ onClose }: { onClose: () => void }) {
             {manualTotal && (
               <button onClick={() => setManualTotal(false)}
                 style={{ background: "none", border: "none", color: "#85B7EB", fontSize: 10, letterSpacing: "0.1em", textTransform: "uppercase", cursor: "pointer", padding: 0 }}>
-                ↺ авто ({goods.toFixed(2)} €)
+                ↺ авто ({due.toFixed(2)} €)
               </button>
             )}
           </div>
           <input
             value={total}
             onChange={(e) => { const v = e.target.value; setTotal(v); setManualTotal(v.trim() !== ""); }}
-            placeholder={goods > 0 ? `${goods.toFixed(2)}` : "0.00"}
+            placeholder={due > 0 ? `${due.toFixed(2)}` : "0.00"}
             inputMode="decimal"
             style={{ ...field, borderColor: underGoods ? "rgba(240,149,149,0.65)" : "rgba(255,255,255,0.12)" }}
           />
           {underGoods ? (
             <p style={{ color: "#F0A855", fontSize: 11, margin: "6px 0 0", lineHeight: 1.4 }}>
-              ⚠️ Под изчислената сума (цена × количество = <b>{goods.toFixed(2)} €</b>). Разлика −{(goods - totalNum).toFixed(2)} €. Ако е нарочна отстъпка — ОК; иначе натисни „↺ авто".
+              ⚠️ Под изчислената сума (стока + доставка = <b>{due.toFixed(2)} €</b>). Разлика −{(due - totalNum).toFixed(2)} €. Ако е нарочна отстъпка — ОК; иначе натисни „↺ авто".
             </p>
           ) : (
             <p style={{ color: "rgba(255,255,255,0.35)", fontSize: 11, margin: "6px 0 0" }}>
-              {manualTotal ? "Ръчно въведена." : "Автоматично — цените от сайта (с промоциите) и отстъпките за комплект / 1+1. Промени само при допълнителна отстъпка."}
+              {manualTotal ? `Ръчно въведена (вкл. доставка €${BG_SHIPPING_EUR}).` : `Автоматично — цените от сайта (с промоциите), отстъпките за комплект / 1+1 и доставка €${BG_SHIPPING_EUR}. Промени само при допълнителна отстъпка.`}
             </p>
           )}
         </div>

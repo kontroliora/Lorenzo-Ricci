@@ -16,6 +16,7 @@ export interface ShipmentEmailData {
   ref: string;        // order_ref
   items: ShipmentItem[];
   total: string;      // formatted order total, e.g. "65.00"
+  shipping?: string;  // formatted delivery of the order ("5.00"); unset / "" on old orders without one = no delivery row
   currency: string;
   tracking: string;   // AWB
   trackUrl: string;   // own branded /track/{awb} page
@@ -90,7 +91,12 @@ export function buildShippedEmail(d: ShipmentEmailData): string {
         <td style="padding:12px 0;border-bottom:1px solid #e8dfc8;text-align:right;font-family:Georgia,serif;color:#1a1a1a;font-size:14px">${i.gift ? "Подарък" : `${i.currency}${i.price.toFixed(2)}`}</td>
       </tr>`,
     )
-    .join("");
+    .join("") + (d.shipping
+      ? `<tr>
+        <td colspan="2" style="padding:12px 0;border-bottom:1px solid #e8dfc8;font-family:Georgia,serif;color:#1a1a1a;font-size:14px">Доставка с Еконт</td>
+        <td style="padding:12px 0;border-bottom:1px solid #e8dfc8;text-align:right;font-family:Georgia,serif;color:#1a1a1a;font-size:14px">${d.currency}${d.shipping}</td>
+      </tr>`
+      : "");
 
   // Already at the destination office when we e-mail (next-day delivery): say where it waits, not that it is on its way.
   const office = d.officeName ? ` – ${d.officeName.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")}` : "";

@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 
 export const metadata: Metadata = {
   title: "Политика за Доставка",
-  description: "Безплатна доставка над €60 · Доставка за 1–2 работни дни с Еконт.",
+  description: "Доставка с Еконт до офис или адрес – €5 за поръчка · 1–2 работни дни.",
 };
 
 export default function ShippingPage() {
@@ -28,16 +28,10 @@ export default function ShippingPage() {
         </PolicySection>
 
         <PolicySection title="Цена на доставката">
-          <div className="flex flex-col gap-3">
-            <div className="flex justify-between py-3 border-b border-border">
-              <span>Поръчки над €60</span>
-              <span className="text-navy font-medium">БЕЗПЛАТНО</span>
-            </div>
-            <div className="flex justify-between py-3">
-              <span>Поръчки под €60</span>
-              <span>Стандартна тарифа на Еконт</span>
-            </div>
-          </div>
+          <p>
+            Доставка с Еконт до офис или адрес – <strong className="text-charcoal font-normal">€5 за поръчка</strong>, без значение колко и какви продукти поръчвате.
+            Сумата за доставка се показва на отделен ред в количката и при поръчката и е включена в общата сума.
+          </p>
         </PolicySection>
 
         <PolicySection title="Преглед и тест преди плащане">

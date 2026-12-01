@@ -13,8 +13,7 @@ import { displayPrice } from "@/lib/price";
 import { useGiftFor, useLeatherStock } from "@/lib/use-gifts";
 import { lowStockCount, CARD_SAVINGS_CLASS, CARD_LOW_STOCK_CLASS, CARD_GIFT_CLASS } from "@/lib/home-card-hints";
 import { giftDisplayName } from "@/lib/gifts";
-import { bgShipsFree } from "@/lib/shipping-rules";
-import { FreeShippingBadge, OnePlusOneLine, CardWarrantyLine } from "@/components/product/PriceExtras";
+import { OnePlusOneLine, CardWarrantyLine } from "@/components/product/PriceExtras";
 import { isCollectionSlug } from "@/lib/new-collection";
 import { opoGroupOf, opoPriceLineBg } from "@/lib/one-plus-one";
 import { savingsWithWatchGiftEur, watchGiftActive, WATCH_GIFT_TEXT } from "@/lib/watch-gift";
@@ -56,7 +55,6 @@ export function ProductCard({ product, priority = false, learnMore = false, size
   // Watches during the cardholder offer: the saving includes the free cardholder (+€65), also on a watch without a sale price.
   const saved = !isSoldOut && (price.original || (isWatch && watchGiftActive())) ? savingsWithWatchGiftEur(product) : null;
   const left = !isSoldOut ? lowStockCount(liveStock) : null;
-  const shipsFree = !isSoldOut && bgShipsFree(product);
   const opo = isSoldOut ? undefined : opoGroupOf(product.slug); // 1+1 group: badge on the photo + line under the price
 
   const productSummary = reviewSummary[product.slug];
@@ -278,9 +276,6 @@ export function ProductCard({ product, priority = false, learnMore = false, size
         {isCollectionSlug(product.slug) && <CardWarrantyLine text="Доживотна гаранция" />}
         {giftSlug && !isSoldOut && (
           <p data-testid="card-gift" className={`mt-1 ${CARD_GIFT_CLASS}`}>🎁 + подарък: {giftDisplayName(giftSlug)}</p>
-        )}
-        {shipsFree && (
-          <div className="mt-1.5"><FreeShippingBadge text="Безплатна доставка" size="card" /></div>
         )}
         {left !== null && (
           <p data-testid="home-low-stock" className={`mt-1 ${CARD_LOW_STOCK_CLASS}`}>Остават {left} бр.</p>

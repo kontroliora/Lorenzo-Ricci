@@ -33,7 +33,7 @@ export function isWeekendSofia(now = Date.now()): boolean {
 
 type OrderRow = {
   id: number; order_ref: string | null; name: string | null; email: string | null;
-  tracking_number: string | null; items: unknown; total: number | null;
+  tracking_number: string | null; items: unknown; total: number | null; shipping_cost?: number | null;
   payment_method?: string | null; payment_status?: string | null; stripe_payment_intent?: string | null; // after supabase/stripe_payments.sql
 };
 
@@ -56,6 +56,7 @@ export function toEmailData(o: OrderRow, awb: string, officeName = ""): Shipment
     ref: o.order_ref ?? String(o.id),
     items,
     total: (Number(o.total ?? 0) || 0).toFixed(2),
+    shipping: Number(o.shipping_cost ?? 0) > 0 ? Number(o.shipping_cost).toFixed(2) : "",
     currency: items[0]?.currency ?? "€",
     tracking: awb,
     trackUrl: trackPageUrl(awb),
@@ -65,7 +66,7 @@ export function toEmailData(o: OrderRow, awb: string, officeName = ""): Shipment
   };
 }
 
-const SELECT = "id, order_ref, name, email, tracking_number, items, total";
+const SELECT = "id, order_ref, name, email, tracking_number, items, total, shipping_cost";
 // Card orders: the e-mails say "paid by card". The columns exist once stripe_payments.sql has run; until then the old select is used.
 const SELECT_PAID = `${SELECT}, payment_method, payment_status, stripe_payment_intent, source_site`;   // source_site: which Econt account to ask
 type Q = { eq: (c: string, v: unknown) => Q; neq: (c: string, v: unknown) => Q; not: (c: string, op: string, v: unknown) => Q; is: (c: string, v: unknown) => Q } & PromiseLike<{ data: unknown; error: { message: string } | null }>;

@@ -78,7 +78,7 @@ export const ONE_PLUS_ONE_GROUPS: OnePlusOneGroup[] = [
     id: "cardholders",
     slugs: new Set<string>(CARDHOLDER_SLUGS),
     enabled: CARDHOLDER_ONE_PLUS_ONE,
-    fixedPrice: 65,
+    fixedPrice: 60, // 01.12.2026 (owner): €65 -> €60 when delivery became a paid €5
     keepPriceWhenOff: true,
     text: {
       bg: {

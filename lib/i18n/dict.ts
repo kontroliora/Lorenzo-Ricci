@@ -9,10 +9,10 @@ import type { Locale } from "./config";
 
 const bg = {
   // ── Announcement bar ──
-  "ann.shipping":        "Безплатна доставка за поръчки над €60",
+  "ann.shipping":        "Доставка с Еконт – €5 за поръчка",
   "ann.warranty":        "5 години търговска гаранция на часовниците · Доживотна на бижутата",
   "ann.delivery":        "Доставка за 1–2 работни дни с Еконт · Преглед и тест преди плащане",
-  "ann.shipping.short":  "Безплатна доставка над €60",
+  "ann.shipping.short":  "Доставка €5",
   "ann.warranty.short":  "Гаранция 5 год. · Доживотна за бижута",
   "ann.delivery.short":  "Доставка за 1–2 работни дни с Еконт",
 
@@ -80,10 +80,10 @@ const bg = {
 export type DictKey = keyof typeof bg;
 
 const en: Record<DictKey, string> = {
-  "ann.shipping":       "Free shipping on orders over €60",
+  "ann.shipping":       "Econt delivery – €5 per order",
   "ann.warranty":       "5-year commercial warranty on watches · Lifetime on jewellery",
   "ann.delivery":       "Delivery within 2 working days · Inspect before you pay",
-  "ann.shipping.short": "Free shipping over €60",
+  "ann.shipping.short": "Delivery €5",
   "ann.warranty.short": "5-year warranty · Lifetime on jewellery",
   "ann.delivery.short": "Delivery within 2 working days",
 

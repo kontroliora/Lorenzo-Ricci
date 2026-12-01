@@ -10,9 +10,10 @@ import { CartGiftRow } from "./GiftRow";
 import { trackWithCapi, firstInitiateCheckout, genEventId } from "@/lib/fbq";
 import { opoLines } from "@/lib/bundles";
 import { opoFreeUnits } from "@/lib/one-plus-one";
-import { DrawerTop, ReserveLine, ShipProgress, LineItem, SumRow, TotalRow, TrustRow, type TrustIcon } from "./drawer-ui";
+import { DrawerTop, ReserveLine, LineItem, SumRow, TotalRow, TrustRow, type TrustIcon } from "./drawer-ui";
 import { isOnSale } from "@/lib/price";
 import { cartSavingsEur } from "@/lib/cart-savings";
+import { BG_SHIPPING_LABEL, bgShippingCost } from "@/lib/shipping-rules";
 import { CollectionOddModal, ODD_MODAL_BG } from "./CollectionOddModal";
 import { collectionFreeRanking, collectionUnits, pieceLive } from "@/lib/new-collection";
 import { opoGroupOf } from "@/lib/one-plus-one";
@@ -73,14 +74,8 @@ export function CartDrawer({ reviewStats }: { reviewStats?: ReviewStats | null }
   // already in totalDiscount).
   const watchJewel = watchJewelDiscounts(items);
   const eur = (n: number) => `€${Number.isInteger(Math.round(n * 100) / 100) ? Math.round(n) : n.toFixed(2).replace(".", ",")}`;
-  const freeShippingThreshold = 60;
-  // Free-shipping qualification is checked on the pre-promo amount (after bundle,
-  // before promo code) so a discount code never turns free shipping into paid.
-  const shippingQualifyingAmount = afterBundles;
-
-  const remaining = Math.max(0, freeShippingThreshold - shippingQualifyingAmount);
-  const progress = Math.min(1, shippingQualifyingAmount / freeShippingThreshold);
-  const reached = remaining === 0 && items.length > 0;
+  // Delivery: a flat €5 per order (lib/shipping-rules.ts, owner 01.12.2026); the cart's "Общо" = goods + delivery, like the checkout.
+  const shipping = bgShippingCost();
 
   // ── Cart countdown timer ────────────────────────────────────────────────────
   // The reservation countdown runs from the saved start (lib/store.ts reservedAt), so a reload or a reopened tab continues it
@@ -229,12 +224,6 @@ export function CartDrawer({ reviewStats }: { reviewStats?: ReviewStats | null }
         </>
         )}
 
-        {/* Free delivery: progress only while below the threshold (nothing once it is reached) */}
-        {items.length > 0 && !showCheckout && !reached && (
-          <ShipProgress progress={progress}>
-            Добавете още <span className="font-semibold text-navy">{eur(remaining)}</span> за безплатна доставка
-          </ShipProgress>
-        )}
 
 
         {/* Countdown in the checkout step: the same small line as in the cart */}
@@ -303,8 +292,8 @@ export function CartDrawer({ reviewStats }: { reviewStats?: ReviewStats | null }
             <div className="px-5 sm:px-6 pt-3 pb-[max(16px,env(safe-area-inset-bottom))] border-t border-border bg-white">
               <div className="flex flex-col gap-1.5">
                 {allSavings > 0 && <SumRow label="Спестявате" value={`−${eur(allSavings)}`} tone="free" testId="drawer-discount" />}
-                <SumRow label="Доставка" value={reached ? "Безплатна" : "Изчислява се"} tone={reached ? "free" : undefined} testId="drawer-shipping" />
-                <TotalRow label="Общо" value={eur(total)} />
+                <SumRow label={BG_SHIPPING_LABEL} value={eur(shipping)} testId="drawer-shipping" />
+                <TotalRow label="Общо" value={eur(total + shipping)} />
               </div>
               {/* 01.12-21.12 only (lib/christmas-delivery.ts) */}
               <ChristmasDeliveryLine className="mt-2 font-sans text-[12px] font-medium text-[#2E6B3F] text-center" />

@@ -17,9 +17,9 @@ export type MarketingOrder = {
   items: { slug?: string; quantity?: number; qty?: number }[];
 };
 
-/** Real orders (not test / excluded, not unpaid card attempts) created in the window, totals in euro (RO lei / EUR_RON). */
+/** Real orders (not test / excluded, not unpaid card attempts) created in the window, totals in euro (RO lei / EUR_RON), without the delivery. */
 export async function fetchOrders(sb: SupabaseClient, startISO: string, endISO: string): Promise<MarketingOrder[]> {
-  const base = "created_at, status, total, excluded_from_stock, ship_country, items";
+  const base = "created_at, status, total, shipping_cost, excluded_from_stock, ship_country, items";
   const variants = [`${base}, payment_status, utm_source, utm_campaign, fbclid`, `${base}, utm_source, utm_campaign, fbclid`, `${base}, payment_status`, base];
   for (const cols of variants) {
     const out: Record<string, unknown>[] = [];
@@ -35,9 +35,10 @@ export async function fetchOrders(sb: SupabaseClient, startISO: string, endISO: 
       .filter((r) => !r.excluded_from_stock && !isUnpaidCardAttempt(r as Parameters<typeof isUnpaidCardAttempt>[0]))
       .map((r) => {
         const ro = r.ship_country === "RO";
+        const goods = Math.max(0, (Number(r.total) || 0) - (Number(r.shipping_cost) || 0)); // revenue never counts the delivery (owner, 01.12.2026)
         return {
           created_at: String(r.created_at), status: String(r.status ?? ""),
-          totalEur: round2(ro ? (Number(r.total) || 0) / EUR_RON : Number(r.total) || 0),
+          totalEur: round2(ro ? goods / EUR_RON : goods),
           market: ro ? "ro" : "bg",
           utm_source: (r.utm_source as string) ?? null, utm_campaign: (r.utm_campaign as string) ?? null, fbclid: (r.fbclid as string) ?? null,
           items: Array.isArray(r.items) ? (r.items as MarketingOrder["items"]) : [],

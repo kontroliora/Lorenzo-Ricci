@@ -11,8 +11,6 @@ import { useCountry } from "@/lib/country";
 import { displayPrice } from "@/lib/price";
 import { useLeatherStock } from "@/lib/use-gifts";
 import { lowStockCount, CARD_SAVINGS_CLASS, CARD_LOW_STOCK_CLASS } from "@/lib/home-card-hints";
-import { bgShipsFree } from "@/lib/shipping-rules";
-import { FreeShippingBadge } from "@/components/product/PriceExtras";
 import { savingsWithWatchGiftEur, watchGiftActive, WATCH_GIFT_TEXT } from "@/lib/watch-gift";
 import type { Product } from "@/lib/types";
 
@@ -58,7 +56,7 @@ export function FeaturedWatches({ soldOut = [] }: { soldOut?: string[] }) {
         <div className="mt-10 sm:mt-16 border-y border-border py-6 sm:py-8">
           <div className="grid grid-cols-3 gap-0 text-center divide-x divide-border">
             {[
-              { label: "Безплатна доставка", sub: "За поръчки над €60", short: "Над €60" },
+              { label: "Доставка с Еконт", sub: "€5 за поръчка · 1–2 работни дни", short: "€5 за поръчка" },
               { label: "5 Години Гаранция",  sub: "Търговска · на всеки механизъм", short: "Всеки механизъм" },
               CARD_PAYMENTS_ENABLED
                 ? { label: "Карта или наложен платеж", sub: "−5% при плащане с карта", short: "−5% с карта" }
@@ -170,7 +168,6 @@ function WatchCoverFlow({ watches, soldOut }: { watches: Product[]; soldOut: str
   const activeSoldOut = isSold(active);
   const activeSaved = !activeSoldOut && (activePrice.original || watchGiftActive()) ? savingsWithWatchGiftEur(active) : null; // + the free cardholder during the offer
   const activeLeft = !activeSoldOut ? lowStockCount(stockMap?.[active.slug]) : null;
-  const activeShipsFree = !activeSoldOut && bgShipsFree(active);
 
   return (
     <>
@@ -299,7 +296,7 @@ function WatchCoverFlow({ watches, soldOut }: { watches: Product[]; soldOut: str
         <div className="text-center px-6 mt-5">
           <h3 className={`font-serif text-xl mb-1 ${activeSoldOut ? "text-ink-muted" : "text-charcoal"}`}>{active.name}</h3>
           {activeSoldOut && <p className="font-sans text-xs text-ink-muted tracking-wide mb-1">Изчерпан</p>}
-          <div className={`flex items-baseline justify-center gap-3 ${activeSaved !== null || activeShipsFree || activeLeft !== null ? "mb-1.5" : "mb-5"}`}>
+          <div className={`flex items-baseline justify-center gap-3 ${activeSaved !== null || activeLeft !== null ? "mb-1.5" : "mb-5"}`}>
             <span className={`font-serif text-lg ${activeSoldOut ? "text-ink-muted" : "text-navy"}`}>
               {activePrice.text}
             </span>
@@ -310,10 +307,7 @@ function WatchCoverFlow({ watches, soldOut }: { watches: Product[]; soldOut: str
             )}
           </div>
           {activeSaved !== null && (
-            <p data-testid="home-savings" className={`${CARD_SAVINGS_CLASS} ${activeShipsFree || activeLeft !== null ? "mb-1.5" : "mb-5"}`}>Спестявате €{activeSaved}</p>
-          )}
-          {activeShipsFree && (
-            <div className={activeLeft !== null ? "mb-1" : "mb-5"}><FreeShippingBadge text="Безплатна доставка" size="card" /></div>
+            <p data-testid="home-savings" className={`${CARD_SAVINGS_CLASS} ${activeLeft !== null ? "mb-1.5" : "mb-5"}`}>Спестявате €{activeSaved}</p>
           )}
           {activeLeft !== null && (
             <p data-testid="home-low-stock" className={`${CARD_LOW_STOCK_CLASS} mb-5`}>Остават {activeLeft} бр.</p>

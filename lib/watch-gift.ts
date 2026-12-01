@@ -68,8 +68,8 @@ export function watchGiftSlots(
   return [...out.values()];
 }
 
-/** The free cardholder's value in the watch "Спестявате" lines (the cardholders' fixed €65, lib/one-plus-one.ts). */
-export const WATCH_GIFT_VALUE_EUR = 65;
+/** The free cardholder's value in the watch "Спестявате" lines (the cardholders' fixed €60, lib/one-plus-one.ts; €65 until 01.12.2026). */
+export const WATCH_GIFT_VALUE_EUR = 60;
 
 /**
  * Whole euros for a "Спестявате" line on cards and product pages (owner, 14.11.2026): the sale saving (struck - price), and on a

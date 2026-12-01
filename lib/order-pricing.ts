@@ -22,7 +22,7 @@ import { bgShippingCost } from "./shipping-rules";
 // Shipping is only checked for being non-negative. Everything must add up exactly:
 //   catalogSubtotal − discount − promoDiscount = subtotal
 //   subtotal − cardDiscount + shipping.cost    = total
-// Shipping is re-derived too (lib/shipping-rules.ts: free from EUR 60 on the goods before promo / card discount, else 4.25 office / 5.45 address),
+// Shipping is re-derived too (lib/shipping-rules.ts: a flat EUR 5 per order since 01.12.2026, office or address),
 // the same for cash on delivery and for card.
 // Anything else fails, and the caller answers 409 so the customer reloads.
 

@@ -88,7 +88,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
       canonical: absUrl(`/products/${product.slug}`), // SITE_URL (www): the apex 308-redirects there
       ...(RO_STORE_ENABLED && RO_SLUGS.includes(product.slug) ? { languages: { "bg-BG": absUrl(`/products/${product.slug}`), "ro-RO": absUrl(`/ro/produse/${product.slug}`) } } : {}),
     },
-    description: `${product.name} - ${product.shortDescription}. ${eurText(product.price, product.currency)}. ${product.warranty ? `${product.warranty}. ` : ""}Безплатна доставка над €60. ${paymentNote}`,
+    description: `${product.name} - ${product.shortDescription}. ${eurText(product.price, product.currency)}. ${product.warranty ? `${product.warranty}. ` : ""}Доставка с Еконт – €5. ${paymentNote}`,
     // openGraph replaces (not merges with) the one in app/layout.tsx, so type/locale/site name are repeated.
     openGraph: {
       type: "website",

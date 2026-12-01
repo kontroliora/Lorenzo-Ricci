@@ -56,6 +56,7 @@ export type RoasData = {
 type OrderRow = {
   status: string;
   total: number | null;
+  shipping_cost?: number | null;   // the delivery part of the total (€5 per BG order since 01.12.2026): never revenue
   excluded_from_stock: boolean;
   cancel_category: string | null;
   return_kind?: string | null;
@@ -64,6 +65,9 @@ type OrderRow = {
   created_at: string;
   items?: { slug?: unknown; quantity?: unknown; qty?: unknown; gift?: unknown }[] | null;
 };
+
+/** Revenue of an order = what was paid for the goods: its total WITHOUT the delivery (owner, 01.12.2026: ROAS and revenue never count it). */
+const goodsOf = (r: { total: number | null; shipping_cost?: number | null }): number => Math.max(0, (Number(r.total) || 0) - (Number(r.shipping_cost) || 0));
 
 const DAY = 86_400_000;
 const dayNum = (iso: string) => Date.parse(iso.slice(0, 10));
@@ -166,7 +170,7 @@ async function computeRoasCore(startISO: string, endISO: string): Promise<RoasDa
 
   // Orders in window - resilient to columns that are not migrated yet (return_kind, payment_status, ship_country): the first
   // column list the database accepts is used. classified = the return_kind column exists (drives the "непотърсени" loss line).
-  const base = "status, total, excluded_from_stock, cancel_category, created_at, items";
+  const base = "status, total, shipping_cost, excluded_from_stock, cancel_category, created_at, items";
   const sets: string[][] = [
     ["return_kind", "payment_status", "ship_country"], ["return_kind", "ship_country"], ["payment_status", "ship_country"], ["ship_country"],
     ["return_kind", "payment_status"], ["return_kind"], ["payment_status"], [],
@@ -185,7 +189,7 @@ async function computeRoasCore(startISO: string, endISO: string): Promise<RoasDa
   const real0 = rows.filter((r) => !r.excluded_from_stock && !isUnpaidCardAttempt(r));
   const bgOrders = real0.filter((r) => r.ship_country !== "RO");
   const roOrders = real0.filter((r) => r.ship_country === "RO");
-  const eurOf = (r: OrderRow) => (r.ship_country === "RO" ? (Number(r.total) || 0) / EUR_RON : Number(r.total) || 0);
+  const eurOf = (r: OrderRow) => (r.ship_country === "RO" ? (goodsOf(r)) / EUR_RON : goodsOf(r));
   const orders = real0;
 
   const byStatus: Record<string, StatusBucket> = {};
@@ -230,11 +234,11 @@ async function computeRoasCore(startISO: string, endISO: string): Promise<RoasDa
   // Romania (lei)
   const roSum = (pred: (s: string) => boolean): StatusBucket => {
     const m = roOrders.filter((r) => pred(r.status ?? "?"));
-    return { count: m.length, total: round2(m.reduce((s, r) => s + (Number(r.total) || 0), 0)) };
+    return { count: m.length, total: round2(m.reduce((s, r) => s + (goodsOf(r)), 0)) };
   };
   const bgBucket = (pred: (st: string) => boolean): StatusBucket => {
     const m = bgOrders.filter((r) => pred(r.status ?? "?"));
-    return { count: m.length, total: round2(m.reduce((sum, r) => sum + (Number(r.total) || 0), 0)) };
+    return { count: m.length, total: round2(m.reduce((sum, r) => sum + (goodsOf(r)), 0)) };
   };
   const bg = {
     all: bgBucket(() => true),
@@ -246,7 +250,7 @@ async function computeRoasCore(startISO: string, endISO: string): Promise<RoasDa
   const ro: RoRoas | null = roOrders.length === 0 ? null : {
     rate: EUR_RON,
     count: roOrders.length,
-    gross: round2(roOrders.reduce((s, r) => s + (Number(r.total) || 0), 0)),
+    gross: round2(roOrders.reduce((s, r) => s + (goodsOf(r)), 0)),
     delivered: roSum((s) => s === "completed"),
     inMotion: roSum((s) => s === "shipped"),
     pending: roSum((s) => s === "new" || s === "confirmed"),

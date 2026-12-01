@@ -29,8 +29,8 @@ const catalog: Product[] = [
     name: "Yachting Black",
     category: "watches",
     // Early Black Friday 2026-10-30: €140 → €79. originalPrice = €140.
-    price: 79,
-    originalPrice: 140,
+    price: 74,
+    originalPrice: 135,
     currency: "€",
     badge: "ЧЕРЕН ПЕТЪК",
     inStock: true,
@@ -81,8 +81,8 @@ const catalog: Product[] = [
     name: "Yachting Blue",
     category: "watches",
     // Early Black Friday 2026-10-30: €140 → €79. originalPrice = €140.
-    price: 79,
-    originalPrice: 140,
+    price: 74,
+    originalPrice: 135,
     currency: "€",
     badge: "ЧЕРЕН ПЕТЪК",
     inStock: true,
@@ -132,8 +132,8 @@ const catalog: Product[] = [
     name: "Yachting White",
     category: "watches",
     // Early Black Friday 2026-10-30: €140 → €79. originalPrice = €140.
-    price: 79,
-    originalPrice: 140,
+    price: 74,
+    originalPrice: 135,
     currency: "€",
     badge: "ЧЕРЕН ПЕТЪК",
     inStock: true,
@@ -184,7 +184,7 @@ const catalog: Product[] = [
     name: "Chrono Black",
     category: "watches",
     // 14.11.2026 (owner): sold out, back to the plain €279 - no sale, no struck price, no sale badge.
-    price: 279,
+    price: 274,
     currency: "€",
     inStock: true,
     warranty: "Търговска гаранция 5 години",
@@ -240,8 +240,8 @@ const catalog: Product[] = [
     name: "Golden Eclipse",
     category: "watches",
     // 21.11.2026 (owner): price cut €279 -> €119, struck price shown.
-    price: 119,
-    originalPrice: 279,
+    price: 114,
+    originalPrice: 274,
     currency: "€",
     inStock: true,
     warranty: "Търговска гаранция 5 години",
@@ -299,8 +299,8 @@ const catalog: Product[] = [
     name: "Polar Frost",
     category: "watches",
     // 21.11.2026 (owner): price cut €279 -> €119, struck price shown.
-    price: 119,
-    originalPrice: 279,
+    price: 114,
+    originalPrice: 274,
     currency: "€",
     inStock: true,
     warranty: "Търговска гаранция 5 години",
@@ -722,8 +722,8 @@ const catalog: Product[] = [
     name: 'Lorenzo Ricci "Alabastro"',
     category: "wallets",
     // Early Black Friday 2026-10-30: €178 → €139. originalPrice = €178.
-    price: 139,
-    originalPrice: 178,
+    price: 134,
+    originalPrice: 173,
     priceAED: 1200,
     currency: "€",
     badge: "ЧЕРЕН ПЕТЪК",
@@ -763,7 +763,7 @@ const catalog: Product[] = [
     name: 'Lorenzo Ricci "Rubino"',
     category: "wallets",
     // Discount removed 2026-11-15 (owner): plain €178, no crossed-out price - same as Smeraldo.
-    price: 178,
+    price: 173,
     priceAED: 1200,
     currency: "€",
     // Sold out 2026-11-11 (owner): off switch - page stays live, not buyable, OutOfStock in JSON-LD / Meta catalogue.
@@ -803,7 +803,7 @@ const catalog: Product[] = [
     sku: "WLT-SME",
     name: 'Lorenzo Ricci "Smeraldo"',
     category: "wallets",
-    price: 178,
+    price: 173,
     priceAED: 1200,
     currency: "€",
     badge: "Изчерпан",
@@ -1411,8 +1411,8 @@ const catalog: Product[] = [
     name: 'Lorenzo Ricci "Torino"',
     category: "bags",
     // Early Black Friday 2026-10-30: €749 → €299. originalPrice = €749.
-    price: 249, // 22.11.2026 (owner): €299 → €249, struck €749 unchanged.
-    originalPrice: 749,
+    price: 244, // 22.11.2026 (owner): €299 → €249, struck €749 unchanged.
+    originalPrice: 744,
     currency: "€",
     inStock: true,
     badge: "ЧЕРЕН ПЕТЪК",
@@ -1455,8 +1455,8 @@ const catalog: Product[] = [
     name: 'Lorenzo Ricci "Verona"',
     category: "bags",
     // Early Black Friday 2026-10-30: €749 → €299. originalPrice = €749.
-    price: 249, // 22.11.2026 (owner): €299 → €249, struck €749 unchanged.
-    originalPrice: 749,
+    price: 244, // 22.11.2026 (owner): €299 → €249, struck €749 unchanged.
+    originalPrice: 744,
     currency: "€",
     inStock: true,
     badge: "ЧЕРЕН ПЕТЪК",
@@ -1499,8 +1499,8 @@ const catalog: Product[] = [
     name: 'Lorenzo Ricci "Toscana"',
     category: "bags",
     // 2026-10-31: raised to €349; 2026-11-15 (owner): back to €299 like every evening clutch.
-    price: 249, // 22.11.2026 (owner): €299 → €249, struck €749 unchanged.
-    originalPrice: 749,
+    price: 244, // 22.11.2026 (owner): €299 → €249, struck €749 unchanged.
+    originalPrice: 744,
     currency: "€",
     badge: "ЧЕРЕН ПЕТЪК",
     inStock: true,
@@ -1546,8 +1546,8 @@ const catalog: Product[] = [
     name: 'Lorenzo Ricci "Portofino"',
     category: "bags",
     // Early Black Friday 2026-10-30: €749 → €299. originalPrice = €749.
-    price: 249, // 22.11.2026 (owner): €299 → €249, struck €749 unchanged.
-    originalPrice: 749,
+    price: 244, // 22.11.2026 (owner): €299 → €249, struck €749 unchanged.
+    originalPrice: 744,
     currency: "€",
     inStock: true,
     badge: "ЧЕРЕН ПЕТЪК",
@@ -1593,8 +1593,8 @@ const catalog: Product[] = [
     name: 'Lorenzo Ricci "Capri"',
     category: "bags",
     // 2026-10-31: raised to €349; 2026-11-15 (owner): back to €299 like every evening clutch.
-    price: 249, // 22.11.2026 (owner): €299 → €249, struck €749 unchanged.
-    originalPrice: 749,
+    price: 244, // 22.11.2026 (owner): €299 → €249, struck €749 unchanged.
+    originalPrice: 744,
     currency: "€",
     badge: "ЧЕРЕН ПЕТЪК",
     inStock: true,
