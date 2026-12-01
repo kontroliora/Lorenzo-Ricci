@@ -23,6 +23,17 @@ export async function POST(req: NextRequest) {
     };
     const cartLang = lang === "ro" ? "ro" : "bg";
 
+    // { sessionId, close: true }: the checkout ended in an order the server could not tie to this cart ("Не, имам само тази" on the
+    // repeat-order prompt): the cart is closed as converted, so no recovery e-mail follows. Only an open cart is touched.
+    if ((body as { close?: unknown }).close === true) {
+      if (!sessionId || typeof sessionId !== "string") return NextResponse.json({ ok: false }, { status: 400 });
+      const { error } = await supabaseAdmin().from("cart_sessions")
+        .update({ status: "converted", converted_at: new Date().toISOString() })
+        .eq("session_id", sessionId).in("status", ["pending", "emailed"]);
+      if (error) console.error("[CartSession] close error:", error.message);
+      return NextResponse.json({ ok: !error });
+    }
+
     const cleanEmail = email?.trim().toLowerCase() || null;
     const cleanPhone = phone?.trim() || null;
 
@@ -56,15 +67,28 @@ export async function POST(req: NextRequest) {
         status:           "pending",
         updated_at:       new Date().toISOString(),
     };
-    let { error } = await supabase.from("cart_sessions").upsert(
-      { ...row, lang: cartLang },
-      { onConflict: "session_id", ignoreDuplicates: false }
-    );
+    // A closed cart stays closed (30.11.2026): a late debounced save, or a return to the checkout after ordering, used to upsert
+    // status "pending" over "converted" and the customer got the recovery e-mail after buying. So, without a read-then-write race:
+    //   1. update the row only while it is still open (not converted / opted_out);
+    //   2. nothing updated -> insert it as new (do nothing if the row exists);
+    //   3. nothing inserted either -> the row exists and is closed: refresh its contents, never its status.
+    const CLOSED = "(converted,opted_out)";
+    const save = async (r: Record<string, unknown>) => {
+      const open = await supabase.from("cart_sessions").update(r).eq("session_id", sessionId).not("status", "in", CLOSED).select("session_id");
+      if (open.error || (open.data?.length ?? 0) > 0) return open.error;
+      const ins = await supabase.from("cart_sessions").upsert(r, { onConflict: "session_id", ignoreDuplicates: true }).select("session_id");
+      if (ins.error || (ins.data?.length ?? 0) > 0) return ins.error;
+      const { status: _keep, ...contents } = r;
+      void _keep;
+      const closed = await supabase.from("cart_sessions").update(contents).eq("session_id", sessionId).in("status", ["converted", "opted_out"]);
+      return closed.error;
+    };
+    let error = await save({ ...row, lang: cartLang });
     // The lang column comes with supabase/lang_columns.sql. Until it has run, a Bulgarian cart is stored as before; a Romanian one
     // is NOT stored at all (it could not be told apart and would get a Bulgarian reminder).
     if (error && /lang/i.test(error.message)) {
       if (cartLang === "ro") return NextResponse.json({ ok: true, stored: false });
-      ({ error } = await supabase.from("cart_sessions").upsert(row, { onConflict: "session_id", ignoreDuplicates: false }));
+      error = await save(row);
     }
 
     if (error) {

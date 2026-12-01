@@ -7,6 +7,7 @@ import { getSuppressedEmails } from "@/lib/marketing-suppression";
 // mail-policy: abandoned_cart
 import { supabase } from "@/lib/supabase";
 import { currentNameBg } from "@/lib/email-names";
+import { convertCartsOfCustomersWhoOrdered } from "@/lib/abandoned-carts-server";
 
 // ─── Auth ──────────────────────────────────────────────────────────────────
 function isAuthorized(req: NextRequest): boolean {
@@ -176,6 +177,7 @@ type CartSession = {
   id: string;
   session_id: string;
   email: string;
+  phone?: string | null;
   name: string | null;
   items: SessionItem[];
   subtotal: number;
@@ -291,12 +293,22 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ sent: 0, message: "Няма готови сесии за изпращане." });
   }
 
+  // Already a customer: the same e-mail or phone ordered (any status) in the last 14 days -> not sent, the cart is marked converted.
+  // One read of orders for all candidates; a failed lookup sends nothing.
+  let ordered: Set<string>;
+  try {
+    ordered = await convertCartsOfCustomersWhoOrdered(candidates);
+  } catch (e) {
+    return NextResponse.json({ error: `Orders lookup failed: ${e instanceof Error ? e.message : e}` }, { status: 500 });
+  }
+
   // Marketing suppression: skip anyone who opted out of marketing emails.
   const adminUnsubSet = await getSuppressedEmails(candidates.map((s) => s.email));
 
   const results: Array<{ id: string; email: string; ok: boolean; error?: string }> = [];
 
   for (const session of candidates) {
+    if (ordered.has(session.session_id)) continue;
     // Marketing suppression gate.
     if (adminUnsubSet.has(session.email.toLowerCase().trim())) continue;
     // This manual sender only has the Bulgarian template: Romanian carts are mailed by the cron (Romanian template, consent check).
