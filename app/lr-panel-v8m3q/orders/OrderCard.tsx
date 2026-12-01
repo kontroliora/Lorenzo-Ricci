@@ -1,5 +1,6 @@
 "use client";
 import { useState, useEffect, useTransition } from "react";
+import { createPortal } from "react-dom";
 import { RiskBadge, RiskPanel, riskCardStyle } from "./RiskUi";
 import { riskLevel, type CustomerRisk } from "@/lib/customer-risk-shared";
 import { isRoOfficeMethod } from "@/lib/ro/config";
@@ -37,6 +38,7 @@ import { actionText, actionLine, whoName, shortWhen } from "@/lib/admin-names";
 import { LabelBox } from "./LabelBox";
 import { CallButton, useDialReturn, sofiaHM } from "./CallUi";
 import { ParcelsBox } from "./ParcelsBox";
+import { CreateOrderForm } from "./CreateOrderForm";
 
 const STATUS_BADGE: Record<string, { label: string; bg: string; fg: string }> = {
   new:       { label: "Нова · за обаждане", bg: "#412402", fg: "#FAC775" },
@@ -110,6 +112,7 @@ export function OrderCard({
   const [trackUrl, setTrackUrl] = useState("");
   const [noteDraft, setNoteDraft] = useState("");
   const [hoursOpen, setHoursOpen] = useState<number | null>(null);
+  const [similarOpen, setSimilarOpen] = useState(false); // "Създай подобна": the manual-order form, filled from this order
 
   const [cancelStep, setCancelStep] = useState<"closed" | "category" | "refuse" | "other">("closed");
   const [cancelText, setCancelText] = useState("");
@@ -272,8 +275,15 @@ export function OrderCard({
           {hasJewelleryLines(order) && <span title="Поръчката съдържа бижута от дамската колекция" style={{ background: "#3B0764", color: "#E9D5FF", fontSize: 10, letterSpacing: "0.12em", padding: "4px 9px", borderRadius: 20 }}>съдържа бижута</span>}
           <span style={{ background: badge.bg, color: badge.fg, fontSize: 10, letterSpacing: "0.12em", textTransform: "uppercase", padding: "4px 9px", borderRadius: 20 }}>{badge.label}</span>
           <span style={{ color: "rgba(255,255,255,0.35)", fontSize: 12 }}>{fmtDate(order.created_at)}</span>
+          {/* The manual-order form is Bulgarian (euro, cash on delivery): not offered on a Romanian order. */}
+          {!ro && (
+            <button onClick={() => setSimilarOpen(true)} title="Нова ръчна поръчка с данните и продуктите на тази"
+              style={{ ...pillBtn, fontSize: 11, padding: "4px 10px" }}>⧉ Създай подобна</button>
+          )}
         </div>
       </div>
+      {/* Portal: the card's own opacity (a fake order) must not dim the form. */}
+      {similarOpen && createPortal(<CreateOrderForm from={order} onClose={() => setSimilarOpen(false)} />, document.body)}
 
       {/* Некоректен клиент: the red band with the full history + external reports, manual mark, re-check, report */}
       {!excluded && !readOnly && <RiskPanel order={order} risk={risk} role={role} extConfigured={extConfigured} onFocusOrder={onFocusOrder} onNotice={onNotice} />}
