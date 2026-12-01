@@ -149,7 +149,7 @@ function OrderCard({ o, highlight, onSaved, onToast, preview }: { o: PartnerOrde
                 <p className={`text-[12px] mt-0.5 ${o.risk.level === "bad" ? "text-red-700" : "text-orange-700"}`}>{o.risk.reason}</p>
               </div>
             )}
-            {o.history?.length ? (() => { const h = o.history[o.history.length - 1]; return <p className="text-[12px] text-[#6b6456] mt-0.5">↻ {h.text} – {h.who}, {when(h.at)}</p>; })() : null}
+            {o.history?.length ? (() => { const h = o.history[o.history.length - 1]; return <p className="text-[12px] text-[#6b6456] mt-0.5">↻ {h.text}{h.who ? ` – ${h.who},` : " ·"} {when(h.at)}</p>; })() : null}
           </div>
           <span title="Статус на поръчката (магазин)" className={`shrink-0 text-[11px] font-bold uppercase tracking-wide px-2 py-1 rounded ${REAL_CLS[o.real.key]}`}>{o.real.label}</span>
         </div>
@@ -162,7 +162,7 @@ function OrderCard({ o, highlight, onSaved, onToast, preview }: { o: PartnerOrde
         {o.history && o.history.length > 1 && (
           <details className="mt-2 text-[12px] text-[#6b6456]">
             <summary className="cursor-pointer">История ({o.history.length})</summary>
-            <ul className="mt-1 space-y-0.5">{o.history.map((h, i) => <li key={i}>{when(h.at)} · {h.text} · <b>{h.who}</b></li>)}</ul>
+            <ul className="mt-1 space-y-0.5">{o.history.map((h, i) => <li key={i}>{when(h.at)} · {h.text}{h.who ? <> · <b>{h.who}</b></> : null}</li>)}</ul>
           </details>
         )}
         {o.pickup && (

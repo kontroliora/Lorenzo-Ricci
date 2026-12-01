@@ -34,15 +34,17 @@ function Notice({ title, text }: { title: string; text: string }) {
 
 const CONTACT = "Отговорете на имейла, който получихте, или ни пишете на info@lorenzo-ricci.com.";
 
-export default async function Page({ params }: { params: Promise<{ token: string }> }) {
+export default async function Page({ params, searchParams }: { params: Promise<{ token: string }>; searchParams: Promise<{ d?: string }> }) {
   const { token } = await params;
+  const justDone = (await searchParams).d === "1";
   const v = verifyConfirmToken(token);
   if (!v.ok && v.reason === "invalid") return <Notice title="Невалиден линк" text={`Линкът за потвърждение не е валиден. ${CONTACT}`} />;
   const orderId = v.ok ? v.claim.orderId : v.orderId!;
   const state = await readConfirmState(orderId);
   if (state.kind === "error") return <Notice title="Временна грешка" text={`Не успяхме да заредим поръчката. Опитайте отново след малко. ${CONTACT}`} />;
-  if (state.kind === "already") return <ConfirmClient token="" ref_={state.ref} initial="already" />;
-  if (state.kind === "closed") return <Notice title={`Поръчка №${state.ref}`} text={`Тази поръчка вече не е активна. Ако желаете да я възстановите, ${CONTACT.charAt(0).toLowerCase()}${CONTACT.slice(1)}`} />;
+  if (justDone && state.kind === "already") return <ConfirmClient token="" ref_={state.ref} initial="confirmed" />;   // no-JS post: thanks
+  // Already confirmed / shipped / cancelled (owner, 02.12.2026): the link changes nothing and says only that.
+  if (state.kind === "already" || state.kind === "closed") return <Notice title="Поръчката вече е обработена" text={`Поръчка №${state.ref} вече е обработена – не е нужно да правите нищо. Ако имате въпрос, ${CONTACT.charAt(0).toLowerCase()}${CONTACT.slice(1)}`} />;
   if (!v.ok) return <Notice title="Линкът е изтекъл" text={`Линкът за потвърждение на поръчка №${"ref" in state ? state.ref : ""} е валиден 7 дни и вече е изтекъл. ${CONTACT}`} />;
   return <ConfirmClient token={token} ref_={"ref" in state ? state.ref : ""} initial="open" summary={state.kind === "open" ? state.summary : undefined} />;
 }

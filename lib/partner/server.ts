@@ -147,19 +147,19 @@ export async function partnerPieces(): Promise<PartnerPiece[]> {
 const HIDDEN_FOR_PARTNER = new Set(["маркиране", "печат", "върната стока", "некоректен", "nekorekten"]);   // he sees the НЕКОРЕКТЕН badge, not our notes
 async function attachHistory(sb: ReturnType<typeof supabaseAdmin>, mine: Row[], views: PartnerOrderView[]): Promise<void> {
   try {
-    const { whoName, actionText, PARTNER_NAME } = await import("../admin-names");
+    const { whoName, actionText, PARTNER_NAME, collapseEmailConfirm, isEmailConfirm } = await import("../admin-names");
     const byRef = new Map(views.map((v) => [v.ref, v]));
     const refById = new Map(mine.map((r) => [Number((r as { id?: number }).id), String(r.order_ref)]));
     const ids = [...refById.keys()].filter((n) => Number.isFinite(n));
     const push = (ref: string, row: PartnerHistoryRow) => { const v = byRef.get(ref); if (v) (v.history ??= []).push(row); };
     for (let i = 0; i < ids.length; i += 300) {
       const { data } = await sb.from("order_status_log").select("order_id, old_status, new_status, changed_by_email, changed_at").in("order_id", ids.slice(i, i + 300));
-      for (const r of (data ?? []) as { order_id: number; old_status: string | null; new_status: string | null; changed_by_email: string | null; changed_at: string }[]) {
+      for (const r of collapseEmailConfirm((data ?? []) as { order_id: number; old_status: string | null; new_status: string | null; changed_by_email: string | null; changed_at: string }[])) {
         if (HIDDEN_FOR_PARTNER.has(r.old_status ?? "")) continue;
         // Коко's parcel of a mixed order is not his: its label / status rows (and the hand-over rows naming it) stay out
         if (/пратка Коко/.test(`${r.old_status ?? ""} ${r.new_status ?? ""}`)) continue;
         const text = r.old_status === "коментар" ? "Коментар" : actionText(r);
-        push(refById.get(r.order_id) ?? "", { text, who: whoName(r.changed_by_email), at: r.changed_at });
+        push(refById.get(r.order_id) ?? "", { text, who: isEmailConfirm(r) ? "" : whoName(r.changed_by_email), at: r.changed_at });
       }
     }
     const refs = [...byRef.keys()];

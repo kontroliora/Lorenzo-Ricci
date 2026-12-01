@@ -15,6 +15,7 @@ export async function POST(req: NextRequest) {
   } catch { /* empty body */ }
   const v = verifyConfirmToken(token);
   const out = v.ok ? await confirmByEmail(v.claim) : { kind: v.reason };
-  if (isForm) return NextResponse.redirect(new URL(`/potvardi/${encodeURIComponent(token)}`, req.url), 303);
+  // d=1: THIS post confirmed it, so the page thanks the customer (any other already-done order reads "вече е обработена").
+  if (isForm) return NextResponse.redirect(new URL(`/potvardi/${encodeURIComponent(token)}${out.kind === "confirmed" ? "?d=1" : ""}`, req.url), 303);
   return NextResponse.json(out, { headers: { "Cache-Control": "no-store" } });
 }

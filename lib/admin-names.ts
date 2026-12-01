@@ -39,6 +39,7 @@ export type LogLike = { old_status: string | null; new_status: string | null; ch
 export function actionText(r: LogLike): string {
   const o = r.old_status ?? "";
   const n = r.new_status ?? "";
+  if (isEmailConfirm(r)) return EMAIL_CONFIRM_TEXT;
   if (o === "не вдига") return `Не вдига (${n})`;
   if (o === "коментар") return `Коментар: ${n}`.slice(0, 120);
   if (o === "тракинг №") return `Тракинг № ${n}`;
@@ -52,5 +53,26 @@ export function actionText(r: LogLike): string {
   return STATUS_WORD[n] ?? n;
 }
 
-/** "Отказва – Давид, 27.11 14:32" */
-export const actionLine = (r: LogLike): string => `${actionText(r)} – ${whoName(r.changed_by_email)}, ${shortWhen(r.changed_at)}`;
+/** "14:32" in Sofia time. */
+export function sofiaHm(iso: string | null | undefined): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? "" : new Intl.DateTimeFormat("bg-BG", { timeZone: "Europe/Sofia", hour: "2-digit", minute: "2-digit", hour12: false }).format(d);
+}
+
+// The customer's click on the button in the "Потвърдете поръчката си" e-mail (lib/confirm-by-email.ts). The database writes TWO rows
+// for it in the same instant: the trigger's own "new → confirmed" (no admin) and "имейл → потвърдена (имейл)". The owner (02.12.2026)
+// wants ONE line, "Потвърдена от клиента през имейл · 14:32", and nothing else - collapseEmailConfirm drops the twin row.
+export const EMAIL_CONFIRM_TEXT = "Потвърдена от клиента през имейл";
+export const isEmailConfirm = (r: Pick<LogLike, "old_status" | "new_status">) => r.old_status === "имейл" && r.new_status === "потвърдена (имейл)";
+export function collapseEmailConfirm<T extends LogLike>(rows: T[]): T[] {
+  const at = rows.filter(isEmailConfirm).map((r) => Date.parse(r.changed_at));
+  if (!at.length) return rows;
+  return rows.filter((r) => !(r.old_status === "new" && r.new_status === "confirmed" && !r.changed_by_email
+    && at.some((t) => Math.abs(t - Date.parse(r.changed_at)) < 10_000)));
+}
+
+/** "Отказва – Давид, 27.11 14:32"; the e-mail confirmation: "Потвърдена от клиента през имейл · 14:32". */
+export const actionLine = (r: LogLike): string => isEmailConfirm(r)
+  ? `${EMAIL_CONFIRM_TEXT} · ${sofiaHm(r.changed_at)}`
+  : `${actionText(r)} – ${whoName(r.changed_by_email)}, ${shortWhen(r.changed_at)}`;

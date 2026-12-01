@@ -34,8 +34,8 @@ const Help = () => (
   </p>
 );
 
-export function ConfirmClient({ token, ref_, initial, summary }: { token: string; ref_: string; initial: "open" | "already"; summary?: OrderSummary }) {
-  const [view, setView] = useState<View>(initial === "already" ? "already" : "ask");
+export function ConfirmClient({ token, ref_, initial, summary }: { token: string; ref_: string; initial: "open" | "confirmed"; summary?: OrderSummary }) {
+  const [view, setView] = useState<View>(initial === "confirmed" ? "confirmed" : "ask");
   const [ref, setRef] = useState(ref_);
 
   // One POST per page, however often the button is tapped (a double tap sent two: the second answered "already" and hid the thanks).
@@ -92,14 +92,14 @@ export function ConfirmClient({ token, ref_, initial, summary }: { token: string
     </Shell>
   );
 
-  if (view === "confirmed" || view === "already") return (
+  if (view === "confirmed") return (
     <Shell>
       <Check />
       <p className="section-tag mb-3">Поръчка №{ref}</p>
-      <h1 className="font-serif text-display-sm text-charcoal">{view === "confirmed" ? "Благодарим Ви!" : "Поръчката вече е потвърдена"}</h1>
+      <h1 className="font-serif text-display-sm text-charcoal">Благодарим Ви!</h1>
       <div className="gold-divider" />
       <p className="font-sans text-sm text-ink-soft leading-relaxed">
-        {view === "confirmed" ? `Поръчката №${ref} е потвърдена. ` : `Поръчката №${ref} вече е потвърдена – не е нужно да правите нищо повече. `}
+        {`Поръчката №${ref} е потвърдена. `}
         Ще я изпратим до 1–2 работни дни с Еконт и ще получите имейл с номер на пратката. Няма да Ви търсим повече по телефона.
       </p>
       <Link href="/" className="btn-primary w-full mt-8">Към магазина</Link>
@@ -109,11 +109,11 @@ export function ConfirmClient({ token, ref_, initial, summary }: { token: string
   return (
     <Shell>
       <p className="section-tag mb-3">Поръчка №{ref}</p>
-      <h1 className="font-serif text-display-sm text-charcoal">{view === "closed" ? "Поръчката не е активна" : "Временна грешка"}</h1>
+      <h1 className="font-serif text-display-sm text-charcoal">{view === "closed" || view === "already" ? "Поръчката вече е обработена" : "Временна грешка"}</h1>
       <div className="gold-divider" />
       <p className="font-sans text-sm text-ink-soft leading-relaxed">
-        {view === "closed"
-          ? "Тази поръчка вече не е активна. Ако желаете да я възстановите, отговорете на имейла или ни пишете на info@lorenzo-ricci.com."
+        {view === "closed" || view === "already"
+          ? `Поръчка №${ref} вече е обработена – не е нужно да правите нищо. Ако имате въпрос, отговорете на имейла или ни пишете на info@lorenzo-ricci.com.`
           : "Не успяхме да потвърдим поръчката. Опитайте отново след малко или отговорете на имейла, който получихте."}
       </p>
       <Link href="/" className="btn-primary w-full mt-8">Към магазина</Link>

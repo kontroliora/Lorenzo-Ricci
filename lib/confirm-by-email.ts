@@ -7,6 +7,7 @@ import type { ConfirmClaim } from "@/lib/order-confirm-token";
 import { deliveryText, itemLines, type ConfirmRow } from "@/lib/confirm-request";
 import { hasCardMoney } from "@/lib/payments";
 import { after } from "next/server";
+import { revalidatePath } from "next/cache";
 import { createEcontLabel, labelMode } from "@/lib/econt-shipping";
 
 /** What the page shows before the click: the order as the e-mail described it. */
@@ -19,7 +20,10 @@ export type ConfirmOutcome =
   | { kind: "open"; ref: string; summary?: OrderSummary } // still waiting for confirmation (page view only)
   | { kind: "error" };
 
-type Row = { id: number; order_ref: string | null; status: string; payment_status?: string | null; email_confirmed_at?: string | null };
+type Row = {
+  id: number; order_ref: string | null; status: string; payment_status?: string | null; email_confirmed_at?: string | null;
+  excluded_from_stock?: boolean | null; tracking_number?: string | null; econt_shipment_number?: string | null;
+};
 
 const DONE = new Set(["confirmed", "shipped", "completed"]);
 
@@ -33,7 +37,8 @@ async function readState(orderId: number): Promise<ConfirmOutcome> {
   const o = data as Row;
   const ref = String(o.order_ref ?? o.id);
   if (o.email_confirmed_at || DONE.has(o.status)) return { kind: "already", ref };
-  if (o.status !== "new" || o.payment_status === "refunded") return { kind: "closed", ref };
+  // Cancelled / returned / refunded / marked fake / already has a waybill: nothing to confirm (the page says "вече е обработена").
+  if (o.status !== "new" || o.payment_status === "refunded" || o.excluded_from_stock || o.tracking_number || o.econt_shipment_number) return { kind: "closed", ref };
   const r = data as ConfirmRow;
   return { kind: "open", ref, summary: {
     items: itemLines(r.items),
@@ -53,13 +58,15 @@ async function confirm(claim: ConfirmClaim): Promise<ConfirmOutcome> {
   if (state.kind !== "open") return state;
   const { data, error } = await supabaseAdmin().from("orders")
     .update({ status: "confirmed", call_state: "confirmed", email_confirmed_at: new Date().toISOString() })
-    .eq("id", claim.orderId).eq("status", "new").is("email_confirmed_at", null).select("id");
+    .eq("id", claim.orderId).eq("status", "new").is("email_confirmed_at", null)
+    .not("excluded_from_stock", "is", true).is("tracking_number", null).is("econt_shipment_number", null).select("id");
   if (error) { console.error("[confirm-by-email] update failed", claim.orderId, error.message); return { kind: "error" }; }
   if (!data?.length) {
     const again = await readConfirmState(claim.orderId);   // a second tab or the phone got there first
     return again.kind === "open" ? { kind: "error" } : again;
   }
-  console.log("[confirm-by-email] confirmed", state.ref);
+  console.log("[confirm-by-email] confirmed", state.ref);   // a server log line only: no e-mail / Telegram / bell to the owner
+  revalidatePath("/lr-panel-v8m3q/orders");                 // the board shows it under "За изпълнение" at once, as after the panel's Потвърждава
   // Same as a phone confirmation: the Econt label is made right after (history shows it as "автоматично": no admin did it).
   if (labelMode() !== "off") after(async () => {
     const r = await createEcontLabel(supabaseAdmin(), claim.orderId).catch((e) => ({ ok: false as const, error: String(e) }));
