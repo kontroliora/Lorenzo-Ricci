@@ -4,6 +4,7 @@ import { ShipToday, type ShipApi } from "@/components/ship/ShipToday";
 import { CallCarts } from "@/components/carts/CallCarts";
 import type { ShipRow, ShipSender } from "@/lib/ship-today";
 import type { CallCartApi, CallCartView } from "@/lib/call-carts";
+import { MatchPanel } from "./MatchPanel";
 
 // "За изпълнение" = the packing view (owner, 02.12.2026; was the separate "За пращане днес" page): create labels, print, "Пакетирано и
 // предадено", the parcels list. One block per sender group: Коко / Деивид get ONLY their own (the server actions take the group from
@@ -43,7 +44,7 @@ export function ShipBlock({ blocks, owner }: { blocks: ShipBlockData[]; owner: b
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 10 }} data-testid="ship-block">
       <Switch blocks={blocks} on={on} set={setOn} />
-      <Light><ShipToday key={b.key} api={b.api} initial={b.initial} owner={owner} embedded /></Light>
+      <Light><ShipToday key={b.key} api={b.api} initial={b.initial} owner={owner} embedded afterSteps={<MatchPanel light />} /></Light>
     </div>
   );
 }

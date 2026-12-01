@@ -6,7 +6,7 @@ import { supabaseAdmin } from "@/lib/supabase-admin";
 import { PARTNER_COOKIE, partnerFromCookie } from "@/lib/partner/access";
 import { PARTNER_NAME } from "@/lib/admin-names";
 import {
-  listShipToday, shipCreate, shipSetOffice, shipOffices, shipPrint, shipHandOver, shipSender, shipSaveSender, type ShipActor, type ShipGroup,
+  listShipToday, shipCreate, shipSetOffice, shipManualWaybill, shipOffices, shipPrint, shipHandOver, shipSender, shipSaveSender, type ShipActor, type ShipGroup,
 } from "@/lib/ship-today";
 import { callCartFor, callCartsFor } from "@/lib/call-carts-server";
 import { CART_OUTCOMES } from "@/lib/cart-calls";
@@ -33,6 +33,10 @@ export async function partnerShipCreate(id: number, retry: boolean) {
 export async function partnerShipSetOffice(id: number, code: string) {
   const w = await who(); if (!w) return NO;
   return shipSetOffice(supabaseAdmin(), GROUP, id, code, w);
+}
+export async function partnerShipManual(id: number, number: string, confirmed: boolean) {
+  const w = await who(); if (!w) return NO;
+  return shipManualWaybill(supabaseAdmin(), GROUP, id, number, confirmed, w);
 }
 export async function partnerShipOffices(city: string | null) {
   if (!(await who())) return [];

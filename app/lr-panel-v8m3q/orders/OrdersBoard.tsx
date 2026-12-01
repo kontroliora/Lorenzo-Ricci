@@ -469,14 +469,18 @@ export function OrdersBoard({
                 {market !== "ro" && ship.length > 0 && <ShipBlock blocks={ship} owner={role === "owner"} />}
                 {market !== "ro" && role === "owner" && <SendersPanel />}
                 {market !== "ro" && labelsMode !== "off" && role !== "fulfillment" && <LabelToolbar mode={labelsMode} />}
-                {market !== "ro" && <MatchPanel />}
-                {/* the full order cards (cancel, notes, history ...) stay one tap away */}
+                {/* "Намери ръчно направени товарителници в Еконт" sits under the steps 1-2-3 (ShipBlock); here only when there is no packing view */}
+                {market !== "ro" && ship.length === 0 && <MatchPanel />}
+                {/* the full order cards (cancel, history ...): the owner only. Коко / Деивид get what they need (phone, notes) on the parcel
+                    itself, and still reach a full card through the search (owner, 02.12.2026). */}
+                {role !== "fulfillment" && (
                 <details data-testid="fulfil-cards" style={{ marginTop: 4 }}>
                   <summary style={{ cursor: "pointer", color: "rgba(255,255,255,0.6)", fontSize: 13, padding: "6px 0" }}>Карти на поръчките за изпълнение ({tabOrders.length})</summary>
                   <div className="flex flex-col gap-4" style={{ marginTop: 10 }}>
                     {tabOrders.length === 0 ? <Empty text="Няма поръчки за изпълнение." /> : tabOrders.map(card)}
                   </div>
                 </details>
+                )}
               </>
             ) : tab === "shipped" ? (
               <>

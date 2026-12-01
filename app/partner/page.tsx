@@ -6,7 +6,7 @@ import { ShipToday } from "@/components/ship/ShipToday";
 import { CallCarts } from "@/components/carts/CallCarts";
 import type { CallCartView } from "@/lib/call-carts";
 import {
-  partnerShipList, partnerShipCreate, partnerShipSetOffice, partnerShipOffices, partnerShipPrint, partnerShipHandOver, partnerShipSaveSender,
+  partnerShipList, partnerShipCreate, partnerShipSetOffice, partnerShipManual, partnerShipOffices, partnerShipPrint, partnerShipHandOver, partnerShipSaveSender,
   partnerCallCarts, partnerCallCart,
 } from "./ship-actions";
 
@@ -22,7 +22,7 @@ export default async function PartnerPage({ searchParams }: { searchParams: Prom
   let carts: CallCartView[] = [];
   try { carts = await partnerCallCarts(); } catch (e) { console.error("[partner] carts unavailable:", e instanceof Error ? e.message : e); }
   const api = {
-    list: partnerShipList, create: partnerShipCreate, setOffice: partnerShipSetOffice, offices: partnerShipOffices,
+    list: partnerShipList, create: partnerShipCreate, setOffice: partnerShipSetOffice, manual: partnerShipManual, offices: partnerShipOffices,
     print: partnerShipPrint, handOver: partnerShipHandOver, saveSender: partnerShipSaveSender,
   };
   return (

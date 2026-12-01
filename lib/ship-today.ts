@@ -11,7 +11,7 @@
 // Every action leaves a history row (order_status_log) naming the person; sender changes go to shipping_senders_log.
 
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { createShipmentLabel, labelMode, mergeLabelPdfs, readSender, type LabelRow } from "./econt-shipping";
+import { createShipmentLabel, labelMode, lookupWaybill, mergeLabelPdfs, readSender, saveManualWaybill, type LabelRow } from "./econt-shipping";
 import { labelBlockReason, isOfficeDelivery, NO_SENDER, type SenderGroup } from "./econt-shipping-core";
 import { ensureShipmentsMany, readShipment, syncOrderFromShipments, type ShipmentRow } from "./shipments";
 import { MIXED_NOTE, type ShipGroupKey } from "./shipment-split";
@@ -39,7 +39,14 @@ export type ShipRow = {
   printed: boolean;
   error: string | null;     // plain Bulgarian, never Econt's technical text
   officePick: boolean;      // the customer's office was not recognised: offer the office list
+  manualOk: boolean;        // red (or Econt did not answer): "Въведи номер на товарителница ръчно" is offered
+  noRetry: boolean;         // Econt did not answer on "create": never "Опитай пак" / bulk create (it may exist: a second one)
+  manual: boolean;          // its waybill was typed in by hand (made in Econt's app: printed there)
+  phone: string | null;     // the customer's phone (to call about the address / office)
+  notes: string[];          // the order's note + call comments (delivery wishes ...), as on the order card
 };
+/** "Въведи номер ръчно": saved, or why not. confirm: the number exists but something differs - saved only after an explicit "yes". */
+export type ManualResult = { ok: boolean; message: string; confirm?: boolean };
 export type ShipSender = { officeCode: string | null; officeName: string | null; name: string; phone: string; missing: boolean };
 
 type Row = LabelRow;
@@ -49,21 +56,31 @@ const shippableOrder = (o: Row) => o.status === "confirmed" && !isRoOrder(o) && 
 /** The parcel is this person's and still to do. */
 const mineToDo = (s: ShipmentRow, group: ShipGroup) => s.ship_group === PART[group] && s.status === "pending" && !s.handed_over_at;
 
-/** Econt / system error -> one plain sentence for the person packing (no codes, no English). */
-export function plainError(raw: string | null | undefined): { text: string; officePick: boolean } {
+/** Econt / system error -> the REASON in one short plain sentence (no codes, no English). manual: the person may make the waybill in
+ *  Econt's app and type its number in (never for a cancelled order or a payment problem: that parcel must not go at all). */
+const TECH = /[A-Z][A-Z0-9]*_[A-Z0-9_]{3,}|достъп|акаунт|профил|HTTP \d{3}|Неочаквана|parameter|exception|null/i;
+export function plainError(raw: string | null | undefined): { text: string; officePick: boolean; manual: boolean } {
   const t = String(raw ?? "");
-  if (/друг куриер/i.test(t)) return { text: "Адресът е на офис на Спиди (или друг куриер), не на Еконт. Обади се на клиента, избери офис на Еконт от списъка и натисни „Опитай пак“.", officePick: true };
-  if (/може вече да е създадена/i.test(t)) return { text: "Еконт не отговори. Товарителницата може вече да е създадена: обади се на Давид, не създавай нова.", officePick: false };
-  if (/Офисът не е разпознат/i.test(t)) return { text: "Офисът на клиента не е разпознат. Избери го от списъка и натисни „Опитай пак“.", officePick: true };
-  if (t.includes(NO_SENDER) || /подател/i.test(t)) return { text: "Липсва лице за контакт (име или телефон). Попълни ги и опитай пак.", officePick: false };
-  if (/изключени/i.test(t)) return { text: "Създаването на товарителници още не е включено. Обади се на Давид.", officePick: false };
-  if (/отказана|анулирана/i.test(t)) return { text: "Поръчката е отказана. Не я изпращай.", officePick: false };
-  if (/карта|Stripe|плащане/i.test(t)) return { text: "Има проблем с плащането. Не изпращай, обади се на Давид.", officePick: false };
-  if (/телефон/i.test(t)) return { text: "Телефонът на клиента е грешен. Обади се на Давид.", officePick: false };
-  if (/адрес|град|населено|улица|пощенски/i.test(t)) return { text: "Адресът на клиента е непълен. Обади се на Давид.", officePick: false };
-  if (/в момента се създава/i.test(t)) return { text: "Товарителницата се създава в момента. Изчакай малко.", officePick: false };
-  if (/Списъкът с офиси/i.test(t)) return { text: "Еконт не отговаря. Опитай пак след минута.", officePick: false };
-  return { text: "Еконт не прие товарителницата. Опитай пак, а ако пак не стане, обади се на Давид.", officePick: false };
+  const r = (text: string, officePick = false, manual = true) => ({ text, officePick, manual });
+  if (/друг куриер/i.test(t)) return r("Адресът е офис на Спиди (или друг куриер), не на Еконт. Обади се на клиента и избери офис на Еконт.", true);
+  if (/може вече да е създадена/i.test(t)) return r("Еконт не отговори: товарителницата може вече да е създадена. Провери в приложението на Еконт, не прави нова.");
+  if (/Офисът не е разпознат/i.test(t)) return r("Еконт не разпозна офиса на клиента. Избери го от списъка.", true);
+  if (/Липсва офис на Еконт/i.test(t)) return r("Липсва офис на Еконт. Избери го от списъка.", true);
+  if (t.includes(NO_SENDER) || /подател/i.test(t)) return r("Липсва подател (име или телефон за контакт). Кажи на Давид.");
+  if (/изключени/i.test(t)) return r("Автоматичните товарителници са изключени.");
+  if (/отказана|анулирана/i.test(t)) return r("Поръчката е отказана. Не я изпращай.", false, false);
+  if (/карта|Stripe|плащане/i.test(t)) return r("Проблем с плащането с карта. Не изпращай, обади се на Давид.", false, false);
+  if (/няма име/i.test(t)) return r("Липсва име на получателя.");
+  if (/няма телефон/i.test(t)) return r("Липсва телефон на клиента.");
+  if (/телефон/i.test(t)) return r("Еконт не прие телефона на клиента.");
+  if (/Непълен адрес/i.test(t)) return r("Адресът на клиента е непълен.");
+  if (/адрес|град|населено|улица|пощенски/i.test(t)) return r("Еконт не разпозна адреса на клиента.");
+  if (/сумата е 0/i.test(t)) return r("Наложеният платеж е 0. Обади се на Давид.", false, false);
+  if (/в момента се създава/i.test(t)) return r("Товарителницата се създава в момента. Изчакай малко.", false, false);
+  if (/Списъкът с офиси|не отговаря/i.test(t)) return r("Еконт не отговаря. Опитай пак след минута.");
+  // anything else: Econt's own words when they are plain Bulgarian, else a plain line
+  const own = t.replace(/^Еконт:\s*/, "").trim();
+  return r(own && !TECH.test(own) && /[а-я]/i.test(own) ? `Еконт не прие товарителницата: ${own.slice(0, 160)}` : "Еконт не прие товарителницата.");
 }
 
 const productLines = (s: ShipmentRow): string[] =>
@@ -93,12 +110,20 @@ export async function listShipToday(sb: SupabaseClient, group: ShipGroup): Promi
   return (await myParcels(sb, group)).map(({ s, o }) => {
     const st = (["pending", "created", "error"].includes(String(s.econt_label_status)) ? s.econt_label_status : "none") as ShipRow["state"];
     const blocked = st === "none" ? labelBlockReason({ ...o, items: s.items as Row["items"], cod_override: s.cod_amount }) : null;
-    const err = st === "error" ? plainError(s.econt_label_error) : blocked ? plainError(blocked) : null;
+    // Econt did not answer on "create": still 'pending', but the label may exist there -> red, with the manual number
+    const stuck = st === "pending" && /може вече да е създадена/.test(String(s.econt_label_error ?? ""));
+    const err = st === "error" || stuck ? plainError(s.econt_label_error) : blocked ? plainError(blocked) : null;
+    const off = labelMode() === "off";
     return {
       id: s.id, ref: o.order_ref ?? `#${o.id}`, name: String(o.name ?? "—"), products: productLines(s), place: placeOf(o), city: o.city ?? null,
       cod: s.cod_amount, paidByCard: hasCardMoney(o), mixed: s.mixed ? MIXED_NOTE : null,
-      state: blocked ? "error" : st, number: st === "created" ? s.econt_shipment_number ?? null : null,
-      printed: !!s.printed_at, error: err?.text ?? null, officePick: !!err?.officePick,
+      state: blocked || stuck ? "error" : st, number: st === "created" ? s.econt_shipment_number ?? null : null,
+      printed: !!s.printed_at, error: err?.text ?? null, officePick: !!err?.officePick && !stuck,
+      manualOk: (!!err && err.manual) || (off && st === "none" && !blocked),
+      noRetry: stuck,
+      manual: st === "created" && !s.econt_label_pdf_url,
+      phone: String(o.phone ?? "").trim() || null,
+      notes: [String((o as { notes?: string | null }).notes ?? "").trim(), ...String((o as { call_notes?: string | null }).call_notes ?? "").split("\n").map((x) => x.trim())].filter(Boolean),
     };
   });
 }
@@ -131,6 +156,57 @@ export async function shipCreate(sb: SupabaseClient, group: ShipGroup, id: numbe
   // the label trigger names an admin by uid; the partner has none, so his action gets its own row
   if (!who.uid) await log(sb, m.o.id, "товарителница", `${r.ok ? `създадена № ${r.shipmentNumber}` : "опит за създаване"}${partTag(m.s)} (${who.name})`, who);
   return r.ok ? { ok: true, message: `Създадена № ${r.shipmentNumber}` } : { ok: false, message: plainError(r.error).text };
+}
+
+const normPhone = (p: string | null | undefined) => { let d = String(p ?? "").replace(/\D/g, ""); if (d.startsWith("359")) d = d.slice(3); if (d.startsWith("0")) d = d.slice(1); return d; };
+const eur = (v: number) => `€${v.toFixed(2)}`;
+
+/**
+ * "Въведи номер на товарителница ръчно" (owner, 02.12.2026): the person made the waybill in Econt's app / site. The number is checked
+ * in Econt (exists? cash on delivery? receiver?) and saved on THIS parcel, which then goes to "Пакетирано и предадено".
+ *  - paid by card: the waybill must collect 0, else it is refused outright (the customer would pay twice; no override).
+ *  - amount differs / cannot be read, or another receiver's phone: NOT saved; the answer asks for an explicit "yes" (confirmed = true).
+ *  - a number already on another parcel / order is refused.
+ * Every save leaves a history row with the number, the amount, the receiver and whether a difference was accepted.
+ */
+export async function shipManualWaybill(sb: SupabaseClient, group: ShipGroup, id: number, typed: string, confirmed: boolean, who: ShipActor): Promise<ManualResult> {
+  const m = await mineOrNull(sb, id, group);
+  if (!m) return { ok: false, message: NOT_YOURS };
+  const { s, o } = m;
+  if (s.econt_label_status === "created" && s.econt_shipment_number) return { ok: false, message: `Пратката вече има товарителница № ${s.econt_shipment_number}.` };
+  // a label being made right now (not the "Econt did not answer" case): wait, or two numbers would race for this parcel
+  if (s.econt_label_status === "pending" && !/може вече да е създадена/.test(String(s.econt_label_error ?? ""))) return { ok: false, message: "Товарителницата се създава в момента. Изчакай малко." };
+  const blocked = labelBlockReason({ ...o, items: s.items as Row["items"], cod_override: s.cod_amount });
+  if (blocked && !plainError(blocked).manual) return { ok: false, message: plainError(blocked).text };
+  const n = String(typed ?? "").replace(/\D/g, "");
+  if (!/^\d{10,14}$/.test(n)) return { ok: false, message: "Номерът на товарителницата е от 10 до 14 цифри. Провери го." };
+  // never one number on two parcels
+  const used = await Promise.all([
+    sb.from("order_shipments").select("id").neq("id", s.id).or(`econt_shipment_number.eq.${n},tracking_number.eq.${n}`).limit(1),
+    sb.from("orders").select("id").neq("id", o.id).or(`econt_shipment_number.eq.${n},tracking_number.eq.${n}`).limit(1),
+  ]);
+  if (used.some((u) => (u.data ?? []).length > 0)) return { ok: false, message: `Товарителница № ${n} вече е на друга пратка. Провери номера.` };
+  const w = await lookupWaybill(sb, s.id, n);
+  if (!w.found) return { ok: false, message: w.message };
+
+  const card = hasCardMoney(o);
+  const want = card ? 0 : s.cod_amount;
+  const who2 = [w.receiverName, w.receiverPhone].filter(Boolean).join(", ") || "—";
+  if (card && (w.cod === null || w.cod > 0.01)) {
+    return { ok: false, message: w.cod === null
+      ? `СТОП: поръчката е платена с карта, а не мога да видя наложения платеж на № ${n} в Еконт. Не я записвам: обади се на Давид.`
+      : `СТОП: поръчката е платена с карта, а товарителница № ${n} е с наложен платеж ${eur(w.cod)}. Анулирай я в Еконт и направи нова с наложен платеж 0.` };
+  }
+  const problems: string[] = [];
+  if (w.cod === null) problems.push(`Не мога да видя наложения платеж на № ${n} в Еконт (трябва да е ${eur(want)}).`);
+  else if (Math.abs(w.cod - want) > 0.01) problems.push(`Наложеният платеж в Еконт е ${eur(w.cod)}, а на пратката е ${eur(want)}.`);
+  if (w.receiverPhone && normPhone(o.phone) && normPhone(w.receiverPhone) !== normPhone(o.phone)) problems.push(`Получателят в Еконт е ${who2}, а клиентът е ${String(o.name ?? "—")}, ${String(o.phone ?? "—")}.`);
+  if (problems.length && !confirmed) return { ok: false, confirm: true, message: problems.join(" ") };
+
+  if (!(await saveManualWaybill(sb, s.id, w))) return { ok: false, message: "Пратката е променена междувременно. Презареди." };
+  const amount = w.cod === null ? "неизвестен" : eur(w.cod);
+  await log(sb, o.id, "товарителница", `ръчно въведена № ${n}${partTag(s)}: НП ${amount}, получател ${who2}${problems.length ? ` · ПОТВЪРДЕНО ВЪПРЕКИ: ${problems.join(" ")}` : ""} (${who.name})`, who);
+  return { ok: true, message: `Записана № ${n}: наложен платеж ${amount}, получател ${who2}. Натисни „Пакетирано и предадено“, когато я предадеш.` };
 }
 
 /** Manual office pick (office not recognised) -> saved on the order (the receiver is one), then this parcel's label again. */

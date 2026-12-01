@@ -508,3 +508,86 @@ export async function mergeLabelPdfs(rows: LabelRow[]): Promise<{ pdf: Uint8Arra
   }
   return { pdf: out.getPageCount() ? await out.save() : null, failed };
 }
+
+// ── A waybill typed in by hand (owner, 02.12.2026) ──────────────────────────
+// When the panel cannot make the label (red on the parcel), the person makes it in Econt's app / site and types its number in.
+// READ-ONLY here: the number is looked up in the REAL Econt (whatever ECONT_LABELS_MODE says: the app makes real labels), in the
+// parcel's own account first, then in our other accounts. getMyAWB (sender side) gives the cash-on-delivery amount and the receiver;
+// a number Econt knows but not as ours (getShipmentStatuses only) comes back with the amount UNKNOWN: the caller must not trust it.
+
+export type WaybillLookup =
+  | { found: false; message: string }
+  | { found: true; number: string; account: EcontAccount; cod: number | null; receiverName: string | null; receiverPhone: string | null; status: string | null };
+
+async function econtLiveCall<T>(account: EcontAccount, path: string, body: unknown): Promise<T | null> {
+  const auth = authFor(account, "live");
+  if (!auth.available) return null;
+  try {
+    const r = await fetch(`${BASES.live}/${path}.json`, {
+      method: "POST", headers: { "Content-Type": "application/json", Authorization: auth.header }, body: JSON.stringify(body), cache: "no-store", signal: AbortSignal.timeout(25_000),
+    });
+    const d = (await r.json().catch(() => null)) as { type?: string } | null;
+    if (!r.ok || !d || (typeof d.type === "string" && /^Ex/.test(d.type))) return null;
+    return d as T;
+  } catch { return null; }
+}
+
+const numOrNull = (v: unknown): number | null => (v == null || v === "" || !Number.isFinite(Number(v)) ? null : Math.round(Number(v) * 100) / 100);
+const strOrNull = (v: unknown): string | null => (v == null || String(v).trim() === "" ? null : String(v).trim());
+
+export async function lookupWaybill(sb: SupabaseClient, shipmentId: number, typed: string): Promise<WaybillLookup> {
+  const n = String(typed ?? "").replace(/\D/g, "");
+  if (!/^\d{10,14}$/.test(n)) return { found: false, message: "Номерът на товарителницата е от 10 до 14 цифри. Провери го." };
+  const s = await readShipment(sb, shipmentId);
+  if (!s) return { found: false, message: "Пратката не е намерена." };
+  const o = await readOrder(sb, s.order_id);
+  if (!o) return { found: false, message: "Поръчката не е намерена." };
+  const first = await accountOfShipment(sb, o, s).catch(() => "lorenzo-ricci" as EcontAccount);
+  const accounts = [...new Set<EcontAccount>([first, "lorenzo-ricci", "partner"])].filter((a) => a !== "chronobg" || first === "chronobg");
+  const day = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+  const from = day(new Date(String((o as { created_at?: string | null }).created_at ?? new Date().toISOString())).getTime() - 2 * 86_400_000);
+  const to = day(Date.now() + 86_400_000);
+  let reachable = false;
+  for (const acc of accounts) {
+    for (let page = 1; page <= 20; page++) {
+      const d = await econtLiveCall<{ results?: Record<string, unknown>[]; totalPages?: number }>(acc, "Shipments/ShipmentService.getMyAWB", { dateFrom: from, dateTo: to, page, side: "sender" });
+      if (!d) break;
+      reachable = true;
+      const hit = (d.results ?? []).find((x) => String(x.shipmentNumber ?? "").replace(/\D/g, "") === n);
+      if (hit) {
+        return {
+          found: true, number: n, account: acc, cod: numOrNull(hit.cdAmount) ?? 0,
+          receiverName: strOrNull(hit.receiverName), receiverPhone: strOrNull(hit.receiverPhone), status: strOrNull(hit.status),
+        };
+      }
+      if (page >= (d.totalPages ?? 1)) break;
+    }
+  }
+  // not one of ours in that window: does Econt know the number at all? (then the amount cannot be read: unknown)
+  for (const acc of accounts) {
+    const d = await econtLiveCall<{ shipmentStatuses?: Array<{ status?: Record<string, unknown> | null }> }>(acc, "Shipments/ShipmentService.getShipmentStatuses", { shipmentNumbers: [n] });
+    if (!d) continue;
+    reachable = true;
+    const st = d.shipmentStatuses?.[0]?.status;
+    if (st && String(st.shipmentNumber ?? "").replace(/\D/g, "") === n) {
+      const rc = (st.receiverClient ?? {}) as { name?: unknown; phones?: unknown[] };
+      const services = (st.services ?? {}) as { cdAmount?: unknown };
+      return {
+        found: true, number: n, account: acc, cod: numOrNull(st.cdAmount ?? services.cdAmount),
+        receiverName: strOrNull(rc.name ?? st.receiverName), receiverPhone: strOrNull(rc.phones?.[0] ?? st.receiverPhone), status: strOrNull(st.shortDeliveryStatus),
+      };
+    }
+    break;   // one account that answers is enough to say "not found"
+  }
+  return { found: false, message: reachable ? `Еконт не намира товарителница № ${n}. Провери цифрите.` : "Еконт не отговаря. Опитай пак след минута." };
+}
+
+/** Save a checked hand-made waybill on ONE parcel: it counts as created AND printed (its label is printed from Econt's app), so the
+ *  parcel goes straight to "Пакетирано и предадено". Only while the parcel is still to ship and has no label of its own. */
+export async function saveManualWaybill(sb: SupabaseClient, shipmentId: number, w: Extract<WaybillLookup, { found: true }>): Promise<boolean> {
+  const now = new Date().toISOString();
+  const { data } = await sb.from("order_shipments")
+    .update({ econt_shipment_number: w.number, econt_label_status: "created", econt_label_error: null, econt_label_pdf_url: null, econt_label_created_at: now, econt_label_account: dbOfAccount(w.account), printed_at: now })
+    .eq("id", shipmentId).eq("status", "pending").in("econt_label_status", ["none", "error", "cancelled", "pending"]).select("id");
+  return !!data?.length;
+}

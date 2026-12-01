@@ -10,6 +10,8 @@ export type ShipApi = {
   list: () => Promise<{ rows: ShipRow[]; sender: ShipSender }>;
   create: (id: number, retry: boolean) => Promise<Msg>;
   setOffice: (id: number, code: string) => Promise<Msg>;
+  /** "Въведи номер на товарителница ръчно": checked in Econt, saved on the parcel; confirm = differs, needs an explicit "yes". */
+  manual?: (id: number, number: string, confirmed: boolean) => Promise<Msg & { confirm?: boolean }>;
   offices: (city: string | null) => Promise<{ c: string; n: string; a: string }[]>;
   print: () => Promise<Msg & { pdfBase64?: string; links: { ref: string; url: string }[] }>;
   handOver: (ids: number[]) => Promise<Msg & { done: number }>;
@@ -27,7 +29,8 @@ const today = () => new Date().toLocaleDateString("bg-BG", { timeZone: "Europe/S
 // Since 02.12.2026 this is the "За изпълнение" view of the orders board (the separate "За пращане днес" page is gone). The contact
 // person (name + phone) is filled ONLY by the owner in "⚙ Подател по групи": no form here. owner: a small yellow banner when it is
 // missing (Коко / Деивид never see it). embedded: no page title (the board's status bar says where you are).
-export function ShipToday({ api, initial, footer, owner = false, embedded = false }: { api: ShipApi; initial: { rows: ShipRow[]; sender: ShipSender }; footer?: React.ReactNode; owner?: boolean; embedded?: boolean }) {
+// afterSteps: shown right under the three buttons (the board puts "Намери ръчно направени товарителници в Еконт" there).
+export function ShipToday({ api, initial, footer, afterSteps, owner = false, embedded = false }: { api: ShipApi; initial: { rows: ShipRow[]; sender: ShipSender }; footer?: React.ReactNode; afterSteps?: React.ReactNode; owner?: boolean; embedded?: boolean }) {
   const [rows, setRows] = useState(initial.rows);
   const [sender, setSender] = useState(initial.sender);
   const [busy, setBusy] = useState("");                 // the running action's text; every button is off while it is set
@@ -51,7 +54,8 @@ export function ShipToday({ api, initial, footer, owner = false, embedded = fals
     finally { await reload(); lock.current = false; setBusy(""); }
   };
 
-  const toCreate = rows.filter((r) => r.state === "none" || (r.state === "error" && !r.officePick));
+  // never retried in bulk: an office still to pick, or Econt did not answer (the label may exist there: a second one)
+  const toCreate = rows.filter((r) => r.state === "none" || (r.state === "error" && !r.officePick && !r.noRetry));
   const created = rows.filter((r) => r.state === "created");
   const toPrint = created.filter((r) => !r.printed);
   const toHand = created.filter((r) => r.printed);
@@ -123,6 +127,12 @@ export function ShipToday({ api, initial, footer, owner = false, embedded = fals
           {handWhy && <p style={why}>{handWhy}</p>}
         </div>
       </div>
+      {rows.some((r) => r.state === "error") && (
+        <p data-testid="ship-red-hint" style={{ margin: "12px 2px 0", fontSize: 15, color: "#8a1c1c", fontWeight: 600 }}>
+          Ако на някоя пратка пише червено: направи товарителницата в приложението на Еконт и въведи номера ѝ в пратката.
+        </p>
+      )}
+      {afterSteps && <div style={{ marginTop: 14 }}>{afterSteps}</div>}
 
       {busy && <p role="status" style={{ marginTop: 16, padding: "14px 16px", borderRadius: 12, background: "#fff7e6", border: "1px solid #e8c37a", fontSize: 18, fontWeight: 700, textAlign: "center" }}>{busy}</p>}
       {note && !busy && (
@@ -176,9 +186,16 @@ function Parcel({ r, api, disabled, run }: { r: ShipRow; api: ShipApi; disabled:
       <p style={{ margin: "4px 0 0", fontSize: 16, fontWeight: 700 }} data-testid="parcel-cod">
         {r.paidByCard ? "Платено с карта: без наложен платеж" : `Наложен платеж: €${r.cod.toFixed(2)}`}
       </p>
+      {r.phone && <p style={{ margin: "4px 0 0", fontSize: 16 }}>Телефон: <a href={`tel:${r.phone.replace(/[^\d+]/g, "")}`} style={{ color: "#0a0e1f", fontWeight: 700 }}>{r.phone}</a></p>}
+      {r.notes.length > 0 && (
+        <div data-testid="parcel-notes" style={{ margin: "6px 0 0", fontSize: 15, padding: "6px 10px", borderRadius: 8, background: "#eef3fb", border: "1px solid #b9cbe6", color: "#1d3557" }}>
+          <b>{r.notes.length > 1 ? "Бележки" : "Бележка"}:</b>
+          {r.notes.map((n, i) => <div key={i}>{n}</div>)}
+        </div>
+      )}
       {r.mixed && <p data-testid="parcel-mixed" style={{ margin: "6px 0 0", fontSize: 15, padding: "6px 10px", borderRadius: 8, background: "#fff4d6", border: "1px solid #e8c37a", color: "#6b4a00" }}>{r.mixed}</p>}
       <div style={{ marginTop: 10, fontSize: 16, fontWeight: 700 }}>
-        {r.state === "created" && <span style={{ color: "#27500a" }}>Товарителница {r.number}{r.printed ? " · принтирана" : " · за принтиране"}</span>}
+        {r.state === "created" && <span style={{ color: "#27500a" }}>Товарителница {r.number}{r.manual ? " · въведена ръчно (етикетът е от приложението на Еконт)" : r.printed ? " · принтирана" : " · за принтиране"}</span>}
         {r.state === "none" && <span style={{ color: "#6b6456" }}>Няма товарителница</span>}
         {r.state === "pending" && <span style={{ color: "#8a5a00" }}>Създава се…</span>}
         {red && <span style={{ color: "#8a1c1c" }}>{msg || r.error}</span>}
@@ -191,13 +208,71 @@ function Parcel({ r, api, disabled, run }: { r: ShipRow; api: ShipApi; disabled:
               {(offices ?? []).map((o) => <option key={o.c} value={o.c}>{o.n}{o.a ? `, ${o.a}` : ""}</option>)}
             </select>
           )}
-          <button type="button" disabled={disabled || (r.officePick && !office)} onClick={retry}
-            style={{ minHeight: 52, borderRadius: 12, border: "none", fontSize: 17, fontWeight: 700, background: disabled || (r.officePick && !office) ? "#d9d4c8" : "#E24B4A", color: "#fff" }}>
-            Опитай пак
-          </button>
+          {!r.noRetry && (
+            <button type="button" disabled={disabled || (r.officePick && !office)} onClick={retry}
+              style={{ minHeight: 52, borderRadius: 12, border: "none", fontSize: 17, fontWeight: 700, background: disabled || (r.officePick && !office) ? "#d9d4c8" : "#E24B4A", color: "#fff" }}>
+              Опитай пак
+            </button>
+          )}
         </div>
       )}
+      {r.manualOk && api.manual && r.state !== "created" && <ManualWaybill r={r} api={api} disabled={disabled} run={run} />}
     </article>
+  );
+}
+
+/** "Въведи номер на товарителница ръчно": the number is checked in Econt on the server; a difference is shown in red and saved only
+ *  after the person ticks "Сигурен съм" and presses the second button (the server asks again: it never trusts this box). */
+function ManualWaybill({ r, api, disabled, run }: { r: ShipRow; api: ShipApi; disabled: boolean; run: (label: string, fn: () => Promise<void>) => Promise<void> }) {
+  const [open, setOpen] = useState(false);
+  const [num, setNum] = useState("");
+  const [res, setRes] = useState<(Msg & { confirm?: boolean }) | null>(null);
+  const [sure, setSure] = useState(false);
+  const digits = num.replace(/\D/g, "");
+  const send = (confirmed: boolean) => run("Проверявам в Еконт…", async () => {
+    const out = await api.manual!(r.id, digits, confirmed);
+    setRes(out); setSure(false);
+  });
+  return (
+    <div data-testid="parcel-manual" style={{ marginTop: 10, display: "flex", flexDirection: "column", gap: 8 }}>
+      {!open ? (
+        <button type="button" disabled={disabled} onClick={() => setOpen(true)}
+          style={{ minHeight: 52, borderRadius: 12, border: "2px solid #0a0e1f", fontSize: 17, fontWeight: 700, background: "#fff", color: "#0a0e1f" }}>
+          Въведи номер на товарителница ръчно
+        </button>
+      ) : (
+        <>
+          <input value={num} onChange={(e) => { setNum(e.target.value); setRes(null); setSure(false); }} inputMode="numeric" autoComplete="off" placeholder="Номер на товарителницата"
+            aria-label="Номер на товарителницата" style={{ fontSize: 19, padding: "12px 12px", borderRadius: 10, border: "1px solid #c9bda4", background: "#fff", letterSpacing: "0.04em" }} />
+          {!res?.confirm && (
+            <button type="button" disabled={disabled || digits.length < 10} onClick={() => send(false)}
+              style={{ minHeight: 52, borderRadius: 12, border: "none", fontSize: 17, fontWeight: 700, background: disabled || digits.length < 10 ? "#d9d4c8" : "#0F6E56", color: "#fff" }}>
+              Провери в Еконт и запиши
+            </button>
+          )}
+        </>
+      )}
+      <p style={{ margin: 0, fontSize: 14, color: "#6b6456" }}>Направи я в Еконт (приложение/сайт), после въведи номера тук.</p>
+      {res && !res.ok && (
+        <div role="alert" style={{ padding: "10px 12px", borderRadius: 10, background: "#fdecea", border: "2px solid #E24B4A", color: "#8a1c1c", fontSize: 16, fontWeight: 600 }}>
+          {res.message}
+          {res.confirm && (
+            <div style={{ marginTop: 10, display: "flex", flexDirection: "column", gap: 8 }}>
+              <span>Не е записана. Ако си сигурен, че това е правилната товарителница:</span>
+              <label style={{ display: "flex", gap: 8, alignItems: "center", fontWeight: 700 }}>
+                <input type="checkbox" checked={sure} onChange={(e) => setSure(e.target.checked)} style={{ width: 22, height: 22 }} />
+                Сигурен съм, запиши я въпреки разликата
+              </label>
+              <button type="button" disabled={disabled || !sure} onClick={() => send(true)}
+                style={{ minHeight: 48, borderRadius: 12, border: "none", fontSize: 16, fontWeight: 700, background: disabled || !sure ? "#d9d4c8" : "#E24B4A", color: "#fff" }}>
+                Запиши въпреки разликата
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+      {res?.ok && <p role="status" style={{ margin: 0, padding: "10px 12px", borderRadius: 10, background: "#eaf5df", border: "1px solid #97C459", color: "#27500a", fontSize: 16 }}>{res.message}</p>}
+    </div>
   );
 }
 

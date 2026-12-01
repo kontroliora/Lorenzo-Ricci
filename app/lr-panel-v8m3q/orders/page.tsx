@@ -17,7 +17,7 @@ import { StaffBell } from "./StaffBell";
 import type { ShipBlockData } from "./ShipBlock";
 import type { ShipGroup } from "@/lib/ship-today";
 import {
-  adminShipList, adminShipCreate, adminShipSetOffice, adminShipOffices, adminShipPrint, adminShipHandOver, adminShipSaveSender,
+  adminShipList, adminShipCreate, adminShipSetOffice, adminShipManual, adminShipOffices, adminShipPrint, adminShipHandOver, adminShipSaveSender,
   adminCallCarts, adminCallCart,
 } from "../za-prashtane/actions";
 import { parcelGroupOf } from "@/lib/staff-scope";
@@ -125,7 +125,7 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
       ship.push({
         key: g.key as ShipBlockData["key"], label: g.label, initial: await adminShipList(asked), carts: cartsOf,
         api: {
-          list: adminShipList.bind(null, asked), create: adminShipCreate.bind(null, asked), setOffice: adminShipSetOffice.bind(null, asked),
+          list: adminShipList.bind(null, asked), create: adminShipCreate.bind(null, asked), setOffice: adminShipSetOffice.bind(null, asked), manual: adminShipManual.bind(null, asked),
           offices: adminShipOffices, print: adminShipPrint.bind(null, asked), handOver: adminShipHandOver.bind(null, asked), saveSender: adminShipSaveSender.bind(null, asked),
         },
         cartApi: { list: adminCallCarts.bind(null, asked), call: adminCallCart.bind(null, asked) },
