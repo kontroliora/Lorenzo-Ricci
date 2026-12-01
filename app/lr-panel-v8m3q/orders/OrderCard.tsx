@@ -35,6 +35,7 @@ import { DuplicateStrip, DUP_BG, DUP_BORDER } from "./DuplicateStrip";
 import { hasJewelleryLines } from "@/lib/fulfillment-filter";
 import { actionText, actionLine, whoName, shortWhen } from "@/lib/admin-names";
 import { LabelBox } from "./LabelBox";
+import { CallButton, useDialReturn, sofiaHM } from "./CallUi";
 import { ParcelsBox } from "./ParcelsBox";
 
 const STATUS_BADGE: Record<string, { label: string; bg: string; fg: string }> = {
@@ -173,7 +174,8 @@ export function OrderCard({
   const excluded = order.excluded_from_stock;
   // Who marked it fake and when (order_status_log, owner only): the newest "маркиране → фалшива/тестова" row.
   const fakeMark = excluded ? [...(log ?? [])].reverse().find((r) => r.old_status === "маркиране" && r.new_status === "фалшива/тестова") : undefined;
-  const digits = (order.phone ?? "").replace(/[^\d+]/g, "");
+  // "📞 Звънни": the dial time lives in this browser only; on the return to the panel the result buttons come up (CallUi.tsx).
+  const dial = useDialReturn(order.id, order.status === "new");
 
   // COD breakdown (стока / доставка / общо). Legacy rows have no subtotal → show
   // only the total, exactly as before, so a mixed list (old + new) stays clean.
@@ -289,7 +291,7 @@ export function OrderCard({
 
 
       {/* Phone */}
-      <a href={`tel:${digits}`} style={{ display: "inline-flex", alignItems: "center", gap: 7, color: "#85B7EB", fontSize: 18, fontWeight: 500, textDecoration: "none", margin: "12px 0 4px" }}>☎ {order.phone || "—"}</a>
+      <CallButton phone={order.phone} prominent={order.status === "new" && !readOnly && !excluded} onDial={dial.onDial} />
       {/* E-mail (owner + employee only; the partner view never gets it, lib/partner/orders.ts) */}
       <div style={{ margin: "0 0 12px", fontSize: 14 }}>
         {order.email
@@ -469,11 +471,18 @@ export function OrderCard({
           {ro && <div style={{ color: "rgba(255,213,0,0.65)", fontSize: 11 }}>🇷🇴 Всяко действие тук праща имейл на румънски на клиента ({order.email || "няма имейл"}).</div>}
           {cancelStep === "closed" && order.status === "new" && (
             <>
-              <div style={{ color: "rgba(255,255,255,0.4)", fontSize: 10, letterSpacing: "0.16em", textTransform: "uppercase" }}>Резултат от обаждането</div>
+              {/* After "📞 Звънни": the same result buttons, highlighted, with the dial time; scrolled under the thumb on the return. */}
+              <div ref={dial.scrollRef} data-testid="call-result" style={dial.dialedAt ? { display: "flex", flexDirection: "column", gap: 10, background: dial.back ? "rgba(250,199,117,0.12)" : "rgba(250,199,117,0.06)", border: `1px solid ${dial.back ? "#FAC775" : "rgba(250,199,117,0.35)"}`, borderRadius: 12, padding: 12 } : { display: "flex", flexDirection: "column", gap: 10 }}>
+              <div style={{ color: dial.dialedAt ? "#FAC775" : "rgba(255,255,255,0.4)", fontSize: dial.dialedAt ? 12 : 10, letterSpacing: "0.16em", textTransform: "uppercase", fontWeight: dial.dialedAt ? 700 : 400 }}>
+                {dial.dialedAt ? `📞 Звъннато в ${sofiaHM(dial.dialedAt)} · как мина?` : "Резултат от обаждането"}
+              </div>
               <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                 <button disabled={pending} onClick={() => run(() => confirmOrder(order.id, seen))} style={primaryBtn}>✓ Потвърждава</button>
                 <button disabled={pending} onClick={() => run(() => markNoAnswer(order.id, seen))} style={outlineBtn("#854F0B", "#FAC775")}>✆ Не вдига{order.call_attempts > 0 ? ` (${order.call_attempts})` : ""}</button>
                 <button onClick={() => setCancelStep("category")} style={outlineBtn("#A32D2D", "#F09595")}>✕ Отказва</button>
+                {/* the existing "Грешен / невалиден номер" cancel; a card-paid order goes through "Причина за отказ" so the refund warning is seen */}
+                {dial.dialedAt && <button disabled={pending} onClick={() => (paidCard ? setCancelStep("category") : doCancel("wrong_number", ""))} style={outlineBtn("rgba(255,255,255,0.3)", "rgba(255,255,255,0.75)")}>⌀ Грешен номер</button>}
+              </div>
               </div>
               <div>{fakeLink}</div>
             </>

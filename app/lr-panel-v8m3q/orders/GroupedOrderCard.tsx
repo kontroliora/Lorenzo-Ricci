@@ -11,6 +11,7 @@ import { isRoOrder, fmtLei, fmtLeiWithEuro } from "@/lib/market";
 import { PaymentBadge } from "./PaymentUi";
 import type { DupGroup } from "@/lib/duplicate-orders";
 import { DuplicateStrip, DUP_BG, DUP_BORDER } from "./DuplicateStrip";
+import { CallButton, useDialReturn, sofiaHM } from "./CallUi";
 
 function fmtDT(iso: string): string {
   try {
@@ -64,7 +65,8 @@ export function GroupedOrderCard({
   const n = sorted.length;
   const total = sorted.reduce((s, o) => s + Number(o.total ?? 0), 0);
   const promoCodes = Array.from(new Set(sorted.map((o) => o.promo_code).filter(Boolean))) as string[];
-  const digits = (last.phone ?? "").replace(/[^\d+]/g, "");
+  // "📞 Звънни" (CallUi.tsx): the group is always "За обаждане"; the dial time is kept per newest order, in this browser only.
+  const dial = useDialReturn(last.id, true);
   const groupEmails = [...new Set(orders.map((o) => (o.email ?? "").trim()).filter(Boolean))];
 
   // Summed стока/доставка — only when EVERY order in the group has a reconciling
@@ -133,7 +135,7 @@ export function GroupedOrderCard({
       {dup && <DuplicateStrip group={dup} currentIds={ids} onFocusOrder={onFocusOrder ?? (() => {})} onNotice={onNotice} />}
 
       {/* Phone */}
-      <a href={`tel:${digits}`} style={{ display: "inline-flex", alignItems: "center", gap: 7, color: "#85B7EB", fontSize: 18, fontWeight: 500, textDecoration: "none", margin: "12px 0 4px" }}>☎ {last.phone || "—"}</a>
+      <CallButton phone={last.phone} prominent onDial={dial.onDial} />
       {/* E-mail(s) of the grouped orders (owner + employee only) */}
       <div style={{ margin: "0 0 12px", fontSize: 14, display: "flex", gap: 12, flexWrap: "wrap" }}>
         {groupEmails.length > 0
@@ -189,12 +191,18 @@ export function GroupedOrderCard({
       <div style={{ borderTop: "0.5px solid rgba(255,255,255,0.08)", marginTop: 14, paddingTop: 12, display: "flex", flexDirection: "column", gap: 12 }}>
         {cancelStep === "closed" ? (
           <>
-            <div style={{ color: "rgba(255,255,255,0.4)", fontSize: 10, letterSpacing: "0.16em", textTransform: "uppercase" }}>Резултат от обаждането · за {n}-те наведнъж</div>
+            <div ref={dial.scrollRef} data-testid="call-result" style={dial.dialedAt ? { display: "flex", flexDirection: "column", gap: 10, background: dial.back ? "rgba(250,199,117,0.12)" : "rgba(250,199,117,0.06)", border: `1px solid ${dial.back ? "#FAC775" : "rgba(250,199,117,0.35)"}`, borderRadius: 12, padding: 12 } : { display: "flex", flexDirection: "column", gap: 10 }}>
+            <div style={{ color: dial.dialedAt ? "#FAC775" : "rgba(255,255,255,0.4)", fontSize: dial.dialedAt ? 12 : 10, letterSpacing: "0.16em", textTransform: "uppercase", fontWeight: dial.dialedAt ? 700 : 400 }}>
+              {dial.dialedAt ? `📞 Звъннато в ${sofiaHM(dial.dialedAt)} · как мина? · за ${n}-те наведнъж` : `Резултат от обаждането · за ${n}-те наведнъж`}
+            </div>
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
               <button disabled={pending} onClick={() => run(() => confirmOrders(ids))} style={primaryBtn}>✓ Потвърждава {n}-те</button>
               <button disabled={pending} onClick={() => run(() => markNoAnswerOrders(ids))} style={outlineBtn("#854F0B", "#FAC775")}>✆ Не вдига</button>
               <button onClick={() => setCancelStep("category")} style={outlineBtn("#A32D2D", "#F09595")}>✕ Отказва</button>
+              {/* the existing "Грешен / невалиден номер" cancel (grouped orders are cash on delivery only) */}
+              {dial.dialedAt && <button disabled={pending} onClick={() => doCancel("wrong_number", "")} style={outlineBtn("rgba(255,255,255,0.3)", "rgba(255,255,255,0.75)")}>⌀ Грешен номер</button>}
               <button onClick={onSplit} style={{ ...backLink, marginLeft: "auto", borderBottom: "1px dotted rgba(255,255,255,0.3)" }}>раздели</button>
+            </div>
             </div>
           </>
         ) : (
