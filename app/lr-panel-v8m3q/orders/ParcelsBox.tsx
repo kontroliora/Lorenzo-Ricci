@@ -4,7 +4,7 @@
 // a typed waybill, cancel this parcel only, returned, received back. One-parcel orders show the same box with one row.
 import { useState, useTransition } from "react";
 import type { AdminOrder, ParcelView } from "@/lib/orders";
-import { createParcelLabel, cancelParcelLabel, parcelPdf } from "./label-actions";
+import { createParcelLabel, cancelParcelLabel, parcelPdf, setParcelOffice, officeChoices } from "./label-actions";
 import { shipParcel, cancelParcel, markParcelReturned, markParcelRestocked } from "./actions";
 
 const WHO: Record<string, string> = { fulfillment: "Коко · Княжево", partner: "Деивид · Ракитово" };
@@ -19,9 +19,18 @@ function Parcel({ p, order, mode, onNotice }: { p: ParcelView; order: AdminOrder
   const [pending, start] = useTransition();
   const [msg, setMsg] = useState("");
   const [awb, setAwb] = useState("");
+  const [offices, setOffices] = useState<{ c: string; n: string; a: string }[] | null>(null);
+  const [filter, setFilter] = useState("");
+  const [pick, setPick] = useState("");
   const st = STATUS[p.status] ?? STATUS.pending;
   const ls = p.econt_label_status ?? "none";
   const confirmed = order.status === "confirmed";
+  const err = p.econt_label_error ?? "";
+  // the customer's office was not recognised, or is another courier's (Speedy...): pick an Econt office, then "Опитай пак"
+  const officePick = ls === "error" && /Офисът не е разпознат|друг куриер|Липсва офис на Еконт/.test(err);
+  // Econt did not answer while creating: the label may exist there. Only after a look in Econt, and only after 5 minutes.
+  const unsure = ls === "pending" && /може вече да е създадена/.test(err);
+  const shown = offices?.filter((o) => !filter || `${o.n} ${o.a} ${o.c}`.toLowerCase().includes(filter.toLowerCase())).slice(0, 60) ?? [];
   const run = (fn: () => Promise<string | null | { ok: boolean; message?: string; url?: string }>, pdf = false) => start(async () => {
     setMsg("");
     const win = pdf ? window.open("about:blank", "_blank") : null;
@@ -42,10 +51,28 @@ function Parcel({ p, order, mode, onNotice }: { p: ParcelView; order: AdminOrder
       <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", fontSize: 12 }}>
         {p.tracking_number ? <span style={{ fontFamily: "monospace" }}>№ {p.tracking_number}</span> : mode !== "off" ? <span style={{ color: ls === "error" || ls === "cancelled" ? "#F09595" : "rgba(255,255,255,0.5)" }}>{LABEL[ls]}{p.econt_shipment_number && ls === "created" ? ` ${p.econt_shipment_number}` : ""}{p.econt_label_account === "demo" ? " (DEMO)" : ""}</span> : null}
         {mode !== "off" && ls === "created" && <button disabled={pending} onClick={() => run(() => parcelPdf(p.id), true)} style={btn("#97C459")}>Печат PDF</button>}
-        {mode !== "off" && confirmed && p.status === "pending" && (ls === "none" || ls === "error" || ls === "cancelled") && <button disabled={pending} onClick={() => run(() => createParcelLabel(p.id, ls === "error"))} style={btn("#fff")}>{ls === "none" ? "Създай товарителница" : "Създай отново"}</button>}
+        {mode !== "off" && confirmed && p.status === "pending" && (ls === "none" || ls === "error" || ls === "cancelled") && !officePick && <button disabled={pending} onClick={() => run(() => createParcelLabel(p.id, ls === "error"))} style={btn("#fff")}>{ls === "none" ? "Създай товарителница" : ls === "error" ? "Опитай пак" : "Създай отново"}</button>}
+        {mode !== "off" && confirmed && p.status === "pending" && unsure && <button disabled={pending} title="Само след като провериш в Еконт, че я няма" onClick={() => { if (confirm("Провери ли в Еконт, че товарителницата НЕ е създадена? Иначе ще има две.")) run(() => createParcelLabel(p.id, true)); }} style={btn("rgba(255,255,255,0.5)")}>Създай отново</button>}
         {mode !== "off" && confirmed && p.status === "pending" && ls === "created" && <button disabled={pending} onClick={() => { if (confirm(`Анулирай товарителница ${p.econt_shipment_number}?`)) run(() => cancelParcelLabel(p.id)); }} style={btn("rgba(255,255,255,0.5)")}>Анулирай</button>}
       </div>
-      {p.econt_label_error && ls === "error" && <div style={{ fontSize: 12, color: "#F09595" }}>{p.econt_label_error}</div>}
+      {err && (ls === "error" || unsure) && <div data-testid="parcel-label-error" style={{ fontSize: 12, color: "#F09595", fontWeight: 600 }}>Товарителницата не е създадена: {err}</div>}
+      {err && ls === "created" && <div style={{ fontSize: 12, color: "#F09595" }}>{err}</div>}
+      {mode !== "off" && officePick && confirmed && p.status === "pending" && (
+        <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+          {!offices ? (
+            <button disabled={pending} onClick={() => start(async () => setOffices(await officeChoices(order.city ?? null)))} style={{ ...btn("#fff"), alignSelf: "flex-start" }}>Избери офис на Еконт</button>
+          ) : (
+            <>
+              <input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Търси офис (име, адрес, код)" style={{ background: "rgba(255,255,255,0.05)", border: "0.5px solid rgba(255,255,255,0.2)", color: "#fff", borderRadius: 8, padding: "5px 9px", fontSize: 12 }} />
+              <select value={pick} onChange={(e) => setPick(e.target.value)} style={{ background: "#0a0e1f", border: "0.5px solid rgba(255,255,255,0.2)", color: "#fff", borderRadius: 8, padding: "5px 9px", fontSize: 12 }}>
+                <option value="">— избери офис ({shown.length}) —</option>
+                {shown.map((o) => <option key={o.c} value={o.c}>{o.n} ({o.c}) · {o.a}</option>)}
+              </select>
+              <button disabled={pending || !pick} onClick={() => run(() => setParcelOffice(p.id, pick))} style={{ ...btn("#97C459"), alignSelf: "flex-start" }}>Запази офиса и Опитай пак</button>
+            </>
+          )}
+        </div>
+      )}
       {p.mixed && (
         <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
           {confirmed && p.status === "pending" && (

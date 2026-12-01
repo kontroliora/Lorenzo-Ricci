@@ -18,15 +18,20 @@
 //  - The status is checked on the server: a cancelled / not-confirmed order is refused (labelBlockReason).
 //  - Race: if the order is cancelled while its label is being created, the new label is deleted in Econt straight away.
 //  - Every status change of the label writes a history row with WHO (trigger trg_log_econt_label, supabase/econt_labels.sql).
+//  - (02.12.2026) No answer from Econt on "create" = the parcel stays 'pending' (never 'error'): the label may exist there, so no click
+//    or bulk button can make a second one. A typed Speedy / Box Now / ... office is an error, never matched to an Econt office.
+//    A confirmed order that cannot get a label (no phone, card money missing...) gets the reason on its parcel, not a silent skip.
+//    LIVE only: a new label error, or a cancelled order whose parcel Econt already took, is a Telegram line to the owner.
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { getEcontAuth, getRawStatuses } from "./econt";
+import { sendTelegram } from "./telegram";
 import { getOfficeList } from "./econt-offices";
 import { allProducts } from "./products";
 import { sofiaDay, sofiaMidnight, shiftDay } from "./sofia-time";
 import { ensureShipments, readShipment, readShipments, syncOrderFromShipments, type ShipmentRow } from "./shipments";
 import {
-  buildLabel, econtErrorText, isOfficeDelivery, labelBlockReason, matchOffice, officeCodeOf, senderGroupOf, senderGroupOfShipment, senderProblem,
+  buildLabel, econtErrorText, isOfficeDelivery, notForEcont, otherCourierIn, OTHER_COURIER_ERROR, labelBlockReason, matchOffice, officeCodeOf, senderGroupOf, senderGroupOfShipment, senderProblem,
   accountOfDb, dbOfAccount, NO_SENDER, ACCOUNT_LABEL, type EcontAccount, type LabelOrder, type Sender, type SenderGroup, type SenderRow,
 } from "./econt-shipping-core";
 
@@ -56,7 +61,11 @@ const ENV_HINT: Record<EcontAccount, string> = {
   partner: "PARTNER_ECONT_USER / PARTNER_ECONT_PASS",
 };
 
-class EcontCallError extends Error {}
+class EcontCallError extends Error {
+  /** true = we cannot tell whether Econt did it (no answer / timeout / unreadable answer): a "create" may already exist there. */
+  readonly ambiguous: boolean;
+  constructor(message: string, ambiguous = false) { super(message); this.ambiguous = ambiguous; }
+}
 
 async function econtCall<T>(account: EcontAccount, path: string, body: unknown): Promise<T> {
   const mode = labelMode();
@@ -73,12 +82,12 @@ async function econtCall<T>(account: EcontAccount, path: string, body: unknown):
       signal: AbortSignal.timeout(25_000),
     });
   } catch {
-    throw new EcontCallError("Еконт не отговаря. Опитай пак след минута.");
+    throw new EcontCallError("Еконт не отговаря. Опитай пак след минута.", true);
   }
   if (r.status === 401 || r.status === 403) throw new EcontCallError(`Еконт отказа достъп: грешно потребителско име/парола за акаунта на ${ACCOUNT_LABEL[account]}.`);
   const text = await r.text();
   let data: unknown;
-  try { data = JSON.parse(text); } catch { throw new EcontCallError(`Еконт върна неочакван отговор (HTTP ${r.status}).`); }
+  try { data = JSON.parse(text); } catch { throw new EcontCallError(`Еконт върна неочакван отговор (HTTP ${r.status}).`, r.status >= 500 || r.ok); }
   const d = data as { type?: string; message?: string };
   if (!r.ok || (d && typeof d.type === "string" && /^Ex/.test(d.type))) throw new EcontCallError(econtErrorText(data));
   return data as T;
@@ -149,6 +158,11 @@ async function readOrder(sb: SupabaseClient, id: number): Promise<LabelRow | nul
 
 /** Resolve the receiver office: the code we have, or (CHRONOBG) the office text matched to Econt's list. */
 async function resolveOffice(o: LabelRow): Promise<{ code: string | null; error?: string }> {
+  // an office chosen from Econt's list (checkout picker / "Избери офис") is Econt's whatever the text says
+  const picked = String(o.econt_office_code ?? "").trim();
+  if (picked && isOfficeDelivery(o)) return { code: picked };
+  const other = otherCourierIn(o);
+  if (other) return { code: null, error: `${OTHER_COURIER_ERROR} (${other}): ${[o.city, o.address].filter(Boolean).join(", ") || "—"}. Избери офис на Еконт и натисни „Опитай пак“.` };
   if (!isOfficeDelivery(o)) return { code: null };
   const code = officeCodeOf(o);
   if (code) return { code };
@@ -181,6 +195,31 @@ export type LabelResult =
  * retryStale: "Създай отново" may take over a 'pending' that has been stuck for > 5 minutes.
  */
 export async function createShipmentLabel(sb: SupabaseClient, shipmentId: number, opts: { retryStale?: boolean } = {}): Promise<LabelResult> {
+  const before = await readShipment(sb, shipmentId).catch(() => null);
+  const r = await createShipmentLabelInner(sb, shipmentId, opts);
+  // A real failure (not "already has one" / "being made" / "order not confirmed") -> Telegram to the owner, LIVE only (a demo test
+  // never pings him), and only when the reason is new for this parcel (a second click on the same error does not repeat it).
+  if (!r.ok && !r.skipped && labelMode() === "live" && (before?.econt_label_error ?? "") !== r.error) {
+    await alertLabelProblem(sb, shipmentId, `Товарителницата не е създадена`, r.error);
+  }
+  return r;
+}
+
+const escHtml = (t: string) => t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+/** One Telegram line about a parcel's label (owner only; never throws, never blocks). */
+async function alertLabelProblem(sb: SupabaseClient, shipmentId: number, title: string, reason: string): Promise<void> {
+  try {
+    const s = await readShipment(sb, shipmentId);
+    const o = s ? await readOrder(sb, s.order_id) : null;
+    const ref = o?.order_ref ?? (s ? `#${s.order_id}` : `пратка ${shipmentId}`);
+    const part = s?.mixed ? (s.ship_group === "partner" ? " (пратка Деивид)" : " (пратка Коко)") : "";
+    const r = await sendTelegram(`⚠️ <b>${escHtml(title)}</b> · ${escHtml(ref)}${part}\n${escHtml(reason)}`);
+    if (!r.ok) console.warn("[econt-shipping] telegram:", r.error);
+  } catch (e) { console.warn("[econt-shipping] telegram failed:", e instanceof Error ? e.message : e); }
+}
+
+async function createShipmentLabelInner(sb: SupabaseClient, shipmentId: number, opts: { retryStale?: boolean } = {}): Promise<LabelResult> {
   if (labelMode() === "off") return { ok: false, error: "Товарителниците от панела са изключени.", skipped: true };
   const s0 = await readShipment(sb, shipmentId);
   if (!s0) return { ok: false, error: "Пратката не е намерена." };
@@ -188,8 +227,15 @@ export async function createShipmentLabel(sb: SupabaseClient, shipmentId: number
   if (!o) return { ok: false, error: "Поръчката не е намерена." };
   if (s0.econt_shipment_number && s0.econt_label_status === "created") return { ok: true, shipmentNumber: s0.econt_shipment_number, pdfUrl: s0.econt_label_pdf_url ?? "", already: true };
   if (s0.status !== "pending") return { ok: false, error: `Пратката вече е ${s0.status === "cancelled" ? "отказана" : "изпратена"}: товарителница не се създава.`, skipped: true };
+  const quiet = notForEcont(o);
+  if (quiet) return { ok: false, error: quiet, skipped: true };
   const blocked = labelBlockReason(parcelView(o, s0));
-  if (blocked) return { ok: false, error: blocked, skipped: true };
+  if (blocked) {
+    // a confirmed order that cannot get a label (no phone, card money missing...): written on the parcel, red on the card, never silent
+    await sb.from("order_shipments").update({ econt_label_status: "error", econt_label_error: blocked.slice(0, 900) })
+      .eq("id", shipmentId).eq("status", "pending").in("econt_label_status", ["none", "error", "cancelled"]);
+    return { ok: false, error: blocked };
+  }
 
   const staleBefore = new Date(Date.now() - STALE_PENDING_MS).toISOString();
   const claimable = opts.retryStale
@@ -207,7 +253,7 @@ export async function createShipmentLabel(sb: SupabaseClient, shipmentId: number
   }
   // the order itself must still be confirmed (re-read AFTER the claim: a cancel in between is caught here)
   const ord = await readOrder(sb, s0.order_id);
-  if (!ord || ord.status !== "confirmed") { const t = labelBlockReason(ord ?? o) ?? "Поръчката не е потвърдена."; await setShipError(sb, shipmentId, t); return { ok: false, error: t }; }
+  if (!ord || ord.status !== "confirmed") { const t = labelBlockReason(ord ?? o) ?? "Поръчката не е потвърдена."; await setShipError(sb, shipmentId, t); return { ok: false, error: t, skipped: true }; }
 
   const parcel = parcelView(ord, s0);
   const group = senderGroupOfShipment(ord, s0.ship_group);
@@ -225,7 +271,20 @@ export async function createShipmentLabel(sb: SupabaseClient, shipmentId: number
 
     type LabelAnswer = { label?: { shipmentNumber?: string | null; pdfURL?: string | null } };
     await econtCall<LabelAnswer>(account, "Shipments/LabelService.createLabel", { label: built.label, mode: "validate" });
-    const made = await econtCall<LabelAnswer>(account, "Shipments/LabelService.createLabel", { label: built.label, mode: "create" });
+    let made: LabelAnswer;
+    try {
+      made = await econtCall<LabelAnswer>(account, "Shipments/LabelService.createLabel", { label: built.label, mode: "create" });
+    } catch (e) {
+      if (e instanceof EcontCallError && e.ambiguous) {
+        // Econt may have made it without us hearing back. The parcel STAYS 'pending' (never 'error'), so no click, retry or bulk
+        // button can make a second one; only "Създай отново" after 5 minutes may, and the text says to look in Econt first.
+        const t = `Еконт не отговори при създаването: товарителницата може вече да е създадена. Провери в Еконт (по номер ${parcel.order_ref ?? ord.id}) и чак тогава, след 5 минути, „Създай отново“.`;
+        await sb.from("order_shipments").update({ econt_label_error: t }).eq("id", shipmentId).eq("econt_label_status", "pending");
+        if (labelMode() === "live") await alertLabelProblem(sb, shipmentId, "Еконт не отговори при създаване на товарителница", t);
+        return { ok: false, error: t, skipped: true };
+      }
+      throw e;
+    }
     const num = String(made.label?.shipmentNumber ?? "").trim();
     const pdf = String(made.label?.pdfURL ?? "").trim();
     if (!num) { const t = "Еконт не върна номер на товарителница."; await setShipError(sb, shipmentId, t); return { ok: false, error: t }; }
@@ -263,8 +322,8 @@ export async function createEcontLabel(sb: SupabaseClient, orderId: number, opts
   if (labelMode() === "off") return { ok: false, error: "Товарителниците от панела са изключени.", skipped: true };
   const o = await readOrder(sb, orderId);
   if (!o) return { ok: false, error: "Поръчката не е намерена." };
-  const blocked = labelBlockReason(o);
-  if (blocked) return { ok: false, error: blocked, skipped: true };
+  const quiet = notForEcont(o);
+  if (quiet) return { ok: false, error: quiet, skipped: true };
   const parts = (await ensureShipments(sb, o)).filter((s) => s.status === "pending");
   if (!parts.length) return { ok: false, error: "Няма пратка за създаване.", skipped: true };
   const res = [];
@@ -327,8 +386,9 @@ export async function cancelShipmentLabel(sb: SupabaseClient, shipmentId: number
   try {
     const accepted = await acceptedByEcont(account, num);
     if (accepted) {
-      const t = `Пратка ${num} вече е приета от Еконт: не може да се анулира автоматично. Спри я в Еконт.`;
+      const t = `Пратката е тръгнала (${num} вече е приета от Еконт): не може да се анулира оттук. Обади се на Еконт да я спрат.`;
       await sb.from("order_shipments").update({ econt_label_error: t }).eq("id", shipmentId);
+      if (labelMode() === "live") await alertLabelProblem(sb, shipmentId, "Отказана поръчка, но пратката е тръгнала", t);
       return { ok: false, message: t, state: "accepted" };
     }
     const del = await deleteInEcont(account, num);
@@ -354,6 +414,13 @@ export async function cancelEcontLabel(sb: SupabaseClient, orderId: number): Pro
   for (const s of parts) res.push(await cancelShipmentLabel(sb, s.id));
   const bad = res.find((r) => !r.ok);
   return bad ?? { ok: true, message: res.map((r) => r.message).filter(Boolean).join(" "), state: "cancelled" };
+}
+
+/** The order was cancelled OUTSIDE the panel (Stripe refund webhook): its parcels still to send are cancelled and their labels annulled. */
+export async function cancelOrderParcels(sb: SupabaseClient, orderId: number): Promise<CancelResult> {
+  const { error } = await sb.from("order_shipments").update({ status: "cancelled" }).eq("order_id", orderId).eq("status", "pending");
+  if (error && !/order_shipments/.test(error.message)) console.error("[econt-shipping] parcels cancel:", error.message);
+  return cancelEcontLabel(sb, orderId);
 }
 
 // ── Label accepted by Econt -> parcel shipped (the cron and the "check" button) ──
@@ -393,6 +460,8 @@ export async function todaysLabels(sb: SupabaseClient): Promise<(LabelRow & { sh
   const byId = new Map(((ords ?? []) as LabelRow[]).map((o) => [o.id, o]));
   return rows.flatMap((s) => {
     const o = byId.get(s.order_id);
+    // a cancelled parcel / order is never printed, even when its label could not be annulled in Econt (accepted / Econt error)
+    if (s.status === "cancelled" || o?.status === "cancelled") return [];
     return o ? [{ ...parcelView(o, s), econt_label_pdf_url: s.econt_label_pdf_url, econt_shipment_number: s.econt_shipment_number, shipment_id: s.id, ship_group: s.ship_group }] : [];
   });
 }

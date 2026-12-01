@@ -984,6 +984,11 @@ export async function createManualOrder(input: ManualOrderInput): Promise<{ ok: 
       catch (e) { console.error("[orders] manual order e-mail failed:", e); warning = "Имейлът до клиента НЕ тръгна (поръчката е създадена)."; }
     }
   }
+  // Created as "потвърдена": its Econt label(s) are made right away, exactly as after the "Потвърди" button (after(), one per parcel).
+  if (input.status === "confirmed" && labelMode() !== "off") {
+    const { data: made } = await supabase.from("orders").select("id").eq("order_ref", ref).maybeSingle();
+    if (made) autoLabels(supabase, [Number((made as { id: number }).id)]);
+  }
   return { ok: true, message: `Създадена ${ref}`, ref, warning };
 }
 

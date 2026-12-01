@@ -133,6 +133,18 @@ export function isOfficeDelivery(o: Pick<LabelOrder, "courier" | "shipping_metho
   return !/адрес/i.test(String(o.shipping_method ?? ""));
 }
 
+// ── Another courier's office / locker in the address (owner, 02.12.2026) ──
+// A hand-typed address that names Speedy, Box Now, DPD... is NOT an Econt office: a label made from it would go to whatever Econt
+// office happens to share a word with it. Such an order gets a clear error ("Опитай пак" after an Econt office is chosen), never a label.
+const OTHER_COURIER = /(спиди|speedy|box\s*now|боксн?ау|бокс\s*нау|dpd|gls|cargus|sameday|евро\s*шипинг|euro\s*shipping|evropat|европат|лео\s*експрес|leo\s*express|cityexpress|сити\s*експрес)/i;
+export const OTHER_COURIER_ERROR = "Адресът е на офис/автомат на друг куриер (не на Еконт)";
+
+/** The courier named in the address text, or null. Only the typed text counts: an office chosen from Econt's list is always Econt. */
+export function otherCourierIn(o: Pick<LabelOrder, "address" | "shipping_method">): string | null {
+  const m = `${o.address ?? ""} ${o.shipping_method ?? ""}`.match(OTHER_COURIER);
+  return m ? m[1] : null;
+}
+
 /** The office code: the column, else the "(код 1234)" the checkout writes into the address. */
 export function officeCodeOf(o: Pick<LabelOrder, "econt_office_code" | "address">): string | null {
   const c = String(o.econt_office_code ?? "").trim();
@@ -149,6 +161,18 @@ export function codAmountOf(o: LabelOrder): number {
 }
 
 // ── Why an order may NOT get a label (checked on the server, not only in the UI) ──
+
+/** The order is not one to ship with Econt at all right now (not confirmed, Romanian, international, fake): skipped quietly. Every
+ *  OTHER reason of labelBlockReason (no phone, no name, card money missing, COD 0...) is a real problem the team must see. */
+export function notForEcont(o: LabelOrder): string | null {
+  const ref = o.order_ref ?? `#${o.id}`;
+  if (o.status === "cancelled") return `Поръчка ${ref} е отказана/анулирана: товарителница не се създава.`;
+  if (o.status !== "confirmed") return `Поръчка ${ref} не е потвърдена (статус „${o.status ?? "—"}“): товарителница се прави само за потвърдени.`;
+  if (o.ship_country === "RO" || String(o.order_ref ?? "").startsWith("LRRO-")) return `Поръчка ${ref} е румънска: тя не се изпраща с Еконт.`;
+  if (o.is_international) return `Поръчка ${ref} е международна: не се изпраща с Еконт.`;
+  if (o.excluded_from_stock) return `Поръчка ${ref} е маркирана като фалшива/тестова.`;
+  return null;
+}
 
 export function labelBlockReason(o: LabelOrder): string | null {
   const ref = o.order_ref ?? `#${o.id}`;
@@ -256,13 +280,20 @@ export const normOffice = (s: string): string =>
 /** One office for (city, text), or null when none / more than one fit. An office code inside the text wins. */
 export function matchOffice(city: string | null | undefined, text: string | null | undefined, offices: OfficeRow[], cities: CityRow[]): string | null {
   const t = String(text ?? "");
-  const byCode = t.match(/\b(\d{3,6})\b/g)?.map((c) => offices.find((o) => o.c === c)).filter(Boolean) ?? [];
-  if (byCode.length === 1) return byCode[0]!.c;
-
+  if (OTHER_COURIER.test(t)) return null;   // another courier's office is never matched to an Econt one
   const nCity = normOffice(city ?? "");
+  const cityIds = new Set(cities.filter((c) => nCity && (normOffice(c.n) === nCity || normOffice(c.e ?? "") === nCity)).map((c) => c.i));
+
+  // A number in the text is taken as an office code only when it is the ONLY number there (a street number "ул. Шипка 1164" next to
+  // it would be a different office) and, when the order names a known city, the office is in that city.
+  const nums = t.match(/\b\d{3,6}\b/g) ?? [];
+  if (nums.length === 1) {
+    const hit = offices.find((o) => o.c === nums[0]);
+    if (hit && (!cityIds.size || cityIds.has(hit.i))) return hit.c;
+  }
+
   const nText = normOffice(t);
   if (!nText) return null;
-  const cityIds = new Set(cities.filter((c) => nCity && (normOffice(c.n) === nCity || normOffice(c.e ?? "") === nCity)).map((c) => c.i));
   const pool = cityIds.size ? offices.filter((o) => cityIds.has(o.i)) : offices;
 
   // The office name with and without the city prefix ("Варна Аспарухово" / "Аспарухово").
@@ -279,6 +310,8 @@ export function matchOffice(city: string | null | undefined, text: string | null
   const exact = pool.filter((o) => names(o).some((n) => n === nText || n === textNoCity));
   if (exact.length === 1) return exact[0].c;
   if (exact.length > 1) return null;
+  // "contains" is only a guess: allowed inside the order's own city, never across the whole country
+  if (!cityIds.size) return null;
   const contains = pool.filter((o) => names(o).some((n) => n.length >= 4 && (nText.includes(n) || n.includes(textNoCity) && textNoCity.length >= 4)));
   return contains.length === 1 ? contains[0].c : null;
 }

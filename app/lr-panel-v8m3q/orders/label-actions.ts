@@ -9,6 +9,7 @@ import { revalidatePath } from "next/cache";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { adminDb, getAdminSession } from "@/lib/supabase/admin-db";
 import { getOfficeList } from "@/lib/econt-offices";
+import { officeLabel } from "@/lib/econt-label";
 import { isRoOrder } from "@/lib/market";
 import {
   createEcontLabel, cancelEcontLabel, createShipmentLabel, cancelShipmentLabel, labelMode, todaysLabels, mergeLabelPdfs, type LabelRow,
@@ -78,8 +79,14 @@ export async function setLabelOffice(id: number, code: string, andCreate = true,
   const office = list?.offices.find((o) => o.c === String(code).trim());
   if (!office) return { ok: false, message: "Няма такъв офис в списъка на Еконт." };
   const sb = await adminDb();
-  const { error } = await sb.from("orders").update({ econt_office_code: office.c }).eq("id", id);
+  // The chosen Econt office becomes the delivery address (as the checkout's picker writes it), so the label, the e-mails and the team
+  // all see the same office; the old text (a Speedy office, a typo...) stays in the order's history.
+  const { data: prev } = await sb.from("orders").select("address, city").eq("id", id).maybeSingle();
+  const city = list?.cities.find((c) => c.i === office.i)?.n ?? null;
+  const { error } = await sb.from("orders").update({ econt_office_code: office.c, courier: "econt", address: officeLabel(office), ...(city ? { city } : {}) }).eq("id", id);
   if (error) return { ok: false, message: error.message };
+  const was = [(prev as { city?: string } | null)?.city, (prev as { address?: string } | null)?.address].filter(Boolean).join(", ");
+  await logAction(sb, id, "офис на Еконт", `избран ${officeLabel(office)}${was ? ` (беше: ${was.slice(0, 200)})` : ""}`);
   return andCreate ? createLabel(id, true) : { ok: true, message: "" };
 }
 

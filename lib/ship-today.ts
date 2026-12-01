@@ -16,7 +16,7 @@ import { labelBlockReason, isOfficeDelivery, NO_SENDER, type SenderGroup } from 
 import { ensureShipmentsMany, readShipment, syncOrderFromShipments, type ShipmentRow } from "./shipments";
 import { MIXED_NOTE, type ShipGroupKey } from "./shipment-split";
 import { hasCardMoney } from "./payments";
-import { getOfficeList } from "./econt-offices";
+import { getOfficeList, officeLabel } from "./econt-offices";
 import { isRoOrder } from "./market";
 
 export type ShipGroup = Extract<SenderGroup, "main" | "womens_jewelry">;
@@ -52,6 +52,8 @@ const mineToDo = (s: ShipmentRow, group: ShipGroup) => s.ship_group === PART[gro
 /** Econt / system error -> one plain sentence for the person packing (no codes, no English). */
 export function plainError(raw: string | null | undefined): { text: string; officePick: boolean } {
   const t = String(raw ?? "");
+  if (/друг куриер/i.test(t)) return { text: "Адресът е на офис на Спиди (или друг куриер), не на Еконт. Обади се на клиента, избери офис на Еконт от списъка и натисни „Опитай пак“.", officePick: true };
+  if (/може вече да е създадена/i.test(t)) return { text: "Еконт не отговори. Товарителницата може вече да е създадена: обади се на Давид, не създавай нова.", officePick: false };
   if (/Офисът не е разпознат/i.test(t)) return { text: "Офисът на клиента не е разпознат. Избери го от списъка и натисни „Опитай пак“.", officePick: true };
   if (t.includes(NO_SENDER) || /подател/i.test(t)) return { text: "Липсва подател (име или телефон). Попълни ги и опитай пак.", officePick: false };
   if (/изключени/i.test(t)) return { text: "Създаването на товарителници още не е включено. Обади се на Давид.", officePick: false };
@@ -138,9 +140,12 @@ export async function shipSetOffice(sb: SupabaseClient, group: ShipGroup, id: nu
   const list = await getOfficeList();
   const office = list?.offices.find((x) => x.c === String(code).trim());
   if (!office) return { ok: false, message: "Избери офис от списъка." };
-  const { error } = await sb.from("orders").update({ econt_office_code: office.c }).eq("id", m.o.id);
+  // the chosen office becomes the delivery address (as the checkout writes it); the old text stays in the history row
+  const city = list?.cities.find((c) => c.i === office.i)?.n ?? null;
+  const { error } = await sb.from("orders").update({ econt_office_code: office.c, courier: "econt", address: officeLabel(office), ...(city ? { city } : {}) }).eq("id", m.o.id);
   if (error) return { ok: false, message: "Не успях да запиша офиса. Опитай пак." };
-  await log(sb, m.o.id, "офис", `избран ${office.n} (${office.c}) (${who.name})`, who);
+  const was = [m.o.city, m.o.address].filter(Boolean).join(", ").slice(0, 200);
+  await log(sb, m.o.id, "офис", `избран ${office.n} (${office.c})${was ? ` (беше: ${was})` : ""} (${who.name})`, who);
   return shipCreate(sb, group, id, who, true);
 }
 
