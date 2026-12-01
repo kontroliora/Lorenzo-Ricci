@@ -24,8 +24,9 @@ import { getEcontAuth, getRawStatuses } from "./econt";
 import { getOfficeList } from "./econt-offices";
 import { allProducts } from "./products";
 import { sofiaDay, sofiaMidnight, shiftDay } from "./sofia-time";
+import { ensureShipments, readShipment, readShipments, syncOrderFromShipments, type ShipmentRow } from "./shipments";
 import {
-  buildLabel, econtErrorText, isOfficeDelivery, labelBlockReason, matchOffice, officeCodeOf, senderGroupOf, senderProblem,
+  buildLabel, econtErrorText, isOfficeDelivery, labelBlockReason, matchOffice, officeCodeOf, senderGroupOf, senderGroupOfShipment, senderProblem,
   accountOfDb, dbOfAccount, NO_SENDER, ACCOUNT_LABEL, type EcontAccount, type LabelOrder, type Sender, type SenderGroup, type SenderRow,
 } from "./econt-shipping-core";
 
@@ -157,95 +158,121 @@ async function resolveOffice(o: LabelRow): Promise<{ code: string | null; error?
   return hit ? { code: hit } : { code: null, error: `Офисът не е разпознат: ${[o.city, o.address].filter(Boolean).join(", ") || "—"}` };
 }
 
-async function setError(sb: SupabaseClient, id: number, text: string, from = "pending"): Promise<void> {
-  await sb.from("orders").update({ econt_label_status: "error", econt_label_error: text.slice(0, 900) }).eq("id", id).eq("econt_label_status", from);
+// ── Labels are made PER PARCEL (order_shipments, lib/shipments.ts, 01.12.2026) ──
+// A mixed order has two parcels: each gets its own label, from its own sender (Коко / Деивид), with its own lines (weight) and its
+// own cash-on-delivery amount. The per-order functions below (createEcontLabel / cancelEcontLabel) act on every parcel of the order.
+
+/** The label as Econt sees ONE parcel: the order's receiver + this parcel's lines, amount and a reference that tells the boxes apart. */
+function parcelView(o: LabelRow, s: ShipmentRow): LabelRow {
+  return { ...o, items: s.items as LabelRow["items"], cod_override: s.cod_amount, order_ref: s.mixed ? `${o.order_ref ?? o.id}-${s.ship_group === "partner" ? "Д" : "К"}` : o.order_ref };
 }
 
-// ── Create ──────────────────────────────────────────────────────────────────
+async function setShipError(sb: SupabaseClient, id: number, text: string, from = "pending"): Promise<void> {
+  await sb.from("order_shipments").update({ econt_label_status: "error", econt_label_error: text.slice(0, 900) }).eq("id", id).eq("econt_label_status", from);
+}
 
 export type LabelResult =
   | { ok: true; shipmentNumber: string; pdfUrl: string; already?: boolean }
   | { ok: false; error: string; skipped?: boolean };
 
 /**
- * Create the Econt label of one order (validate, then create). Safe to call many times and from many places at once.
- * retryStale: the "Създай отново" button may take over a 'pending' that has been stuck for > 5 minutes.
+ * Create the Econt label of ONE parcel (validate, then create). Safe to call many times and from many places at once: the claim is
+ * one conditional UPDATE of the parcel (none|error|cancelled -> pending while the ORDER is 'confirmed').
+ * retryStale: "Създай отново" may take over a 'pending' that has been stuck for > 5 minutes.
  */
-export async function createEcontLabel(sb: SupabaseClient, orderId: number, opts: { retryStale?: boolean } = {}): Promise<LabelResult> {
+export async function createShipmentLabel(sb: SupabaseClient, shipmentId: number, opts: { retryStale?: boolean } = {}): Promise<LabelResult> {
   if (labelMode() === "off") return { ok: false, error: "Товарителниците от панела са изключени.", skipped: true };
-  const o = await readOrder(sb, orderId);
+  const s0 = await readShipment(sb, shipmentId);
+  if (!s0) return { ok: false, error: "Пратката не е намерена." };
+  const o = await readOrder(sb, s0.order_id);
   if (!o) return { ok: false, error: "Поръчката не е намерена." };
-  if (o.econt_shipment_number && o.econt_label_status === "created") {
-    return { ok: true, shipmentNumber: o.econt_shipment_number, pdfUrl: o.econt_label_pdf_url ?? "", already: true };
-  }
-  const blocked = labelBlockReason(o);
+  if (s0.econt_shipment_number && s0.econt_label_status === "created") return { ok: true, shipmentNumber: s0.econt_shipment_number, pdfUrl: s0.econt_label_pdf_url ?? "", already: true };
+  if (s0.status !== "pending") return { ok: false, error: `Пратката вече е ${s0.status === "cancelled" ? "отказана" : "изпратена"}: товарителница не се създава.`, skipped: true };
+  const blocked = labelBlockReason(parcelView(o, s0));
   if (blocked) return { ok: false, error: blocked, skipped: true };
 
-  // ── the claim: one conditional UPDATE, only one caller wins ──
   const staleBefore = new Date(Date.now() - STALE_PENDING_MS).toISOString();
   const claimable = opts.retryStale
     ? `econt_label_status.in.(none,error,cancelled),and(econt_label_status.eq.pending,updated_at.lt.${staleBefore})`
     : "econt_label_status.in.(none,error,cancelled)";
-  const { data: claimed, error: claimErr } = await sb.from("orders")
+  const { data: claimed, error: claimErr } = await sb.from("order_shipments")
     .update({ econt_label_status: "pending", econt_label_error: null, econt_shipment_number: null, econt_label_pdf_url: null })
-    .eq("id", orderId).eq("status", "confirmed").or(claimable)
-    .select("id");
+    .eq("id", shipmentId).eq("status", "pending").or(claimable).select("id");
   if (claimErr) return { ok: false, error: `База данни: ${claimErr.message}` };
   if (!claimed?.length) {
-    const now = await readOrder(sb, orderId);
+    const now = await readShipment(sb, shipmentId);
     if (now?.econt_label_status === "created" && now.econt_shipment_number) return { ok: true, shipmentNumber: now.econt_shipment_number, pdfUrl: now.econt_label_pdf_url ?? "", already: true };
     if (now?.econt_label_status === "pending") return { ok: false, error: "Товарителницата в момента се създава (друг потребител или автоматично). Изчакай няколко секунди.", skipped: true };
-    return { ok: false, error: labelBlockReason(now ?? o) ?? "Поръчката е променена междувременно. Презареди.", skipped: true };
+    return { ok: false, error: "Пратката е променена междувременно. Презареди.", skipped: true };
   }
+  // the order itself must still be confirmed (re-read AFTER the claim: a cancel in between is caught here)
+  const ord = await readOrder(sb, s0.order_id);
+  if (!ord || ord.status !== "confirmed") { const t = labelBlockReason(ord ?? o) ?? "Поръчката не е потвърдена."; await setShipError(sb, shipmentId, t); return { ok: false, error: t }; }
 
-  const group = senderGroupOf(o);
+  const parcel = parcelView(ord, s0);
+  const group = senderGroupOfShipment(ord, s0.ship_group);
   const row = await readSender(sb, group);
   const problem = senderProblem(group, row);
-  if (problem || !row) { const t = problem ?? NO_SENDER; await setError(sb, orderId, t); return { ok: false, error: t }; }
+  if (problem || !row) { const t = problem ?? NO_SENDER; await setShipError(sb, shipmentId, t); return { ok: false, error: t }; }
   const account = accountOfDb(row.econt_account);
+  const mode = labelMode();
   try {
-    const office = await resolveOffice(o);
-    if (office.error) { await setError(sb, orderId, office.error); return { ok: false, error: office.error }; }
+    const office = await resolveOffice(parcel);
+    if (office.error) { await setShipError(sb, shipmentId, office.error); return { ok: false, error: office.error }; }
     const sender = await senderOf(row, account);
-    const built = buildLabel(o, sender, categoryOf, office.code);
-    if ("error" in built) { await setError(sb, orderId, built.error); return { ok: false, error: built.error }; }
+    const built = buildLabel(parcel, sender, categoryOf, office.code);
+    if ("error" in built) { await setShipError(sb, shipmentId, built.error); return { ok: false, error: built.error }; }
 
     type LabelAnswer = { label?: { shipmentNumber?: string | null; pdfURL?: string | null } };
     await econtCall<LabelAnswer>(account, "Shipments/LabelService.createLabel", { label: built.label, mode: "validate" });
     const made = await econtCall<LabelAnswer>(account, "Shipments/LabelService.createLabel", { label: built.label, mode: "create" });
     const num = String(made.label?.shipmentNumber ?? "").trim();
     const pdf = String(made.label?.pdfURL ?? "").trim();
-    if (!num) { const t = "Еконт не върна номер на товарителница."; await setError(sb, orderId, t); return { ok: false, error: t }; }
+    if (!num) { const t = "Еконт не върна номер на товарителница."; await setShipError(sb, shipmentId, t); return { ok: false, error: t }; }
 
-    // Write it down (3 tries: a label that exists in Econt but not here would be made twice later).
     let saved = false;
     for (let i = 0; i < 3 && !saved; i++) {
-      const { data, error } = await sb.from("orders")
-        .update({ econt_label_status: "created", econt_shipment_number: num, econt_label_pdf_url: pdf || null, econt_label_created_at: new Date().toISOString(), econt_label_error: null, econt_label_account: dbOfAccount(account) })
-        .eq("id", orderId).eq("econt_label_status", "pending").select("id");
+      const { data, error } = await sb.from("order_shipments")
+        // a DEMO label is marked as such: it can never make a parcel 'shipped' (promote + hand-over skip it)
+        .update({ econt_label_status: "created", econt_shipment_number: num, econt_label_pdf_url: pdf || null, econt_label_created_at: new Date().toISOString(), econt_label_error: null, econt_label_account: mode === "demo" ? "demo" : dbOfAccount(account) })
+        .eq("id", shipmentId).eq("econt_label_status", "pending").select("id");
       saved = !error && !!data?.length;
       if (!saved && i < 2) await new Promise((r) => setTimeout(r, 400));
     }
     if (!saved) {
-      // Could not record it: take it back out of Econt so a later click does not make a second one.
       await deleteInEcont(account, num).catch(() => null);
       const t = `Товарителница ${num} беше създадена, но не се записа в базата и беше анулирана. Опитай пак.`;
-      await setError(sb, orderId, t);
+      await setShipError(sb, shipmentId, t);
       return { ok: false, error: t };
     }
-
-    // Race: cancelled while we were at Econt -> undo at once.
-    const after = await readOrder(sb, orderId);
+    const after = await readOrder(sb, s0.order_id);
     if (after && after.status !== "confirmed" && after.status !== "shipped") {
-      await cancelEcontLabel(sb, orderId);
+      await cancelShipmentLabel(sb, shipmentId);
       return { ok: false, error: `Поръчката беше отказана, докато се създаваше товарителницата: ${num} е анулирана.` };
     }
     return { ok: true, shipmentNumber: num, pdfUrl: pdf };
   } catch (e) {
     const t = e instanceof EcontCallError ? e.message : `Неочаквана грешка: ${e instanceof Error ? e.message : String(e)}`;
-    await setError(sb, orderId, t);
+    await setShipError(sb, shipmentId, t);
     return { ok: false, error: t };
   }
+}
+
+/** Every parcel of the order (the auto-label on "потвърдена", the bulk button). ok = every parcel has its label. */
+export async function createEcontLabel(sb: SupabaseClient, orderId: number, opts: { retryStale?: boolean } = {}): Promise<LabelResult> {
+  if (labelMode() === "off") return { ok: false, error: "Товарителниците от панела са изключени.", skipped: true };
+  const o = await readOrder(sb, orderId);
+  if (!o) return { ok: false, error: "Поръчката не е намерена." };
+  const blocked = labelBlockReason(o);
+  if (blocked) return { ok: false, error: blocked, skipped: true };
+  const parts = (await ensureShipments(sb, o)).filter((s) => s.status === "pending");
+  if (!parts.length) return { ok: false, error: "Няма пратка за създаване.", skipped: true };
+  const res = [];
+  for (const s of parts) res.push(await createShipmentLabel(sb, s.id, opts));
+  const bad = res.find((r) => !r.ok) as Extract<LabelResult, { ok: false }> | undefined;
+  if (bad) return parts.length > 1 ? { ...bad, error: `${bad.error}${res.some((r) => r.ok) ? " (другата пратка е създадена)" : ""}` } : bad;
+  const okRes = res as Extract<LabelResult, { ok: true }>[];
+  return { ok: true, shipmentNumber: okRes.map((r) => r.shipmentNumber).join(" + "), pdfUrl: okRes[0].pdfUrl, already: okRes.every((r) => r.already) };
 }
 
 // ── Cancel ──────────────────────────────────────────────────────────────────
@@ -276,48 +303,76 @@ async function acceptedByEcont(account: EcontAccount, num: string): Promise<bool
 
 export type CancelResult = { ok: boolean; message: string; state: "cancelled" | "none" | "accepted" | "error" };
 
-/** Delete the order's label in Econt (only while Econt has not taken the parcel) and mark it 'cancelled'. */
-export async function cancelEcontLabel(sb: SupabaseClient, orderId: number): Promise<CancelResult> {
-  const o = await readOrder(sb, orderId);
-  if (!o || !o.econt_shipment_number || o.econt_label_status !== "created") return { ok: true, message: "", state: "none" };
-  if (labelMode() === "off") return { ok: false, message: `Поръчката има товарителница ${o.econt_shipment_number}: анулирай я ръчно в Еконт.`, state: "error" };
-  const account = await accountOfLabel(sb, o);
-  const num = o.econt_shipment_number;
+/** The account a parcel's label was made from ('demo' = Econt demo: only cancellable in demo mode, never shipped). */
+async function accountOfShipment(sb: SupabaseClient, o: LabelRow, s: ShipmentRow): Promise<EcontAccount> {
+  if (s.econt_label_account) return accountOfDb(s.econt_label_account === "demo" ? "lr" : s.econt_label_account);
+  const group = senderGroupOfShipment(o, s.ship_group);
+  if (group === "chronobg") return "chronobg";
+  return accountOfDb((await readSender(sb, group))?.econt_account);
+}
+
+/** Delete ONE parcel's label in Econt (only while Econt has not taken it) and mark it 'cancelled'. */
+export async function cancelShipmentLabel(sb: SupabaseClient, shipmentId: number): Promise<CancelResult> {
+  const s = await readShipment(sb, shipmentId);
+  if (!s || !s.econt_shipment_number || s.econt_label_status !== "created") return { ok: true, message: "", state: "none" };
+  const num = s.econt_shipment_number;
+  if (labelMode() === "off") return { ok: false, message: `Пратката има товарителница ${num}: анулирай я ръчно в Еконт.`, state: "error" };
+  if (s.econt_label_account === "demo" && labelMode() !== "demo") {
+    // a demo label never reached the real Econt: just drop it
+    await sb.from("order_shipments").update({ econt_label_status: "cancelled", econt_label_error: null }).eq("id", shipmentId).eq("econt_label_status", "created");
+    return { ok: true, message: `Демо товарителница ${num} е махната.`, state: "cancelled" };
+  }
+  const o = await readOrder(sb, s.order_id);
+  const account = await accountOfShipment(sb, o ?? ({ id: s.order_id } as LabelRow), s);
   try {
     const accepted = await acceptedByEcont(account, num);
     if (accepted) {
       const t = `Пратка ${num} вече е приета от Еконт: не може да се анулира автоматично. Спри я в Еконт.`;
-      await sb.from("orders").update({ econt_label_error: t }).eq("id", orderId);
+      await sb.from("order_shipments").update({ econt_label_error: t }).eq("id", shipmentId);
       return { ok: false, message: t, state: "accepted" };
     }
     const del = await deleteInEcont(account, num);
     if (!del.ok) {
       const t = `Анулирането на ${num} в Еконт не успя: ${del.error}`;
-      await sb.from("orders").update({ econt_label_error: t }).eq("id", orderId);
+      await sb.from("order_shipments").update({ econt_label_error: t }).eq("id", shipmentId);
       return { ok: false, message: t, state: "error" };
     }
-    await sb.from("orders").update({ econt_label_status: "cancelled", econt_label_error: null }).eq("id", orderId).eq("econt_label_status", "created");
+    await sb.from("order_shipments").update({ econt_label_status: "cancelled", econt_label_error: null }).eq("id", shipmentId).eq("econt_label_status", "created");
     return { ok: true, message: `Товарителница ${num} е анулирана в Еконт.`, state: "cancelled" };
   } catch (e) {
     const t = `Анулирането на ${num} не успя: ${e instanceof Error ? e.message : String(e)}`;
-    await sb.from("orders").update({ econt_label_error: t }).eq("id", orderId);
+    await sb.from("order_shipments").update({ econt_label_error: t }).eq("id", shipmentId);
     return { ok: false, message: t, state: "error" };
   }
 }
 
-// ── Label accepted by Econt -> order shipped (the cron and the "check" button) ──
+/** Every parcel label of the order (the order was cancelled). */
+export async function cancelEcontLabel(sb: SupabaseClient, orderId: number): Promise<CancelResult> {
+  const parts = ((await readShipments(sb, [orderId])).get(orderId) ?? []).filter((s) => s.econt_label_status === "created");
+  if (!parts.length) return { ok: true, message: "", state: "none" };
+  const res: CancelResult[] = [];
+  for (const s of parts) res.push(await cancelShipmentLabel(sb, s.id));
+  const bad = res.find((r) => !r.ok);
+  return bad ?? { ok: true, message: res.map((r) => r.message).filter(Boolean).join(" "), state: "cancelled" };
+}
 
-/** A confirmed order whose panel label Econt has physically accepted becomes 'shipped' with that AWB (no phone guessing). */
+// ── Label accepted by Econt -> parcel shipped (the cron and the "check" button) ──
+
+/** A parcel whose LIVE label Econt has physically accepted becomes 'shipped'; the order follows once every parcel is out. */
 export async function promoteAcceptedLabels(sb: SupabaseClient): Promise<number> {
-  if (labelMode() === "off") return 0;
-  const { data, error } = await sb.from("orders").select("*").eq("status", "confirmed").eq("econt_label_status", "created").not("econt_shipment_number", "is", null);
+  if (labelMode() !== "live") return 0;   // demo labels never ship anything
+  const { data, error } = await sb.from("order_shipments").select("*").eq("status", "pending").eq("econt_label_status", "created").not("econt_shipment_number", "is", null);
   if (error || !data?.length) return 0;
   let n = 0;
-  for (const o of data as LabelRow[]) {
-    const num = String(o.econt_shipment_number);
-    if (await acceptedByEcont(await accountOfLabel(sb, o), num)) {
-      const { data: up } = await sb.from("orders").update({ tracking_number: num, status: "shipped" }).eq("id", o.id).eq("status", "confirmed").select("id");
-      if (up?.length) n++;
+  for (const raw of data as ShipmentRow[]) {
+    if (raw.econt_label_account === "demo") continue;
+    const o = await readOrder(sb, raw.order_id);
+    if (!o || o.status !== "confirmed") continue;
+    const num = String(raw.econt_shipment_number);
+    if (await acceptedByEcont(await accountOfShipment(sb, o, raw), num)) {
+      const { data: up } = await sb.from("order_shipments").update({ tracking_number: num, status: "shipped", shipped_at: new Date().toISOString() })
+        .eq("id", raw.id).eq("status", "pending").select("id");
+      if (up?.length) { n++; await syncOrderFromShipments(sb, raw.order_id); }
     }
   }
   return n;
@@ -325,13 +380,21 @@ export async function promoteAcceptedLabels(sb: SupabaseClient): Promise<number>
 
 // ── Today's labels: one PDF ─────────────────────────────────────────────────
 
-export async function todaysLabels(sb: SupabaseClient): Promise<LabelRow[]> {
+/** Today's parcel labels, as rows mergeLabelPdfs reads (econt_label_pdf_url; order_ref = the box reference; id = the ORDER id). */
+export async function todaysLabels(sb: SupabaseClient): Promise<(LabelRow & { shipment_id: number; ship_group: string })[]> {
   const today = sofiaDay();
   const from = sofiaMidnight(today).toISOString();
   const to = sofiaMidnight(shiftDay(today, 1)).toISOString();
-  const { data } = await sb.from("orders").select("*").eq("econt_label_status", "created")
+  const { data } = await sb.from("order_shipments").select("*").eq("econt_label_status", "created")
     .gte("econt_label_created_at", from).lt("econt_label_created_at", to).order("econt_label_created_at", { ascending: true });
-  return (data ?? []) as LabelRow[];
+  const rows = (data ?? []) as ShipmentRow[];
+  if (!rows.length) return [];
+  const { data: ords } = await sb.from("orders").select("*").in("id", [...new Set(rows.map((r) => r.order_id))]);
+  const byId = new Map(((ords ?? []) as LabelRow[]).map((o) => [o.id, o]));
+  return rows.flatMap((s) => {
+    const o = byId.get(s.order_id);
+    return o ? [{ ...parcelView(o, s), econt_label_pdf_url: s.econt_label_pdf_url, econt_shipment_number: s.econt_shipment_number, shipment_id: s.id, ship_group: s.ship_group }] : [];
+  });
 }
 
 /** Fetch each label PDF and merge them into one. Returns the merged bytes and the orders whose PDF could not be read. */

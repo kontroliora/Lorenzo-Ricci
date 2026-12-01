@@ -126,6 +126,7 @@ function OrderCard({ o, highlight, onSaved, onToast, preview }: { o: PartnerOrde
       <div className={`px-4 py-3 font-bold text-[15px] ${card ? "bg-green-50 text-green-900 border-b-2 border-green-600" : "bg-orange-50 text-orange-900 border-b-2 border-orange-500"}`}>
         {card ? "✅ ПЛАТЕНО С КАРТА" : `💵 НАЛОЖЕН ПЛАТЕЖ — ${money(o.payment.collect, o.currency)}`}
       </div>
+      {o.mixed && <div data-testid="partner-mixed" className="px-4 py-2 bg-[#fff8e6] text-[#6b4a00] text-[14px] border-b border-[#e8c37a]">{o.mixed}</div>}
       <div className="px-4 pt-3 pb-4">
         <div className="flex items-start justify-between gap-2">
           <div>

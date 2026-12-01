@@ -2,6 +2,10 @@
 
 import { revalidatePath } from "next/cache";
 import { after } from "next/server";
+import { restockOrderOnce, restockParcelOnce, readShipment, syncOrderFromShipments } from "@/lib/shipments";
+import { markOnlyParcelShipped, mirrorOnlyParcel } from "@/lib/econt";
+import { notifyPartnerOnce } from "@/lib/partner/email";
+import { notifyKoko } from "@/lib/koko/email";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { adminDb, getAdminSession } from "@/lib/supabase/admin-db";
 import { applyOfMark } from "@/lib/partner/marks";
@@ -27,15 +31,15 @@ import { lockCheck, CHANGED_JUST_NOW } from "@/lib/order-conflict";
 const ORDERS_PATH = "/lr-panel-v8m3q/orders";
 
 // Fulfillment role: an order hidden from the board (jewelry-only, lib/fulfillment-filter.ts) is "not found" for every action too.
+// Коко (fulfillment) works ONLY from "За пращане днес" (lib/ship-today.ts), which is scoped to HIS parcels. Every action here acts
+// on a whole order (Деивид's parcel of a mixed order included), so since 01.12.2026 they are all refused to him on the server, not
+// only hidden (server actions can be called from any page).
 async function fulfillmentBlock(ids: number[]): Promise<string | null> {
-  const session = await getAdminSession();
-  if (session?.role !== "fulfillment") return null;
-  const want = [...new Set(ids)];
-  if (!want.length) return null;
-  const { data, error } = await (await adminDb()).from("orders").select("id, items, source_site").in("id", want);
-  if (error) return "Поръчката не е намерена.";
-  const rows = (data ?? []) as { items: OrderItem[] | null; source_site: string | null }[];
-  return rows.length === want.length && rows.every(fulfillmentVisible) ? null : "Поръчката не е намерена.";
+  void ids;
+  return (await denyFulfillment()) ? "Нямате достъп до това действие." : null;
+}
+async function denyFulfillment(): Promise<boolean> {
+  return (await getAdminSession())?.role === "fulfillment";
 }
 
 // token: the row's updated_at from lockCheck - the write only lands while nobody changed the order since (optimistic lock).
@@ -101,6 +105,13 @@ async function restockOrderItems(
 }
 
 const HOLDS_STOCK = (status: string) => (RESERVING_STATUSES as readonly string[]).includes(status);
+
+/** The order was cancelled: its parcels that had not left are cancelled too (the labels go through cancelLabels). */
+async function cancelParcelsOf(supabase: SupabaseClient, ids: number[]): Promise<void> {
+  if (!ids.length) return;
+  const { error } = await supabase.from("order_shipments").update({ status: "cancelled" }).in("order_id", ids).eq("status", "pending");
+  if (error && !/order_shipments/.test(error.message)) console.error("[orders] parcels cancel:", error.message);
+}
 
 // ── Romanian orders share this board with the Bulgarian ones. Every action that changes a Romanian order also sends the customer a
 // Romanian e-mail (lib/ro/panel-mail.ts), but only when the order really moves into that state (a repeated click mails nobody) and
@@ -180,7 +191,8 @@ export async function cancelOrder(id: number, category: string, reason: string, 
   const { data: hit, error } = await q.select("id");
   if (error) { console.error("[orders] cancel error:", error.message); return error.message; }
   if (lock.token && !hit?.length) return CHANGED_JUST_NOW;
-  if (b && HOLDS_STOCK(b.status)) await restockOrderItems(supabase, b.items);
+  if (b && HOLDS_STOCK(b.status)) await restockOrderOnce(supabase, id, b.items, (it) => restockOrderItems(supabase, it as OrderItem[]));
+  await cancelParcelsOf(supabase, [id]);
   revalidatePath(ORDERS_PATH);
   const labelMsg = await cancelLabels(supabase, [id]);
   // Romanian customer: cancellation e-mail (wording by category).
@@ -226,7 +238,7 @@ async function cancelPaidCardOrder(
   if (testPayment) patch = { ...patch, cancel_reason: [patch.cancel_reason, "тестово плащане: без връщане на пари, без имейл"].filter(Boolean).join(" · ") };
   const done = await supabase.from("orders").update(patch).eq("id", b.id).in("status", ["new", "confirmed"]).select("id, items");
   if (done.error) { console.error("[orders] cancel after refund failed:", done.error.message); return `Сумата е върната, но отказът не се записа (${done.error.message}). Натисни Откажи отново.`; }
-  if (done.data?.length) await restockOrderItems(supabase, (done.data[0] as { items: OrderItem[] }).items);
+  if (done.data?.length) { await restockOrderOnce(supabase, b.id, (done.data[0] as { items: OrderItem[] }).items, (it) => restockOrderItems(supabase, it as OrderItem[])); await cancelParcelsOf(supabase, [b.id]); }
   revalidatePath(ORDERS_PATH);
   const labelMsg = await cancelLabels(supabase, [b.id]);
   if (testPayment) return labelMsg;   // a test order: the customer (a Romanian test address too) gets no e-mail
@@ -293,8 +305,9 @@ export async function cancelOrders(ids: number[], category: string, reason: stri
   const { error } = await supabase.from("orders").update(patch).in("id", ids);
   if (error) { console.error("[orders] bulk cancel error:", error.message); return error.message; }
   for (const o of before) {
-    if (HOLDS_STOCK(o.status)) await restockOrderItems(supabase, o.items);
+    if (HOLDS_STOCK(o.status)) await restockOrderOnce(supabase, o.id, o.items, (it) => restockOrderItems(supabase, it as OrderItem[]));
   }
+  await cancelParcelsOf(supabase, ids);
   revalidatePath(ORDERS_PATH);
   const labelMsg = await cancelLabels(supabase, ids);
   return joinMsgs(labelMsg, await notifyRo(supabase, before, (st) => st === "cancelled", { kind: "order_cancelled", category }));
@@ -317,7 +330,7 @@ export async function cancelAsDuplicate(id: number): Promise<string | null> {
     .update({ status: "cancelled", cancel_category: "duplicate", cancel_reason: "duplicate" })
     .eq("id", id).in("status", ["new", "confirmed"]).select("id, items");
   if (done.error) { console.error("[orders] cancel-as-duplicate error:", done.error.message); return done.error.message; }
-  if (done.data?.length) await restockOrderItems(supabase, (done.data[0] as { items: OrderItem[] }).items);
+  if (done.data?.length) { await restockOrderOnce(supabase, id, (done.data[0] as { items: OrderItem[] }).items, (it) => restockOrderItems(supabase, it as OrderItem[])); await cancelParcelsOf(supabase, [id]); }
   revalidatePath(ORDERS_PATH);
   return cancelLabels(supabase, [id]);
 }
@@ -383,7 +396,76 @@ export async function shipOrder(id: number, tracking: string, expected?: string 
   if (blocked) return blocked;
   const codBlocked = await codGuard(snap, t);
   if (codBlocked) return codBlocked;
-  return patchOrder(id, { tracking_number: t, status: "shipped" }, lock.token);
+  // a MIXED order has two parcels with two waybills: one number for the whole order would be wrong for one of them
+  const { data: parts } = await (await adminDb()).from("order_shipments").select("id").eq("order_id", id);
+  if ((parts ?? []).length > 1) return "Смесена поръчка (2 пратки): въведи номера на всяка пратка поотделно, в кутията „Пратки“.";
+  const err = await patchOrder(id, { tracking_number: t, status: "shipped" }, lock.token);
+  if (!err) await markOnlyParcelShipped(await adminDb(), id, t);
+  return err;
+}
+
+// ── One PARCEL of a mixed order (owner, 01.12.2026): shipped / delivered / returned / cancelled each on its own. ──
+// The order follows (syncOrderFromShipments): 'shipped' once every live parcel left. A parcel cancelled or returned alone puts back
+// ONLY its own lines, once (restockParcelOnce).
+
+async function parcelForAdmin(shipmentId: number) {
+  if (await denyFulfillment()) return { err: "Нямате достъп до това действие." } as const;
+  const sb = await adminDb();
+  const s = await readShipment(sb, shipmentId);
+  if (!s) return { err: "Пратката не е намерена." } as const;
+  return { sb, s } as const;
+}
+
+export async function shipParcel(shipmentId: number, tracking: string): Promise<string | null> {
+  const p = await parcelForAdmin(shipmentId);
+  if ("err" in p) return p.err ?? null;
+  const t = String(tracking ?? "").replace(/\s+/g, "");
+  if (!t) return "Въведи тракинг номер от Еконт първо";
+  const { data: o } = await p.sb.from("orders").select("status").eq("id", p.s.order_id).maybeSingle();
+  if ((o as { status?: string } | null)?.status !== "confirmed") return "Поръчката не е потвърдена (или е отказана): пратката не се изпраща.";
+  const { data, error } = await p.sb.from("order_shipments").update({ status: "shipped", tracking_number: t, shipped_at: new Date().toISOString() }).eq("id", shipmentId).eq("status", "pending").select("id");
+  if (error) return error.message;
+  if (!data?.length) return "Пратката вече е изпратена или отказана.";
+  await syncOrderFromShipments(p.sb, p.s.order_id);
+  revalidatePath(ORDERS_PATH);
+  return null;
+}
+
+export async function cancelParcel(shipmentId: number): Promise<string | null> {
+  const p = await parcelForAdmin(shipmentId);
+  if ("err" in p) return p.err ?? null;
+  const { data: all } = await p.sb.from("order_shipments").select("id, status").eq("order_id", p.s.order_id);
+  const live = ((all ?? []) as { id: number; status: string }[]).filter((x) => x.status !== "cancelled" && x.id !== shipmentId);
+  if (!live.length) return "Това е единствената пратка: откажи цялата поръчка с „Откажи“.";
+  if (p.s.status !== "pending") return "Пратката вече е изпратена: ако се върне, маркирай я „Върната“.";
+  const { data } = await p.sb.from("order_shipments").update({ status: "cancelled" }).eq("id", shipmentId).eq("status", "pending").select("id");
+  if (!data?.length) return "Пратката е променена междувременно. Презареди.";
+  const { cancelShipmentLabel } = await import("@/lib/econt-shipping");
+  const lab = await cancelShipmentLabel(p.sb, shipmentId);
+  await restockParcelOnce(p.sb, shipmentId, (it) => restockOrderItems(p.sb, it as OrderItem[]));
+  await syncOrderFromShipments(p.sb, p.s.order_id);
+  revalidatePath(ORDERS_PATH);
+  return lab.ok ? null : lab.message;
+}
+
+export async function markParcelReturned(shipmentId: number): Promise<string | null> {
+  const p = await parcelForAdmin(shipmentId);
+  if ("err" in p) return p.err ?? null;
+  const { data } = await p.sb.from("order_shipments").update({ status: "returning" }).eq("id", shipmentId).in("status", ["shipped", "delivered"]).select("id");
+  if (!data?.length) return "Пратката не е изпратена: не може да е върната.";
+  revalidatePath(ORDERS_PATH);
+  return null;
+}
+
+/** "Взех пратката" for ONE parcel: its lines (only) go back to stock, once. */
+export async function markParcelRestocked(shipmentId: number): Promise<string | null> {
+  const p = await parcelForAdmin(shipmentId);
+  if ("err" in p) return p.err ?? null;
+  const { data } = await p.sb.from("order_shipments").update({ status: "restocked" }).eq("id", shipmentId).eq("status", "returning").select("id");
+  if (!data?.length) return "Пратката не е в „връща се“.";
+  const done = await restockParcelOnce(p.sb, shipmentId, (it) => restockOrderItems(p.sb, it as OrderItem[]));
+  revalidatePath(ORDERS_PATH);
+  return done ? null : "Вече е получена — наличността не се вдига втори път.";
 }
 
 // Ship a Romanian order: AWB of the Romanian courier (typed in by hand) + optional tracking link, then the customer's Romanian
@@ -459,6 +541,7 @@ export async function markCompleted(id: number, expected?: string | null): Promi
     completed_source: "manual",
   }, lock.token);
   if (err) return err;
+  await mirrorOnlyParcel(supabase, id, { status: "delivered", delivered_at: new Date().toISOString() });
   return notifyRo(supabase, before, (st) => st === "completed", { kind: "order_delivered" });
 }
 
@@ -477,6 +560,7 @@ export async function markReturned(id: number, expected?: string | null): Promis
     ({ error } = await supabase.from("orders").update({ status: "returned" }).eq("id", id)); // pre-migration
   }
   if (error) { console.error("[orders] return error:", error.message); return error.message; }
+  await mirrorOnlyParcel(supabase, id, { status: "returning" });
   revalidatePath(ORDERS_PATH);
   const mailWarning = await notifyRo(supabase, before, isReturn, { kind: "order_returned" });
   // The panel never refunds a SHIPPED card order by itself: the money is returned by hand in Stripe. Say so right here.
@@ -619,6 +703,7 @@ export async function clearComplaint(id: number): Promise<string | null> {
 // orders. Sure matches (unique phone + amount + date) are auto-filled; uncertain
 // ones are returned for one-click confirmation. Uses the admin's own session.
 export async function matchTracking(): Promise<{ ok: boolean; message: string; result?: MatchResult }> {
+  if (await denyFulfillment()) return { ok: false, message: "Нямате достъп до това действие." };
   const supabase = await adminDb();
   try {
     const promoted = await promoteAcceptedLabels(supabase).catch(() => 0);   // panel labels Econt has taken -> shipped
@@ -666,6 +751,7 @@ export async function confirmMatch(orderId: number, awb: string): Promise<string
 // admin's own session (works without the service-role key). Only completes
 // orders Econt actually reports delivered, so it's still tamper-proof.
 export async function checkEcontStatuses(): Promise<{ ok: boolean; message: string }> {
+  if (await denyFulfillment()) return { ok: false, message: "Нямате достъп до това действие." };
   const supabase = await adminDb();
   try {
     const r = await reconcileShippedOrders(supabase);
@@ -735,6 +821,7 @@ export type ManualOrderInput = {
 };
 
 export async function createManualOrder(input: ManualOrderInput): Promise<{ ok: boolean; message: string; ref?: string }> {
+  if (await denyFulfillment()) return { ok: false, message: "Нямате достъп до това действие." };
   const name = input.name.trim();
   const phone = input.phone.trim();
   if (name.length < 2)                      return { ok: false, message: "Въведи две имена" };
@@ -819,6 +906,12 @@ export async function createManualOrder(input: ManualOrderInput): Promise<{ ok: 
     return { ok: false, message: error.message };
   }
   revalidatePath(ORDERS_PATH);
+  // Hand-made orders (and "Създай подобна", which comes through here) tell Деивид / Коко about THEIR part too, once each
+  // (the claims on partner_email_sent_at / koko_email_sent_at). Was missing for manual orders before 01.12.2026.
+  if (!freeReplacement || lines.length) {
+    after(() => notifyPartnerOnce(ref).then(() => undefined));
+    after(() => notifyKoko(ref).then(() => undefined));
+  }
   return { ok: true, message: `Създадена ${ref}`, ref };
 }
 

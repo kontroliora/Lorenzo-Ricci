@@ -51,7 +51,7 @@ export async function notifyPaid(order: OrderRow, meta: Record<string, string> =
     const data: RoOrderEmailData = {
       orderRef: order.order_ref,
       customer: { name, phone: String(order.phone ?? ""), email, city: String(order.city ?? ""), address: String(order.address ?? ""), postCode: String(order.post_code ?? ""), notes: String(order.notes ?? "") },
-      items: items.map((i) => ({ name: i.name, sku: i.sku, quantity: i.quantity ?? i.qty ?? 1, price: i.price })),
+      items: items.map((i) => ({ name: i.name, sku: i.sku, slug: (i as { slug?: string }).slug, gift: (i as { gift?: boolean }).gift, quantity: i.quantity ?? i.qty ?? 1, price: i.price })),
       subtotal: Number(order.subtotal ?? 0),
       // the order stores goods AFTER the set discount; the discount itself is what the lines add up to above that
       discount: Math.max(0, items.reduce((s, i) => s + Number(i.price ?? 0) * Number(i.quantity ?? i.qty ?? 1), 0) - Number(order.subtotal ?? 0)),

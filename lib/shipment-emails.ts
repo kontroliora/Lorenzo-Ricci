@@ -23,7 +23,14 @@ export interface ShipmentEmailData {
   officeName?: string; // Econt storageOfficeName - WHICH office holds the parcel (reminders)
   paid?: boolean;     // paid by card in advance: nothing is collected on delivery
   atOffice?: boolean; // Email 1 only: the parcel already waits at the Econt office (officeName then = "name, address")
+  partNote?: string;  // a MIXED order (two parcels, lib/shipment-split.ts): "Това е пратка 1 от 2 ..."; the total is then this parcel's
 }
+
+/** The line of a two-parcel order (01.12.2026): which parcel this e-mail is about. */
+export function partNoteOf(n: 1 | 2): string {
+  return `Поръчката Ви пристига в 2 отделни пратки. Това е пратка ${n} от 2, със свой номер за проследяване; другата пристига отделно.`;
+}
+const partNoteHtml = (d: ShipmentEmailData) => (d.partNote ? `<p style="margin:-12px 0 24px;color:#7a5c1e;font-size:14px;line-height:1.7">${d.partNote}</p>` : "");
 
 export const shipmentSubjects = {
   shipped: (ref: string) => `Поръчка ${ref} е изпратена – Lorenzo Ricci`,
@@ -107,12 +114,13 @@ export function buildShippedEmail(d: ShipmentEmailData): string {
   return shell(d, preheader, `
   <p style="margin:0 0 6px;font-family:Georgia,serif;font-size:22px;color:${NAVY}">Здравейте, ${d.firstName},</p>
   <p style="margin:0 0 24px;color:#666;font-size:14px;line-height:1.7">${intro}</p>
+  ${partNoteHtml(d)}
   ${DIV}${LABEL("Поръчка " + d.ref)}
   <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
     <tbody>${itemRows}</tbody>
     <tfoot><tr>
       <td colspan="2" style="padding:16px 0 0;vertical-align:bottom">
-        <span style="font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:#888">Обща сума</span><br>
+        <span style="font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:#888">${d.partNote ? "Сума за тази пратка" : "Обща сума"}</span><br>
         <span style="font-size:10px;color:#aaa">${d.paid ? "платено с карта" : "наложен платеж"}</span>
       </td>
       <td style="padding:16px 0 0;text-align:right;vertical-align:bottom;white-space:nowrap;font-family:Georgia,serif;font-size:17px;color:${NAVY};font-weight:700">${d.currency}${d.total}</td>
@@ -132,7 +140,7 @@ export function buildReminderOfficeEmail(d: ShipmentEmailData): string {
   <p style="margin:0 0 6px;font-family:Georgia,serif;font-size:22px;color:${NAVY}">Здравейте, ${d.firstName},</p>
   <p style="margin:0 0 16px;color:#666;font-size:14px;line-height:1.7">Вашата пратка от Lorenzo Ricci Ви очаква в офис на Еконт${office}. Съгласно условията на куриера, тя се съхранява до 7 дни от пристигането, след което се изпраща обратно към нас.</p>
   <p style="margin:0 0 24px;color:#666;font-size:14px;line-height:1.7">Ако не успеете да я вземете в оставащите дни, поръчката ще бъде анулирана.</p>
-  ${DIV}${refBlock(d, true)}${trackButton(d)}
+  ${partNoteHtml(d)}${DIV}${refBlock(d, true)}${trackButton(d)}
   <p style="margin:18px 0 0;color:#666;font-size:14px;line-height:1.7">Оставаме на разположение при въпроси на info@lorenzo-ricci.com. Ако вече сте получили пратката, моля не обръщайте внимание на това съобщение.</p>`);
 }
 
@@ -143,6 +151,6 @@ export function buildReminderDoorEmail(d: ShipmentEmailData): string {
   <p style="margin:0 0 6px;font-family:Georgia,serif;font-size:22px;color:${NAVY}">Здравейте, ${d.firstName},</p>
   <p style="margin:0 0 16px;color:#666;font-size:14px;line-height:1.7">Опитахме да доставим Вашата пратка от Lorenzo Ricci на посочения адрес, но не успяхме да Ви открием. Пратката вече Ви очаква в офис на Еконт${office} и се съхранява до 7 дни, след което се изпраща обратно към нас.</p>
   <p style="margin:0 0 24px;color:#666;font-size:14px;line-height:1.7">Ако не успеете да я вземете в оставащите дни, поръчката ще бъде анулирана.</p>
-  ${DIV}${refBlock(d, true)}${trackButton(d)}
+  ${partNoteHtml(d)}${DIV}${refBlock(d, true)}${trackButton(d)}
   <p style="margin:18px 0 0;color:#666;font-size:14px;line-height:1.7">Оставаме на разположение при въпроси на info@lorenzo-ricci.com.</p>`);
 }

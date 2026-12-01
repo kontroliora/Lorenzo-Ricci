@@ -8,12 +8,12 @@
 import { revalidatePath } from "next/cache";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { adminDb, getAdminSession } from "@/lib/supabase/admin-db";
-import { fulfillmentVisible } from "@/lib/fulfillment-filter";
 import { getOfficeList } from "@/lib/econt-offices";
 import { isRoOrder } from "@/lib/market";
 import {
-  createEcontLabel, cancelEcontLabel, labelMode, todaysLabels, mergeLabelPdfs, type LabelRow,
+  createEcontLabel, cancelEcontLabel, createShipmentLabel, cancelShipmentLabel, labelMode, todaysLabels, mergeLabelPdfs, type LabelRow,
 } from "@/lib/econt-shipping";
+import { readShipment } from "@/lib/shipments";
 import type { OrderItem } from "@/lib/orders";
 import { SENDER_GROUPS, type SenderGroup, type SenderRow, type DbAccount } from "@/lib/econt-shipping-core";
 
@@ -22,11 +22,11 @@ const ORDERS_PATH = "/lr-panel-v8m3q/orders";
 async function scopeBlock(ids: number[]): Promise<string | null> {
   const session = await getAdminSession();
   if (!session) return "Нямате достъп (влезте отново в панела).";
-  if (session.role !== "fulfillment" || !ids.length) return null;
-  const { data, error } = await (await adminDb()).from("orders").select("id, items, source_site").in("id", [...new Set(ids)]);
-  if (error) return "Поръчката не е намерена.";
-  const rows = (data ?? []) as { items: OrderItem[] | null; source_site: string | null }[];
-  return rows.length === new Set(ids).size && rows.every(fulfillmentVisible) ? null : "Поръчката не е намерена.";
+  // Коко (fulfillment) works ONLY from "За пращане днес" (lib/ship-today.ts, scoped to his parcels): the board's label actions
+  // would act on whole orders, Деивид's parcel included, so they are refused to him here on the server (01.12.2026).
+  if (session.role === "fulfillment") return "Нямате достъп до това действие.";
+  void ids;
+  return null;
 }
 
 async function logAction(sb: SupabaseClient, orderId: number, what: string, detail: string): Promise<void> {
@@ -61,7 +61,7 @@ export async function cancelLabel(id: number): Promise<{ ok: boolean; message: s
 }
 
 /** CHRONOBG office not recognised -> chosen by hand from Econt's list, then the label is made again. */
-export async function setLabelOffice(id: number, code: string): Promise<{ ok: boolean; message: string }> {
+export async function setLabelOffice(id: number, code: string, andCreate = true): Promise<{ ok: boolean; message: string }> {
   { const denied = await scopeBlock([id]); if (denied) return { ok: false, message: denied }; }
   const list = await getOfficeList();
   const office = list?.offices.find((o) => o.c === String(code).trim());
@@ -69,7 +69,7 @@ export async function setLabelOffice(id: number, code: string): Promise<{ ok: bo
   const sb = await adminDb();
   const { error } = await sb.from("orders").update({ econt_office_code: office.c }).eq("id", id);
   if (error) return { ok: false, message: error.message };
-  return createLabel(id, true);
+  return andCreate ? createLabel(id, true) : { ok: true, message: "" };
 }
 
 /** Office list for the manual pick (only the cities the order names first, then all - the picker filters client-side). */
@@ -87,11 +87,55 @@ export async function officeChoices(city: string | null): Promise<{ c: string; n
 export async function labelPdf(id: number): Promise<{ ok: boolean; url?: string; message?: string }> {
   { const denied = await scopeBlock([id]); if (denied) return { ok: false, message: denied }; }
   const sb = await adminDb();
-  const { data } = await sb.from("orders").select("econt_shipment_number, econt_label_pdf_url, econt_label_status").eq("id", id).maybeSingle();
+  const { data } = await sb.from("order_shipments").select("econt_shipment_number, econt_label_pdf_url, econt_label_status").eq("order_id", id).eq("econt_label_status", "created").limit(1).maybeSingle();
   const row = data as { econt_shipment_number?: string; econt_label_pdf_url?: string; econt_label_status?: string } | null;
   if (!row?.econt_label_pdf_url || row.econt_label_status !== "created") return { ok: false, message: "Няма PDF на товарителница." };
   await logAction(sb, id, "печат", `PDF на ${row.econt_shipment_number}`);
   return { ok: true, url: row.econt_label_pdf_url };
+}
+
+// ── One PARCEL (a mixed order has two: Коко's and Деивид's, each with its own label) ──
+
+async function parcelOrderId(shipmentId: number): Promise<number | null> {
+  const s = await readShipment(await adminDb(), shipmentId);
+  return s?.order_id ?? null;
+}
+
+export async function createParcelLabel(shipmentId: number, retry = false): Promise<{ ok: boolean; message: string }> {
+  if (labelMode() === "off") return { ok: false, message: offMsg };
+  const oid = await parcelOrderId(shipmentId);
+  if (!oid) return { ok: false, message: "Пратката не е намерена." };
+  { const denied = await scopeBlock([oid]); if (denied) return { ok: false, message: denied }; }
+  const r = await createShipmentLabel(await adminDb(), shipmentId, { retryStale: retry });
+  revalidatePath(ORDERS_PATH);
+  return r.ok ? { ok: true, message: r.already ? `Вече има товарителница ${r.shipmentNumber}.` : `Създадена товарителница ${r.shipmentNumber}.` } : { ok: false, message: r.error };
+}
+
+export async function cancelParcelLabel(shipmentId: number): Promise<{ ok: boolean; message: string }> {
+  const oid = await parcelOrderId(shipmentId);
+  if (!oid) return { ok: false, message: "Пратката не е намерена." };
+  { const denied = await scopeBlock([oid]); if (denied) return { ok: false, message: denied }; }
+  const r = await cancelShipmentLabel(await adminDb(), shipmentId);
+  revalidatePath(ORDERS_PATH);
+  return { ok: r.ok, message: r.message || "Няма товарителница за анулиране." };
+}
+
+export async function parcelPdf(shipmentId: number): Promise<{ ok: boolean; url?: string; message?: string }> {
+  const sb = await adminDb();
+  const s = await readShipment(sb, shipmentId);
+  if (!s) return { ok: false, message: "Пратката не е намерена." };
+  { const denied = await scopeBlock([s.order_id]); if (denied) return { ok: false, message: denied }; }
+  if (!s.econt_label_pdf_url || s.econt_label_status !== "created") return { ok: false, message: "Няма PDF на товарителница." };
+  await logAction(sb, s.order_id, "печат", `PDF на ${s.econt_shipment_number}`);
+  return { ok: true, url: s.econt_label_pdf_url };
+}
+
+export async function setParcelOffice(shipmentId: number, code: string): Promise<{ ok: boolean; message: string }> {
+  const oid = await parcelOrderId(shipmentId);
+  if (!oid) return { ok: false, message: "Пратката не е намерена." };
+  const r = await setLabelOffice(oid, code, false);
+  if (!r.ok) return r;
+  return createParcelLabel(shipmentId, true);
 }
 
 // ── All of them ──────────────────────────────────────────────────────────────
@@ -102,15 +146,17 @@ export async function createLabelsForConfirmed(): Promise<{ ok: boolean; message
   const session = await getAdminSession();
   if (!session) return { ok: false, message: "Нямате достъп.", errors: [] };
   const sb = await adminDb();
-  const { data, error } = await sb.from("orders").select("*").eq("status", "confirmed").in("econt_label_status", ["none", "error"]).order("created_at", { ascending: true });
+  // every confirmed order: createEcontLabel makes only the parcels that have no label yet
+  const { data, error } = await sb.from("orders").select("*").eq("status", "confirmed").order("created_at", { ascending: true });
   if (error) return { ok: false, message: error.message, errors: [] };
   let rows = (data ?? []) as (LabelRow & { items: OrderItem[] | null })[];
   rows = rows.filter((o) => !isRoOrder(o) && !o.is_international && !o.excluded_from_stock);
-  if (session.role === "fulfillment") rows = rows.filter(fulfillmentVisible);
+  if (session.role === "fulfillment") return { ok: false, message: "Нямате достъп до това действие.", errors: [] };
   let ok = 0;
   const errors: { ref: string; error: string }[] = [];
   for (const o of rows) {
     const r = await createEcontLabel(sb, o.id);
+    if (!r.ok && r.skipped && /Няма пратка за създаване/.test(r.error)) continue;   // every parcel already has its label
     if (r.ok) ok++;
     else errors.push({ ref: o.order_ref ?? `#${o.id}`, error: r.error });
   }
@@ -124,7 +170,7 @@ export async function todaysLabelsPdf(): Promise<{ ok: boolean; message: string;
   if (!session) return { ok: false, message: "Нямате достъп.", links: [] };
   const sb = await adminDb();
   let rows = await todaysLabels(sb);
-  if (session.role === "fulfillment") rows = rows.filter((o) => fulfillmentVisible(o as { items?: OrderItem[] | null; source_site?: string | null }));
+  if (session.role === "fulfillment") return { ok: false, message: "Нямате достъп до това действие.", links: [] };
   if (!rows.length) return { ok: false, message: "Днес няма създадени товарителници.", links: [] };
   const { pdf, failed } = await mergeLabelPdfs(rows);
   for (const o of rows) await logAction(sb, o.id, "печат", failed.includes(o) ? "общ PDF (линк)" : "общ PDF за деня");

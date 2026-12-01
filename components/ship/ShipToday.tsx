@@ -166,6 +166,10 @@ function Parcel({ r, api, disabled, run }: { r: ShipRow; api: ShipApi; disabled:
       <p style={{ margin: 0, fontSize: 19, fontWeight: 800 }}>{r.name}</p>
       <p style={{ margin: "4px 0 0", fontSize: 16 }}>{r.products.join(", ") || "—"}</p>
       <p style={{ margin: "4px 0 0", fontSize: 15, color: "#6b6456" }}>{r.place}</p>
+      <p style={{ margin: "4px 0 0", fontSize: 16, fontWeight: 700 }} data-testid="parcel-cod">
+        {r.paidByCard ? "Платено с карта: без наложен платеж" : `Наложен платеж: €${r.cod.toFixed(2)}`}
+      </p>
+      {r.mixed && <p data-testid="parcel-mixed" style={{ margin: "6px 0 0", fontSize: 15, padding: "6px 10px", borderRadius: 8, background: "#fff4d6", border: "1px solid #e8c37a", color: "#6b4a00" }}>{r.mixed}</p>}
       <div style={{ marginTop: 10, fontSize: 16, fontWeight: 700 }}>
         {r.state === "created" && <span style={{ color: "#27500a" }}>Товарителница {r.number}{r.printed ? " · принтирана" : " · за принтиране"}</span>}
         {r.state === "none" && <span style={{ color: "#6b6456" }}>Няма товарителница</span>}

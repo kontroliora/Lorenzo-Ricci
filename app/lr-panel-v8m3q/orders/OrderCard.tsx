@@ -35,6 +35,7 @@ import { DuplicateStrip, DUP_BG, DUP_BORDER } from "./DuplicateStrip";
 import { hasJewelleryLines } from "@/lib/fulfillment-filter";
 import { actionText, actionLine, whoName, shortWhen } from "@/lib/admin-names";
 import { LabelBox } from "./LabelBox";
+import { ParcelsBox } from "./ParcelsBox";
 
 const STATUS_BADGE: Record<string, { label: string; bg: string; fg: string }> = {
   new:       { label: "Нова · за обаждане", bg: "#412402", fg: "#FAC775" },
@@ -276,7 +277,12 @@ export function OrderCard({
       {!excluded && !readOnly && <RiskPanel order={order} risk={risk} role={role} extConfigured={extConfigured} onFocusOrder={onFocusOrder} onNotice={onNotice} />}
 
       {/* Econt label: number, print, status, error + retry (every role that sees the order) */}
-      {labelsMode !== "off" && !ro && !order.is_international && <LabelBox order={order} mode={labelsMode} onNotice={onNotice} />}
+      {/* parcels (01.12.2026): a mixed order always shows its two parcels; a one-parcel order its label box while labels are on */}
+      {(order.shipments?.length ?? 0) > 1
+        ? <ParcelsBox order={order} mode={labelsMode} onNotice={onNotice} />
+        : labelsMode !== "off" && !ro && !order.is_international && ((order.shipments?.length ?? 0) === 1
+          ? <ParcelsBox order={order} mode={labelsMode} onNotice={onNotice} />
+          : <LabelBox order={order} mode={labelsMode} onNotice={onNotice} />)}
 
       {/* Repeat orders of this customer (badge + banner + group) */}
       {dupHere && dup && <DuplicateStrip group={dup} currentIds={[order.id]} onFocusOrder={onFocusOrder ?? (() => {})} onNotice={onNotice} />}

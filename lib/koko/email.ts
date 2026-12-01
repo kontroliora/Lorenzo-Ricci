@@ -5,8 +5,12 @@
 // WHO: an order with at least one "main" line - anything that is NOT a women's-collection piece (watches, crocodile leather, men's
 // jewellery, cardholders ...). The same isCollectionLine as the partner and as Коко's panel view (lib/fulfillment-filter.ts), so a mixed
 // order goes to BOTH (he ships it), an order of women's jewellery only goes to the partner only. Fake / test orders get nothing.
-// WHAT: products and quantities (gifts too), name, phone, office / address, cash on delivery or paid by card, the amount to collect, and a
-// button to the order in the panel. NEVER revenue, profit, ROAS or other figures. Never throws: the order is saved either way.
+// WHAT: HIS PARCEL only (lib/shipment-split.ts, 01.12.2026): his products and quantities (gifts too), name, phone, office / address,
+// cash on delivery or paid by card, the amount HIS parcel collects (the €5 delivery is on his), "Смесена поръчка — другата част се праща
+// отделно" when Деивид ships the rest, and a button to the order in the panel. Never Деивид's lines or amount; never revenue, profit,
+// ROAS or other figures. Never throws: the order is saved either way.
+// ONCE per order: the claim on orders.koko_email_sent_at (supabase/order_shipments.sql) before sending; before that column exists
+// it is sent without the claim, as it always was (the callers fire once per order).
 import { EMAIL_IVORY, EMAIL_NAVY, emailHead, emailHeaderRow, goldButton } from "../email-layout";
 import { SITE_ORIGIN } from "../meta-capi";
 import { supabaseAdmin } from "../supabase-admin";
@@ -63,6 +67,7 @@ export function buildKokoOrderEmail(v: PartnerOrderView): string {
   <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">${emailHeaderRow(600)}</table>
   <div style="padding:8px 20px 24px">
    ${badge}
+   ${v.mixed ? `<div data-testid="koko-mixed" style="background:#fff8e6;border:1px solid #e8c37a;color:#6b4a00;padding:10px 14px;font-size:15px;margin-top:8px">${esc(v.mixed)}</div>` : ""}
    <p style="margin:18px 0 6px;font-size:13px;color:#6b6456">Поръчка <strong style="color:${EMAIL_NAVY}">${esc(v.ref)}</strong> · ${esc(fmtDate(v.createdAt))}</p>
    <table style="width:100%;border-collapse:collapse;font-size:15px;margin:8px 0 20px">
     ${row("Клиент", esc(v.name || "-"), true)}
@@ -82,7 +87,7 @@ export function buildKokoOrderEmail(v: PartnerOrderView): string {
 </body></html>`;
 }
 
-export type KokoNotifyResult = "sent" | KokoSkip | "no-address" | "not-found" | "failed";
+export type KokoNotifyResult = "sent" | KokoSkip | "no-address" | "not-found" | "already-sent" | "failed";
 
 /**
  * Коко's e-mail of one saved order. Reads the SAVED row (a card order is checked for PAID here as well). Never throws; a failure
@@ -91,7 +96,10 @@ export type KokoNotifyResult = "sent" | KokoSkip | "no-address" | "not-found" | 
 export async function notifyKoko(ref: string, opts: { to?: string[] } = {}): Promise<KokoNotifyResult> {
   try {
     const to = opts.to ?? [(process.env[KOKO_ENV] ?? "").trim()].filter(Boolean);
-    const { data: row, error } = await supabaseAdmin().from("orders").select(`${PARTNER_ORDER_COLUMNS}, excluded_from_stock, notes`).eq("order_ref", ref).maybeSingle();
+    const sb = supabaseAdmin();
+    let { data: row, error } = await sb.from("orders").select(`${PARTNER_ORDER_COLUMNS}, excluded_from_stock, notes, koko_email_sent_at`).eq("order_ref", ref).maybeSingle();
+    const claimable = !error;
+    if (error && /koko_email_sent_at/.test(error.message)) ({ data: row, error } = await sb.from("orders").select(`${PARTNER_ORDER_COLUMNS}, excluded_from_stock, notes`).eq("order_ref", ref).maybeSingle());
     if (error) throw new Error(`orders: ${error.message}`);
     if (!row) return "not-found";
     const skip = kokoSkipReason(row as Row);
@@ -100,8 +108,20 @@ export async function notifyKoko(ref: string, opts: { to?: string[] } = {}): Pro
       console.warn(`[koko] ${KOKO_ENV} not set - no e-mail for ${ref}`);
       return "no-address";
     }
-    const v = partnerView(row as Row);
-    await sendWithRetry({ to, subject: kokoSubject(v), html: buildKokoOrderEmail(v) });
+    if (claimable && !opts.to) {
+      if ((row as Row).koko_email_sent_at) return "already-sent";
+      const claim = await sb.from("orders").update({ koko_email_sent_at: new Date().toISOString() }).eq("order_ref", ref).is("koko_email_sent_at", null).select("order_ref");
+      if (claim.error) throw new Error(`claim: ${claim.error.message}`);
+      if (!claim.data?.length) return "already-sent";
+    }
+    const v = partnerView(row as Row, undefined, undefined, "fulfillment");
+    try {
+      await sendWithRetry({ to, subject: kokoSubject(v), html: buildKokoOrderEmail(v) });
+    } catch (e) {
+      // not sent: give the claim back, so a later call may try again
+      if (claimable && !opts.to) await sb.from("orders").update({ koko_email_sent_at: null }).eq("order_ref", ref);
+      throw e;
+    }
     return "sent";
   } catch (e) {
     console.error("[koko] e-mail failed:", ref, e instanceof Error ? e.message : e);

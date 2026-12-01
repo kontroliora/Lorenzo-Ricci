@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { isOwner } from "@/lib/admin-auth";
 import { revalidatePath, revalidateTag } from "next/cache";
 import { getCatalogProductBySlug } from "@/lib/products"; // admin: any product of the catalogue, on the shelf or not
 import { supabaseAdmin } from "@/lib/supabase-admin";
@@ -54,6 +55,8 @@ type Body =
   | { slug: string; action: "remove" };
 
 export async function POST(req: NextRequest) {
+  // Owner only, checked in the handler itself (01.12.2026): prices / discounts are never changed by another role.
+  if (!(await isOwner())) return NextResponse.json({ ok: false, error: "Forbidden" }, { status: 403 });
   const body = (await req.json()) as Partial<Body>;
   const { slug, action } = body;
   if (!slug || (action !== "apply" && action !== "remove")) {

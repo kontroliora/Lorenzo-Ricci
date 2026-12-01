@@ -82,6 +82,7 @@ export type AdminOrder = {
   raw_payload?: object | null;          // original webhook body
   updated_at?: string | null;           // bumped by trg_enforce_tracking on every change: the optimistic-lock token (lib/order-conflict.ts)
   // Econt label made from the panel (supabase/econt_labels.sql). Undefined until that migration runs.
+  shipments?: ParcelView[];   // the order's parcels (order_shipments, lib/shipments.ts): 1, or 2 for a mixed order
   econt_shipment_number?: string | null;
   econt_label_pdf_url?: string | null;
   econt_label_status?: "none" | "pending" | "created" | "error" | "cancelled" | null;
@@ -264,3 +265,11 @@ export async function getStatusLog(orderIds: number[], refsById?: Record<number,
   }
   return map;
 }
+
+/** One parcel as the owner's board shows it (lib/shipments.ts ShipmentRow + whether the order's money is already in Stripe). */
+export type ParcelView = {
+  id: number; ship_group: "partner" | "fulfillment"; items: OrderItem[]; cod_amount: number; shipping_amount: number; goods_amount: number; mixed: boolean;
+  status: string; return_kind?: string | null; tracking_number?: string | null;
+  econt_shipment_number?: string | null; econt_label_status?: string | null; econt_label_error?: string | null; econt_label_account?: string | null;
+  paid: boolean;
+};

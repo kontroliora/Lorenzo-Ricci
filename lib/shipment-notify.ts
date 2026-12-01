@@ -12,7 +12,7 @@ import { getOfficeList, type OfficeList } from "./econt-offices";
 import { currentNameBg } from "./email-names";
 import {
   buildShippedEmail, buildReminderOfficeEmail, buildReminderDoorEmail,
-  shipmentSubjects, trackPageUrl, type ShipmentEmailData, type ShipmentItem,
+  shipmentSubjects, trackPageUrl, partNoteOf, type ShipmentEmailData, type ShipmentItem,
 } from "./shipment-emails";
 
 const FROM = "Lorenzo Ricci <info@lorenzo-ricci.com>";
@@ -85,10 +85,48 @@ async function officeText(code: string | null, name: string): Promise<string> {
   return [office.n, office.a].filter(Boolean).join(", ");
 }
 
-// ── EMAIL 1 — ship confirmation. Sends for every shipped order that Econt has
+// ── Who an e-mail is about: the ORDER (an order without parcel rows: before supabase/order_shipments.sql, or never split) or ONE
+// PARCEL of it (order_shipments, 01.12.2026). A mixed order has two parcels with two AWBs: each gets its own Email 1 / Email 2 with
+// its own tracking number, lines and amount. The claim / release / done columns are those of the target's own table.
+type Target = { o: OrderRow & { source_site?: string | null }; table: "orders" | "order_shipments"; id: number; partNote?: string };
+type ParcelDb = { id: number; order_id: number; ship_group: string; items: unknown; goods_amount: number | string; shipping_amount: number | string; cod_amount: number | string; mixed: boolean; tracking_number: string | null };
+
+/** Order ids (of `ids`) that have parcel rows; null = the table is not there yet (then every order is its own target). */
+async function ordersWithParcels(sb: SupabaseClient, ids: number[]): Promise<Set<number> | null> {
+  if (!ids.length) return new Set();
+  const { data, error } = await sb.from("order_shipments").select("order_id").in("order_id", ids);
+  if (error) return null;
+  return new Set((data ?? []).map((r) => Number((r as { order_id: number }).order_id)));
+}
+
+/** Parcels (shipped, with an AWB, not yet e-mailed in `sentCol`) as targets carrying their own lines and amount. */
+async function parcelTargets(sb: SupabaseClient, sentCol: "ship_email_sent_at" | "uncollected_email_sent_at", orderSentCol: "ship_email_sent_at" | "reminder_sent_at"): Promise<Target[]> {
+  const { data, error } = await sb.from("order_shipments").select("id, order_id, ship_group, items, goods_amount, shipping_amount, cod_amount, mixed, tracking_number")
+    .eq("status", "shipped").not("tracking_number", "is", null).is(sentCol, null);
+  if (error || !data?.length) return [];
+  const parcels = data as ParcelDb[];
+  const { data: ords } = await sb.from("orders").select(`${SELECT_PAID}, ${orderSentCol}, is_international, ship_country, lang`).in("id", [...new Set(parcels.map((p) => p.order_id))]);
+  const byId = new Map(((ords ?? []) as (OrderRow & Record<string, unknown>)[]).map((o) => [o.id, o]));
+  const siblings = new Map<number, ParcelDb[]>();
+  for (const p of parcels) siblings.set(p.order_id, [...(siblings.get(p.order_id) ?? []), p]);
+  return parcels.flatMap((p) => {
+    const o = byId.get(p.order_id);
+    if (!o || !o.email || o.is_international) return [];
+    if (!p.mixed && o[orderSentCol]) return [];          // a one-parcel order already e-mailed the old (order-level) way
+    const paid = hasCardMoney(o);
+    const value = Number(p.goods_amount) + Number(p.shipping_amount);
+    return [{
+      o: { ...o, tracking_number: p.tracking_number, items: p.items, total: paid ? value : Number(p.cod_amount), shipping_cost: Number(p.shipping_amount) },
+      table: "order_shipments" as const, id: p.id,
+      ...(p.mixed ? { partNote: partNoteOf(p.ship_group === "partner" ? 2 : 1) } : {}),
+    }];
+  });
+}
+
+// ── EMAIL 1 — ship confirmation. Sends for every shipped order / parcel that Econt has
 // physically accepted (sendTime != null) and hasn't been emailed. NO weekday
 // gate — transactional confirmations go out 7 days a week.
-// Sent once: the order is CLAIMED (ship_email_sent_at set only while still NULL)
+// Sent once: the target is CLAIMED (ship_email_sent_at set only while still NULL)
 // before Resend is called, so the cron and the panel button running at the same
 // moment can never both send. A failed send releases the claim for the next run.
 export async function sendShipConfirmations(sb: SupabaseClient): Promise<{ sent: number; scanned: number }> {
@@ -99,13 +137,19 @@ export async function sendShipConfirmations(sb: SupabaseClient): Promise<{ sent:
     .not("tracking_number", "is", null).not("email", "is", null).neq("email", "")
     .is("ship_email_sent_at", null) as unknown as Q);
   if (error) throw new Error(error.message);
-  const orders = (data ?? []) as OrderRow[];
-  if (!orders.length) return { sent: 0, scanned: 0 };
+  const orderRows = (data ?? []) as OrderRow[];
+  const split = await ordersWithParcels(sb, orderRows.map((o) => o.id));
+  const targets: Target[] = [
+    ...orderRows.filter((o) => !split?.has(o.id)).map((o) => ({ o, table: "orders" as const, id: o.id })),
+    ...(split ? await parcelTargets(sb, "ship_email_sent_at", "ship_email_sent_at") : []),
+  ];
+  if (!targets.length) return { sent: 0, scanned: 0 };
 
-  const statuses = await getRawStatusesFor(orders.map((o) => ({ tracking_number: clean(o.tracking_number), source_site: (o as { source_site?: string | null }).source_site })));
+  const statuses = await getRawStatusesFor(targets.map((t) => ({ tracking_number: clean(t.o.tracking_number), source_site: t.o.source_site })));
   const nowIso = new Date().toISOString();
   let sent = 0;
-  for (const o of orders) {
+  for (const t of targets) {
+    const o = t.o;
     // Both e-mails of this file are the BULGARIAN template: never to a Romanian order (language from the reference/lang signals).
     if (!mayEmail("shipment_shipped", langOf(o), "bg")) continue;
     const raw = statuses.get(clean(o.tracking_number));
@@ -116,29 +160,32 @@ export async function sendShipConfirmations(sb: SupabaseClient): Promise<{ sent:
     // A parcel already waiting at the destination office still gets it: with next-day delivery that is the usual state by the
     // time we look, and skipping it meant the customer never got the tracking number at all. The e-mail then says where it waits.
 
-    const { data: claimed, error: claimErr } = await sb.from("orders").update({ ship_email_sent_at: nowIso })
-      .eq("id", o.id).is("ship_email_sent_at", null).select("id");
-    if (claimErr) { console.error("[ship] claim failed", o.id, claimErr.message); continue; }
+    const { data: claimed, error: claimErr } = await sb.from(t.table).update({ ship_email_sent_at: nowIso })
+      .eq("id", t.id).is("ship_email_sent_at", null).select("id");
+    if (claimErr) { console.error("[ship] claim failed", t.table, t.id, claimErr.message); continue; }
     if (!claimed?.length) continue;                             // another run claimed (and sent) it first
 
-    const d = a.atFinalOffice
+    const base = a.atFinalOffice
       ? { ...toEmailData(o, clean(o.tracking_number), await officeText(a.finalOfficeCode, a.officeName)), atOffice: true }
       : toEmailData(o, clean(o.tracking_number));
+    const d = t.partNote ? { ...base, partNote: t.partNote } : base;
     const { error: e } = await resend.emails.send({ from: FROM, to: [o.email!], replyTo: ORDER_REPLY_TO, subject: shipmentSubjects.shipped(d.ref), html: buildShippedEmail(d) });
     if (e) {
-      console.error("[ship] email failed", o.id, e.message);
-      const { error: relErr } = await sb.from("orders").update({ ship_email_sent_at: null }).eq("id", o.id).eq("ship_email_sent_at", nowIso);
-      if (relErr) console.error("[ship] could not release the claim - order", o.id, "will NOT be retried:", relErr.message);
+      console.error("[ship] email failed", t.table, t.id, e.message);
+      const { error: relErr } = await sb.from(t.table).update({ ship_email_sent_at: null }).eq("id", t.id).eq("ship_email_sent_at", nowIso);
+      if (relErr) console.error("[ship] could not release the claim -", t.table, t.id, "will NOT be retried:", relErr.message);
       continue;
     }
-    const { error: saveErr } = await sb.from("orders").update({ shipped_at: a.shippedAtMs ? new Date(a.shippedAtMs).toISOString() : nowIso }).eq("id", o.id);
-    if (saveErr) console.error("[ship] e-mail sent but shipped_at not saved", o.id, saveErr.message);
+    const shippedAt = a.shippedAtMs ? new Date(a.shippedAtMs).toISOString() : nowIso;
+    const { error: saveErr } = await sb.from(t.table).update({ shipped_at: shippedAt }).eq("id", t.id);
+    if (saveErr) console.error("[ship] e-mail sent but shipped_at not saved", t.table, t.id, saveErr.message);
+    if (t.table === "order_shipments") await sb.from("orders").update({ shipped_at: shippedAt }).eq("id", o.id).is("shipped_at", null);
     sent++;
   }
-  return { sent, scanned: orders.length };
+  return { sent, scanned: targets.length };
 }
 
-// ── EMAIL 2 — single reminder. Weekday gating is the CALLER's job (the cron
+// ── EMAIL 2 — single reminder (per parcel too). Weekday gating is the CALLER's job (the cron
 // skips this on weekends; Email 1 above never does).
 export async function sendReminders(sb: SupabaseClient): Promise<{ sent: number; scanned: number }> {
   const resend = getResend();
@@ -147,14 +194,20 @@ export async function sendReminders(sb: SupabaseClient): Promise<{ sent: number;
     .eq("status", "shipped").eq("is_international", false).not("tracking_number", "is", null).not("email", "is", null).neq("email", "")
     .is("reminder_sent_at", null) as unknown as Q);
   if (error) throw new Error(error.message);
-  const orders = (data ?? []) as OrderRow[];
-  if (!orders.length) return { sent: 0, scanned: 0 };
+  const orderRows = (data ?? []) as OrderRow[];
+  const split = await ordersWithParcels(sb, orderRows.map((o) => o.id));
+  const targets: Target[] = [
+    ...orderRows.filter((o) => !split?.has(o.id)).map((o) => ({ o, table: "orders" as const, id: o.id })),
+    ...(split ? await parcelTargets(sb, "uncollected_email_sent_at", "reminder_sent_at") : []),
+  ];
+  if (!targets.length) return { sent: 0, scanned: 0 };
 
-  const statuses = await getRawStatusesFor(orders.map((o) => ({ tracking_number: clean(o.tracking_number), source_site: (o as { source_site?: string | null }).source_site })));
+  const statuses = await getRawStatusesFor(targets.map((t) => ({ tracking_number: clean(t.o.tracking_number), source_site: t.o.source_site })));
   const now = Date.now();
   const nowIso = new Date(now).toISOString();
   let sent = 0;
-  for (const o of orders) {
+  for (const t of targets) {
+    const o = t.o;
     if (!mayEmail("shipment_reminder", langOf(o), "bg")) continue;
     const raw = statuses.get(clean(o.tracking_number));
     if (!raw) continue;
@@ -173,12 +226,16 @@ export async function sendReminders(sb: SupabaseClient): Promise<{ sent: number;
     const officeCase = a.deliveryType === "office";
     const doorCase = a.deliveryType === "door" && a.deliveryAttemptCount > 0;
     if (!officeCase && !doorCase) continue;
-    const d = toEmailData(o, clean(o.tracking_number), a.officeName);
+    const base = toEmailData(o, clean(o.tracking_number), a.officeName);
+    const d = t.partNote ? { ...base, partNote: t.partNote } : base;
     const html = doorCase ? buildReminderDoorEmail(d) : buildReminderOfficeEmail(d);
+    // claim first (as Email 1): the parcel / order column moves from NULL once, so two runs never both send
+    const col = t.table === "orders" ? "reminder_sent_at" : "uncollected_email_sent_at";
+    const { data: claimed } = await sb.from(t.table).update({ [col]: nowIso }).eq("id", t.id).is(col, null).select("id");
+    if (!claimed?.length) continue;
     const { error: e } = await resend.emails.send({ from: FROM, to: [o.email!], replyTo: ORDER_REPLY_TO, subject: shipmentSubjects.reminder(d.ref), html });
-    if (e) { console.error("[reminder] email failed", o.id, e.message); continue; }
-    await sb.from("orders").update({ reminder_sent_at: nowIso }).eq("id", o.id);
+    if (e) { console.error("[reminder] email failed", t.table, t.id, e.message); await sb.from(t.table).update({ [col]: null }).eq("id", t.id).eq(col, nowIso); continue; }
     sent++;
   }
-  return { sent, scanned: orders.length };
+  return { sent, scanned: targets.length };
 }

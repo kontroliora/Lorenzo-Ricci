@@ -4,24 +4,22 @@
 // CHRONOBG orders are always visible (the partner does not handle them).
 
 import { isCollectionLine } from "./partner/orders";
+import { hasFulfillmentPart, type SplitOrder } from "./shipment-split";
 import type { OrderItem } from "./orders";
 
 type OrderLike = { items?: OrderItem[] | null; source_site?: string | null };
 
 /** True when the fulfillment role may see this order. */
 export function fulfillmentVisible(order: OrderLike): boolean {
-  if ((order.source_site ?? "lorenzo-ricci") === "chronobg") return true;
-  const paid = (order.items ?? []).filter((it) => !it.gift);
-  if (!paid.length) return true; // empty / manual order: visible
-  const jCount = paid.filter(isCollectionLine).length;
-  // Hidden ONLY when every paid line is a collection piece
-  return jCount < paid.length;
+  // the ONE rule (lib/shipment-split.ts, 01.12.2026): Коко has a parcel in it (CHRONOBG and empty / manual orders included)
+  return hasFulfillmentPart(order as SplitOrder);
 }
 
 /** True when the order has at least one paid line that is NOT a women's-collection piece (Коко's goods: watches, leather, men's
  *  jewellery, cardholders ...). The same isCollectionLine; decides Коко's new-order e-mail (lib/koko/email.ts). */
 export function hasMainLines(order: OrderLike): boolean {
-  return (order.items ?? []).some((it) => !it.gift && !isCollectionLine(it));
+  // the ONE rule (lib/shipment-split.ts): the order has a parcel of Коко's (a line that is not of the new women's collection)
+  return (order.items ?? []).length > 0 && hasFulfillmentPart(order as SplitOrder);
 }
 
 /** True when the order contains at least one jewelry line (used for the badge). */

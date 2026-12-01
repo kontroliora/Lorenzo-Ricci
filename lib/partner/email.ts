@@ -47,7 +47,8 @@ export function buildPartnerOrderEmail(v: PartnerOrderView): string {
   const card = v.payment.kind === "card";
   const badge = card
     ? `<div style="background:#e7f6ec;border:2px solid #16a34a;color:#14532d;padding:16px 18px;font-size:18px;font-weight:700;text-align:center">✅ ПЛАТЕНО С КАРТА — не се събира нищо</div>`
-    : `<div style="background:#fff3e0;border:2px solid #ea7a0c;color:#7c2d12;padding:16px 18px;font-size:18px;font-weight:700;text-align:center">💵 НАЛОЖЕН ПЛАТЕЖ — ${esc(money(v.total, v.market))} за събиране</div>`;
+    : `<div style="background:#fff3e0;border:2px solid #ea7a0c;color:#7c2d12;padding:16px 18px;font-size:18px;font-weight:700;text-align:center">💵 НАЛОЖЕН ПЛАТЕЖ — ${esc(money(v.payment.collect, v.market))} за събиране</div>`;
+  const mixedNote = v.mixed ? `<div style="background:#fff8e6;border:1px solid #e8c37a;color:#6b4a00;padding:10px 14px;font-size:15px;margin-top:8px">${esc(v.mixed)}</div>` : "";
   const row = (k: string, val: string, shade: boolean) =>
     `<tr${shade ? ' style="background:#faf7f1"' : ""}><td style="padding:9px 12px;font-weight:600;width:130px;vertical-align:top">${k}</td><td style="padding:9px 12px">${val}</td></tr>`;
   const tag = `<span style="display:inline-block;background:#b08a3e;color:#ffffff;font-size:10px;font-weight:700;letter-spacing:.06em;padding:2px 6px;margin-bottom:3px">ДАМСКА КОЛЕКЦИЯ</span><br>`;
@@ -65,7 +66,7 @@ export function buildPartnerOrderEmail(v: PartnerOrderView): string {
   <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">${emailHeaderRow(600)}</table>
   <div style="padding:8px 20px 24px">
    ${v.duplicate ? `<div style="background:#fdecec;border:2px solid #b42318;color:#7a1410;padding:14px 18px;font-size:15px;font-weight:700;margin-bottom:10px">⚠ ДУБЛИРАЩА ПОРЪЧКА<br><span style="font-weight:400;font-size:14px">${esc(partnerDuplicateText(v.duplicate))}</span></div>` : ""}
-   ${badge}
+   ${badge}${mixedNote}
    <p style="margin:18px 0 6px;font-size:13px;color:#6b6456">Поръчка <strong style="color:${EMAIL_NAVY}">#${esc(v.ref)}</strong> · ${esc(fmtDate(v.createdAt))}</p>
    <table style="width:100%;border-collapse:collapse;font-size:15px;margin:8px 0 20px">
     ${row("Клиент", esc(v.name || "-"), true)}
@@ -76,7 +77,7 @@ export function buildPartnerOrderEmail(v: PartnerOrderView): string {
    <table style="width:100%;border-collapse:collapse;font-size:14px">
     <thead><tr style="background:${EMAIL_IVORY}"><th style="padding:9px 12px;text-align:left">Продукт</th><th style="padding:9px 12px">Бр.</th><th style="padding:9px 12px;text-align:right">Цена</th></tr></thead>
     <tbody>${lines}</tbody>
-    <tfoot>${v.discount > 0 ? sum("Отстъпки (1+1, код ...)", `-${esc(money(v.discount, v.market))}`, "color:#047857") : ""}${v.shipping > 0 ? sum("Доставка", esc(money(v.shipping, v.market))) : ""}${sum("Общо поръчка", esc(money(v.total, v.market)))}${sum(card ? "Платено с карта - за събиране" : "За събиране", esc(money(v.payment.collect, v.market)), "background:#faf7f1;font-weight:700")}</tfoot>
+    <tfoot>${v.discount > 0 ? sum("Отстъпки (1+1, код ...)", `-${esc(money(v.discount, v.market))}`, "color:#047857") : ""}${v.shipping > 0 ? sum("Доставка", esc(money(v.shipping, v.market))) : ""}${sum(v.mixed ? "Общо за твоята пратка" : "Общо поръчка", esc(money(v.total, v.market)))}${sum(card ? "Платено с карта - за събиране" : "За събиране", esc(money(v.payment.collect, v.market)), "background:#faf7f1;font-weight:700")}</tfoot>
    </table>
    ${goldButton(url, "Отвори поръчката", { margin: "24px auto 0" })}
   </div>

@@ -1,3 +1,5 @@
+import { orderGroups, isMixedOrder, type ShipGroupKey, type SplitOrder } from "./shipment-split";
+import { restockOrderOnce } from "./shipments";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { hasCardMoney, cardMoneyMissing } from "./payments";
 import { refreshStockPages } from "./stock-pages";
@@ -302,7 +304,8 @@ export async function markRestocked(
     .select("id, items");
   if (error) { console.error("[econt] restock claim error:", error.message); return "already"; }
   if (!data?.length) return "already"; // already restocked, or no longer returning
-  await restockReceivedItems(sb, (data[0] as { items?: unknown }).items);
+  // once per parcel: a parcel already put back on its own is not counted again (lib/shipments.ts)
+  await restockOrderOnce(sb, orderId, (data[0] as { items?: unknown }).items, (items) => restockReceivedItems(sb, items));
   return "done";
 }
 
@@ -392,7 +395,10 @@ export async function reconcileShippedOrders(sb: SupabaseClient): Promise<Reconc
     .not("tracking_number", "is", null);
   if (error) throw new Error(error.message);
 
-  const list = (data ?? []) as Array<{ id: number; tracking_number: string; source_site?: string | null }>;
+  // A MIXED order (two parcels, lib/shipments.ts) is followed per parcel by reconcileParcels below, never by its one order-level
+  // number: delivered / returned / restocked are each parcel's own, and a return puts back only THAT parcel's lines.
+  const multi = await multiParcelOrders(sb);
+  const list = ((data ?? []) as Array<{ id: number; tracking_number: string; source_site?: string | null }>).filter((o) => !multi.has(o.id));
   const now = new Date().toISOString();
   let completed = 0, returned = 0, restocked = 0;
   const details: ReconcileResult["details"] = [];
@@ -412,10 +418,12 @@ export async function reconcileShippedOrders(sb: SupabaseClient): Promise<Reconc
         const deliveredMs = raw ? (raw.deliveryTime ?? raw.cdCollectedTime ?? null) : null;
         const completedAt = deliveredMs != null && Number(deliveredMs) > 0 && Number(deliveredMs) <= Date.now() ? new Date(Number(deliveredMs)).toISOString() : now;
         await sb.from("orders").update({ status: "completed", completed_at: completedAt, completed_source: "econt" }).eq("id", o.id);
+        await mirrorOnlyParcel(sb, o.id, { status: "delivered", delivered_at: completedAt });
         completed++;
       } else if (verdict === "returned" && raw) {
         const { kind, dwellDays } = classifyReturn(raw);
         await markReturnedWithKind(sb, o.id, kind, dwellDays);
+        await mirrorOnlyParcel(sb, o.id, { status: "returning", return_kind: kind });
         returned++;
       }
     }
@@ -434,18 +442,22 @@ export async function reconcileShippedOrders(sb: SupabaseClient): Promise<Reconc
     .is("restocked_at", null)
     .not("tracking_number", "is", null);
   if (!ret.error && ret.data?.length) {
-    const retList = ret.data as Array<{ id: number; tracking_number: string; source_site?: string | null }>;
+    const retList = (ret.data as Array<{ id: number; tracking_number: string; source_site?: string | null }>).filter((o) => !multi.has(o.id));
     const retRaw = await getRawStatusesFor(retList);
     for (const o of retList) {
       const raw = retRaw.get(String(o.tracking_number).replace(/\s+/g, ""));
       if (!raw) continue;
       const receivedMs = returnReceivedMs(raw);
       if (receivedMs == null) continue; // still travelling back
-      if ((await markRestocked(sb, o.id, "cron", new Date(receivedMs).toISOString())) === "done") restocked++;
+      if ((await markRestocked(sb, o.id, "cron", new Date(receivedMs).toISOString())) === "done") {
+        restocked++;
+        await mirrorOnlyParcel(sb, o.id, { status: "restocked", restocked_at: new Date(receivedMs).toISOString() });
+      }
     }
   }
 
-  return { checked: list.length, completed, returned, restocked, details };
+  const p = await reconcileParcels(sb).catch((e) => { console.error("[econt] parcels reconcile:", e instanceof Error ? e.message : e); return { checked: 0, completed: 0, returned: 0, restocked: 0, details: [] }; });
+  return { checked: list.length + p.checked, completed: completed + p.completed, returned: returned + p.returned, restocked: restocked + p.restocked, details: [...details, ...p.details] };
 }
 
 // ── Tracking auto-fill (Method 2 — FIND, never create) ───────────────────────
@@ -511,7 +523,7 @@ export type MatchResult = {
   unmatched: Array<{ orderId: number; ref: string | null; name: string | null; phone: string | null }>;
 };
 
-export async function matchTrackingNumbers(sb: SupabaseClient): Promise<MatchResult> {
+export async function matchTrackingNumbers(sb: SupabaseClient, opts: { group?: ShipGroupKey } = {}): Promise<MatchResult> {
   // payment_method is read when the card-payment migration has run; before it every order is cash on delivery.
   let ordersRes: { data: unknown; error: { message: string } | null } = await sb
     .from("orders")
@@ -526,7 +538,15 @@ export async function matchTrackingNumbers(sb: SupabaseClient): Promise<MatchRes
   // An order with a label made from the panel (lib/econt-shipping.ts) already knows its AWB: it is never matched by phone
   // (promoteAcceptedLabels moves it to shipped once Econt has the parcel).
   const orders = ((ordersRes.data ?? []) as unknown as Array<{ id: number; order_ref: string | null; name: string | null; phone: string | null; total: number | null; subtotal: number | null; created_at: string; payment_method?: string | null; payment_status?: string | null; stripe_payment_intent?: string | null; source_site?: string | null; econt_shipment_number?: string | null }>)
-    .filter((o) => !o.econt_shipment_number);
+    .filter((o) => !o.econt_shipment_number)
+    // scope (01.12.2026): a person only ever sees the orders he has a parcel in
+    .filter((o) => !opts.group || orderGroups(o as SplitOrder).includes(opts.group));
+  // parcels with a panel label are never matched by phone either
+  let labelled = new Set<number>();
+  const shipRows = await sb.from("order_shipments").select("order_id, econt_shipment_number, tracking_number, econt_label_status").in("order_id", orders.map((o) => o.id).slice(0, 1000));
+  if (!shipRows.error) labelled = new Set((shipRows.data ?? []).filter((r) => (r as { econt_label_status?: string }).econt_label_status === "created" || (r as { tracking_number?: string }).tracking_number).map((r) => Number((r as { order_id: number }).order_id)));
+  const ordersLeft = orders.filter((o) => !labelled.has(o.id));
+  orders.length = 0; orders.push(...ordersLeft);
   if (!orders.length) return { scanned: 0, autoFilled: [], pending: [], unmatched: [] };
 
   // AWBs already assigned anywhere → never reuse.
@@ -534,6 +554,10 @@ export async function matchTrackingNumbers(sb: SupabaseClient): Promise<MatchRes
   const usedAwbs = new Set((usedData ?? []).map((r) => String((r as { tracking_number: unknown }).tracking_number).replace(/\s+/g, "")));
   const { data: labelData, error: labelErr } = await sb.from("orders").select("econt_shipment_number").not("econt_shipment_number", "is", null);
   if (!labelErr) for (const r of labelData ?? []) usedAwbs.add(String((r as { econt_shipment_number: unknown }).econt_shipment_number).replace(/\s+/g, ""));
+  const { data: shipAwbs, error: shipAwbErr } = await sb.from("order_shipments").select("econt_shipment_number, tracking_number");
+  if (!shipAwbErr) for (const r of (shipAwbs ?? []) as { econt_shipment_number?: string | null; tracking_number?: string | null }[]) {
+    for (const v of [r.econt_shipment_number, r.tracking_number]) if (v) usedAwbs.add(String(v).replace(/\s+/g, ""));
+  }
 
   const now = Date.now();
   const day = (d: number) => new Date(d).toISOString().slice(0, 10);
@@ -576,10 +600,13 @@ export async function matchTrackingNumbers(sb: SupabaseClient): Promise<MatchRes
     const paidByCard = hasCardMoney(o);
     const amountOk = (v: number) => paidByCard ? Math.abs(v) <= 0.01 : Math.abs(v - total) <= 2 || (subtotal > 0 && Math.abs(v - subtotal) <= 2);
 
-    if (cands.length === 1 && !cardMoneyMissing({ ...o, status: "confirmed" }) && amountOk(cands[0].cdAmount)) {
+    // A MIXED order ships as two parcels (two waybills, one phone): never guessed, a person picks per parcel.
+    const mixedOrder = isMixedOrder(o as SplitOrder);
+    if (!mixedOrder && cands.length === 1 && !cardMoneyMissing({ ...o, status: "confirmed" }) && amountOk(cands[0].cdAmount)) {
       const awb = cands[0].shipmentNumber;
       claimed.add(awb);
       await sb.from("orders").update({ tracking_number: awb, status: "shipped" }).eq("id", o.id);
+      await markOnlyParcelShipped(sb, o.id, awb);
       autoFilled.push({ orderId: o.id, ref: o.order_ref, name: o.name, awb });
     } else {
       pending.push({
@@ -589,4 +616,86 @@ export async function matchTrackingNumbers(sb: SupabaseClient): Promise<MatchRes
     }
   }
   return { scanned: orders.length, autoFilled, pending, unmatched };
+}
+
+/** A one-parcel order got its waybill by hand (phone match / typed in): its parcel row follows (table missing = nothing to do). */
+export async function markOnlyParcelShipped(sb: SupabaseClient, orderId: number, awb: string): Promise<void> {
+  const { data, error } = await sb.from("order_shipments").select("id, status").eq("order_id", orderId);
+  if (error) return;
+  const rows = (data ?? []) as { id: number; status: string }[];
+  if (rows.length > 1) return;   // a mixed order: per parcel, never the whole order's number on both
+  // no row yet: ensureShipments makes it from the order (status + tracking) the first time a screen needs it
+  if (rows.length === 1) await sb.from("order_shipments").update({ status: "shipped", tracking_number: awb, shipped_at: new Date().toISOString() }).eq("id", rows[0].id).eq("status", "pending");
+}
+
+// ── Per parcel (order_shipments, 01.12.2026) ─────────────────────────────────
+
+/** Orders that have TWO parcels (mixed): followed per parcel. Empty when the table is not there yet. */
+async function multiParcelOrders(sb: SupabaseClient): Promise<Set<number>> {
+  const { data, error } = await sb.from("order_shipments").select("order_id").eq("mixed", true);
+  if (error) return new Set();
+  return new Set((data ?? []).map((r) => Number((r as { order_id: number }).order_id)));
+}
+
+/** A one-parcel order changed at order level: its parcel row says the same (no row / no table = nothing to do). */
+export async function mirrorOnlyParcel(sb: SupabaseClient, orderId: number, patch: Record<string, unknown>): Promise<void> {
+  const { data, error } = await sb.from("order_shipments").select("id").eq("order_id", orderId);
+  if (error || !data || data.length !== 1) return;
+  await sb.from("order_shipments").update(patch).eq("id", (data[0] as { id: number }).id);
+}
+
+/**
+ * The parcels of MIXED orders: shipped -> delivered / returning (with its return kind: uncollected / refused ...), returning ->
+ * restocked once Econt has it back (ONLY that parcel's lines go back to stock, atomically: the claim on restocked_at). The order then
+ * follows: every parcel delivered -> completed; nothing out any more and nothing delivered -> returning; otherwise it stays.
+ */
+export async function reconcileParcels(sb: SupabaseClient): Promise<ReconcileResult> {
+  const { data, error } = await sb.from("order_shipments").select("id, order_id, status, tracking_number, items, ship_group")
+    .eq("mixed", true).in("status", ["shipped", "returning"]).not("tracking_number", "is", null);
+  if (error || !data?.length) return { checked: 0, completed: 0, returned: 0, restocked: 0, details: [] };
+  const rows = data as { id: number; order_id: number; status: string; tracking_number: string; items: unknown }[];
+  const { data: ords } = await sb.from("orders").select("id, source_site, is_international").in("id", [...new Set(rows.map((r) => r.order_id))]);
+  const site = new Map(((ords ?? []) as { id: number; source_site?: string | null; is_international?: boolean | null }[]).filter((o) => !o.is_international).map((o) => [o.id, o.source_site ?? null]));
+  const list = rows.filter((r) => site.has(r.order_id));
+  const raw = await getRawStatusesFor(list.map((r) => ({ tracking_number: r.tracking_number, source_site: site.get(r.order_id) })));
+  let completed = 0, returned = 0, restocked = 0;
+  const details: ReconcileResult["details"] = [];
+  const touched = new Set<number>();
+  for (const r of list) {
+    const awb = String(r.tracking_number).replace(/\s+/g, "");
+    const st = raw.get(awb);
+    if (!st) continue;
+    if (r.status === "shipped") {
+      const verdict = rawVerdict(st);
+      details.push({ id: r.order_id, awb, status: st.shortDeliveryStatus ?? "—", verdict });
+      if (verdict === "delivered") {
+        const ms = st.deliveryTime ?? st.cdCollectedTime ?? null;
+        await sb.from("order_shipments").update({ status: "delivered", delivered_at: ms ? new Date(Number(ms)).toISOString() : new Date().toISOString() }).eq("id", r.id).eq("status", "shipped");
+        completed++; touched.add(r.order_id);
+      } else if (verdict === "returned") {
+        const { kind } = classifyReturn(st);
+        await sb.from("order_shipments").update({ status: "returning", return_kind: kind }).eq("id", r.id).eq("status", "shipped");
+        returned++; touched.add(r.order_id);
+      }
+    } else {
+      const receivedMs = returnReceivedMs(st);
+      if (receivedMs == null) continue;
+      const { data: claimed } = await sb.from("order_shipments").update({ status: "restocked", restocked_at: new Date(receivedMs).toISOString() })
+        .eq("id", r.id).eq("status", "returning").is("restocked_at", null).select("id, items");
+      if (claimed?.length) { await restockReceivedItems(sb, (claimed[0] as { items?: unknown }).items); restocked++; touched.add(r.order_id); }
+    }
+  }
+  for (const id of touched) await orderFromParcels(sb, id);
+  return { checked: list.length, completed, returned, restocked, details };
+}
+
+async function orderFromParcels(sb: SupabaseClient, orderId: number): Promise<void> {
+  const { data } = await sb.from("order_shipments").select("status").eq("order_id", orderId);
+  const st = ((data ?? []) as { status: string }[]).map((x) => x.status).filter((x) => x !== "cancelled");
+  if (!st.length || st.some((x) => x === "pending" || x === "shipped")) return;
+  const now = new Date().toISOString();
+  // nothing is out any more: a delivered parcel -> the order is completed (a returned other parcel shows as its own return in the
+  // panel and puts back only its own lines); no parcel delivered -> the order is returning
+  if (st.includes("delivered")) await sb.from("orders").update({ status: "completed", completed_at: now, completed_source: "econt" }).eq("id", orderId).in("status", ["shipped", "confirmed"]);
+  else await sb.from("orders").update({ status: "returning", returning_at: now }).eq("id", orderId).eq("status", "shipped");
 }

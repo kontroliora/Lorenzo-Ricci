@@ -11,14 +11,15 @@ import { NEW_COLLECTION_PRODUCTS } from "../new-collection-products";
 import { isRoOfficeMethod } from "../ro/config";
 import type { PickupInfo } from "./pickup";
 import { buildDuplicateGroups, type DupOrder } from "../duplicate-orders";
-import { getCatalogProductBySlug } from "../products";   // the product's main photo per line (same one as the admin panel)
+import { getCatalogProductBySlug } from "../products";
+import { hasPartnerPart, partOf, MIXED_NOTE, type SplitOrder, type ShipGroupKey } from "../shipment-split";   // the product's main photo per line (same one as the admin panel)
 
 /** Orders of the collection start here (it went on sale in November 2026). */
 export const PARTNER_SINCE = "2026-11-01T00:00:00.000Z";
 
 /** The columns the server reads for him. NOT email, NOT notes, NOT attribution. */
 export const PARTNER_ORDER_COLUMNS =
-  "order_ref, created_at, name, phone, city, post_code, address, shipping_method, courier, ship_country, items, subtotal, shipping_cost, total, payment_method, payment_status, status, call_state, call_attempts, tracking_number, is_international";   // tracking_number: server only (Непотърсени), never in his view
+  "order_ref, created_at, name, phone, city, post_code, address, shipping_method, courier, ship_country, items, subtotal, shipping_cost, total, payment_method, payment_status, stripe_payment_intent, source_site, status, call_state, call_attempts, tracking_number, is_international";   // tracking_number: server only (Непотърсени), never in his view
 
 export const PARTNER_STATUSES = ["new", "called", "confirmed", "cancelled", "no_answer"] as const;
 export type PartnerStatus = (typeof PARTNER_STATUSES)[number];
@@ -95,7 +96,7 @@ export const isCardRow = (row: Row): boolean => row.payment_method === "card";
  * (an open / failed card attempt is never shown).
  */
 export function partnerVisible(row: Row): boolean {
-  if (!jewelleryLines(row).length) return false;
+  if (!hasPartnerPart(row as SplitOrder)) return false;   // the ONE rule (lib/shipment-split.ts): he has a parcel in it
   if (row.is_international === true && !isRoRow(row)) return false;   // international leads (Dubai); Romanian orders carry the flag too
   if (String(row.status ?? "") === "pending_payment") return false;
   if (isCardRow(row) && row.payment_status !== "paid") return false;
@@ -140,8 +141,9 @@ export type PartnerOrderView = {
   goods: number;            // every paid line, before discounts
   discount: number;         // all discounts of the order (1+1, promo code, card discount ...): goods + shipping - total
   shipping: number;
-  total: number;            // the full order total the customer pays
-  payment: { kind: "card" | "cod"; label: string; collect: number };   // collect = total (cash on delivery) or 0 (paid by card)
+  total: number;            // what HIS parcel is worth (the whole order when it is all his; his part of a mixed one)
+  payment: { kind: "card" | "cod"; label: string; collect: number };   // collect = his parcel's amount (cash on delivery) or 0 (paid by card)
+  mixed?: string | null;    // "Смесена поръчка — другата част се праща отделно" (the other parcel goes from Коко)
   real: { key: RealStatusKey; label: string };   // the shop's status (admin panel), read-only for him
   pickup: PickupInfo | null;   // waiting at the Econt office since day 3+ (set by the server from Econt), else null
   state: { status: PartnerStatus; label: string; note: string; updatedAt: string | null };   // HIS mark ("new" = none yet)
@@ -178,13 +180,17 @@ export function partnerDuplicates(rows: Row[]): Map<string, PartnerDuplicate> {
   return out;
 }
 
-export function partnerView(row: Row, state?: PartnerState, duplicate?: PartnerDuplicate | null): PartnerOrderView {
+export function partnerView(row: Row, state?: PartnerState, duplicate?: PartnerDuplicate | null, group: ShipGroupKey = "partner"): PartnerOrderView {
   const market: "bg" | "ro" = isRoRow(row) ? "ro" : "bg";
-  const lines = linesOf(row);
+  // ONLY his parcel (lib/shipment-split.ts, 01.12.2026): his lines, his amount. A mixed order's other part (Коко's lines, the €5
+  // delivery on Коко's parcel, Коко's cash-on-delivery amount) never reaches his panel or his e-mail.
+  // group "fulfillment": the same view of Коко's parcel (his e-mail, lib/koko/email.ts)
+  const part = partOf(row as SplitOrder, group);
+  const lines = (part?.items ?? linesOf(row)) as Line[];
   const goods = round2(lines.filter((l) => !l.gift).reduce((s, l) => s + Number(l.price ?? 0) * qty(l), 0));
-  const shipping = round2(Number(row.shipping_cost ?? 0) || 0);
+  const shipping = round2(part ? part.shipping : Number(row.shipping_cost ?? 0) || 0);
   const totalNum = Number(row.total);
-  const total = round2(Number.isFinite(totalNum) && row.total !== null && row.total !== undefined ? totalNum : goods + shipping);
+  const total = part ? round2(part.goods + part.shipping) : round2(Number.isFinite(totalNum) && row.total !== null && row.total !== undefined ? totalNum : goods + shipping);
   const discount = round2(Math.max(0, goods + shipping - total));
   const card = isCardRow(row);
   const where = [row.address, row.city, row.post_code].map((s) => String(s ?? "").trim()).filter(Boolean)
@@ -218,6 +224,7 @@ export function partnerView(row: Row, state?: PartnerState, duplicate?: PartnerD
     payment: card
       ? { kind: "card", label: "ПЛАТЕНО С КАРТА", collect: 0 }
       : { kind: "cod", label: `НАЛОЖЕН ПЛАТЕЖ — ${money(total, market)}`, collect: total },
+    mixed: part?.mixed ? MIXED_NOTE : null,
     real: { key: realStatusOf(row), label: REAL_STATUS_LABEL[realStatusOf(row)] },
     pickup: null,
     state: { status, label: PARTNER_STATUS_LABEL[status], note: String(state?.note ?? ""), updatedAt: state?.updated_at ?? null },
@@ -226,4 +233,4 @@ export function partnerView(row: Row, state?: PartnerState, duplicate?: PartnerD
 }
 
 /** Keys a view may hold: the self-test checks every record against this list (and that no e-mail address appears anywhere). */
-export const PARTNER_VIEW_KEYS = ["ref", "createdAt", "market", "currency", "name", "phone", "delivery", "items", "goods", "discount", "shipping", "total", "payment", "real", "pickup", "state", "duplicate", "risk"];
+export const PARTNER_VIEW_KEYS = ["ref", "createdAt", "market", "currency", "name", "phone", "delivery", "items", "goods", "discount", "shipping", "total", "payment", "mixed", "real", "pickup", "state", "duplicate", "risk"];

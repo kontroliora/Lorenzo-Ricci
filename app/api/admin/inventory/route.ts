@@ -1,11 +1,16 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import { refreshAllStockPages } from "@/lib/stock-pages";
+import { isOwner } from "@/lib/admin-auth";
+
+// Owner only, checked HERE (01.12.2026), not just by the middleware: the stock of the shop is never set by another role.
+const ownerOnly = () => NextResponse.json({ error: "Forbidden" }, { status: 403 });
 
 // Unified inventory (decrement model): wallet_inventory is the single source of
 // truth for EVERY product (watches, jewellery, leather). The number here is the
 // free-to-sell count. Editing it sets the free-to-sell baseline directly.
 export async function GET() {
+  if (!(await isOwner())) return ownerOnly();
   const { data, error } = await supabaseAdmin().from("wallet_inventory").select("slug, stock");
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
   const inventory: Record<string, number> = {};
@@ -14,6 +19,7 @@ export async function GET() {
 }
 
 export async function PATCH(req: NextRequest) {
+  if (!(await isOwner())) return ownerOnly();
   const { slug, quantity } = (await req.json()) as { slug: string; quantity: number };
   if (!slug || typeof quantity !== "number") {
     return NextResponse.json({ error: "Invalid body" }, { status: 400 });

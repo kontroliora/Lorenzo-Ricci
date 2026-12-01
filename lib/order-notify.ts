@@ -1,4 +1,5 @@
 // mail-policy: order_confirmation, card_paid
+import { parcelsBlockHtml } from "./parcel-email";
 import { Resend } from "resend";
 import { buildUserData, eventSourceUrl, mayPostPurchase, sendCapiEvents, type CapiContext } from "@/lib/meta-capi";
 import { mayEmail, type MailKind, type MailLang } from "./mail-policy";
@@ -239,6 +240,7 @@ ${emailHead("Вашата поръчка от Lorenzo Ricci")}
                 </tfoot>
               </table>
               ${giftNotesHtml(order, "margin:18px 0 0;font-size:13px;line-height:1.6;color:#7a5c1e")}
+              ${parcelsBlockHtml({ items: order.items as never, total: Number(order.total ?? 0), shippingCost: Number(shipping.cost ?? 0), paidByCard: !!opts.paidByCard }, "bg", (n) => `€${n.toFixed(2)}`)}
 
               <!-- Divider -->
               <div style="border-top:1px solid #e8dfc8;margin:28px 0"></div>

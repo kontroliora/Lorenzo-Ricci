@@ -1,9 +1,10 @@
 // Romania market: e-mails. Customer mails are in Romanian, the team mail stays in Bulgarian (the team reads it).
 // Pure builders: no sending here (app/api/order-ro/route.ts and the panel action send them).
+import { parcelsBlockHtml } from "../parcel-email";
 import { fmtRON, RO_DELIVERY_DAYS, RO_COURIER_LABEL, RO_RETURN_DAYS } from "./config";
 import { emailHead, emailHeaderRow, emailOrderRefRow, goldButton } from "@/lib/email-layout";
 
-export type RoOrderLine = { name?: string; sku?: string; quantity?: number; price?: number };
+export type RoOrderLine = { name?: string; sku?: string; slug?: string; gift?: boolean; quantity?: number; price?: number };
 export type RoOrderEmailData = {
   orderRef: string;
   customer: { name?: string; phone?: string; email?: string; county?: string; city?: string; address?: string; postCode?: string; notes?: string };
@@ -73,6 +74,7 @@ export function buildRoCustomerEmail(o: RoOrderEmailData): string {
         <tr><td colspan="2" style="padding:14px 0 0;font-size:12px;letter-spacing:.15em;text-transform:uppercase;color:#888">Plătit cu cardul</td><td style="padding:14px 0 0;text-align:right;font-family:Georgia,serif;font-size:20px;color:${NAVY};font-weight:700">${esc(fmtRON(o.total))}</td></tr>
       </tfoot>
     </table>
+    ${parcelsBlockHtml({ items: o.items as never, total: o.total, shippingCost: o.shippingCost, paidByCard: true }, "ro", fmtRON)}
     <div style="border-top:1px solid #e8dfc8;margin:28px 0"></div>
     <p style="margin:0 0 16px;font-size:11px;letter-spacing:.22em;text-transform:uppercase;color:#888">Livrare</p>
     <table width="100%" cellpadding="0" cellspacing="0" style="font-size:14px;color:#444">

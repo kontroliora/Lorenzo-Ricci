@@ -8,6 +8,8 @@ import { modeOfKey } from "@/lib/stripe-mode";
 import { getStuckSummary } from "@/lib/checkout-events-server";
 import type { StuckSummary } from "@/lib/checkout-events";
 import { OrdersBoard } from "./OrdersBoard";
+import { ensureShipmentsMany, shipmentsEnabled } from "@/lib/shipments";
+import { hasCardMoney } from "@/lib/payments";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import { reconcileBeforePanel } from "@/lib/stripe-reconcile";
 import { getAdminSession } from "@/lib/supabase/admin-db";
@@ -48,6 +50,23 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
     for (const r of Object.values(risk)) r.incidents = r.incidents.filter((i) => visible.has(i.id));
   }
   const log = await getStatusLog(orders.map((o) => o.id), Object.fromEntries(orders.map((o) => [o.id, o.order_ref])));
+  // Parcels (order_shipments, 01.12.2026): made on first need (1, or 2 for a mixed order). Before supabase/order_shipments.sql
+  // runs the table is missing: the board then works exactly as before (no parcel box).
+  try {
+    const sb = await adminDb();
+    if (await shipmentsEnabled(sb)) {
+      const live = orders.filter((o) => !["pending_payment"].includes(String(o.status)));
+      const ships = await ensureShipmentsMany(sb, live as never);
+      for (const o of orders) {
+        const rows = ships.get(o.id);
+        if (rows?.length) o.shipments = rows.map((r) => ({
+          id: r.id, ship_group: r.ship_group, items: r.items as never, cod_amount: r.cod_amount, shipping_amount: r.shipping_amount, goods_amount: r.goods_amount,
+          mixed: r.mixed, status: r.status, return_kind: r.return_kind, tracking_number: r.tracking_number, econt_shipment_number: r.econt_shipment_number,
+          econt_label_status: r.econt_label_status, econt_label_error: r.econt_label_error, econt_label_account: r.econt_label_account, paid: hasCardMoney(o),
+        }));
+      }
+    }
+  } catch (e) { console.error("[orders] parcels unavailable:", e instanceof Error ? e.message : e); }
   const nowMs = Date.now();
   // Only the MODE of the site's Stripe key goes to the browser (never the key): the cancel dialog says whether a card order will be refunded.
   const rawKey = (process.env.STRIPE_SECRET_KEY ?? "").trim();

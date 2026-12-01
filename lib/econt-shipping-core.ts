@@ -4,6 +4,7 @@
 
 import { hasCardMoney, cardMoneyMissing } from "./payments";
 import { isCollectionLine } from "./partner/orders";
+import { orderGroups } from "./shipment-split";
 
 // ── Constants ────────────────────────────────────────────────────────────────
 
@@ -47,6 +48,8 @@ export type LabelOrder = {
   payment_method?: string | null;
   payment_status?: string | null;
   stripe_payment_intent?: string | null;
+  /** A parcel of the order (order_shipments): its own cash-on-delivery amount (may be 0 for a part that is only a gift). */
+  cod_override?: number | null;
 };
 
 /** slug -> category ("watches", "jewellery", "bracelet", "necklace", "wallets", "cardholders", "bags"). Fed by the server. */
@@ -72,8 +75,9 @@ export function orderWeight(o: Pick<LabelOrder, "items">, categoryOf: CategoryOf
 
 /** Every paid line is a women's-collection piece (the partner's order). */
 export function isJewelleryOnly(o: Pick<LabelOrder, "items">): boolean {
-  const paid = (o.items ?? []).filter((l) => l && !l.gift);
-  return paid.length > 0 && paid.every(isCollectionLine);
+  // the ONE rule (lib/shipment-split.ts): every line (gifts too) is of the new collection
+  const g = orderGroups(o);
+  return g.length === 1 && g[0] === "partner";
 }
 
 // ── Sender groups (table shipping_senders, supabase/shipping_senders.sql) ─────
@@ -98,6 +102,12 @@ export type SenderRow = {
 export function senderGroupOf(o: Pick<LabelOrder, "source_site" | "items">): SenderGroup {
   if (o.source_site === "chronobg") return "chronobg";
   return isJewelleryOnly(o) ? "womens_jewelry" : "main";
+}
+
+/** The sender of ONE parcel (order_shipments.ship_group): Деивид's parcel = womens_jewelry, Коко's = main (CHRONOBG: its own). */
+export function senderGroupOfShipment(o: Pick<LabelOrder, "source_site">, shipGroup: "partner" | "fulfillment"): SenderGroup {
+  if (o.source_site === "chronobg") return "chronobg";
+  return shipGroup === "partner" ? "womens_jewelry" : "main";
 }
 
 export const accountOfDb = (a: string | null | undefined): EcontAccount => (a === "chronobg" ? "chronobg" : a === "partner" ? "partner" : "lorenzo-ricci");
@@ -133,7 +143,9 @@ export function officeCodeOf(o: Pick<LabelOrder, "econt_office_code" | "address"
 
 /** Cash on delivery: the whole total, unless the money is already in Stripe (card / Revolut Pay through Stripe). */
 export function codAmountOf(o: LabelOrder): number {
-  return hasCardMoney(o) ? 0 : Math.round((Number(o.total) || 0) * 100) / 100;
+  if (hasCardMoney(o)) return 0;
+  if (o.cod_override != null) return Math.round((Number(o.cod_override) || 0) * 100) / 100;
+  return Math.round((Number(o.total) || 0) * 100) / 100;
 }
 
 // ── Why an order may NOT get a label (checked on the server, not only in the UI) ──
@@ -149,7 +161,7 @@ export function labelBlockReason(o: LabelOrder): string | null {
   if (cardMoneyMissing(o)) return `СТОП: ${ref} е с плащане с карта, но плащане няма. Провери в Stripe.`;
   if (!String(o.name ?? "").trim()) return `Поръчка ${ref} няма име на получател.`;
   if (!String(o.phone ?? "").replace(/\D/g, "")) return `Поръчка ${ref} няма телефон на получател.`;
-  if (!hasCardMoney(o) && codAmountOf(o) <= 0) return `Поръчка ${ref} е с наложен платеж, но сумата е 0.`;
+  if (!hasCardMoney(o) && o.cod_override == null && codAmountOf(o) <= 0) return `Поръчка ${ref} е с наложен платеж, но сумата е 0.`;
   return null;
 }
 

@@ -60,10 +60,23 @@ export async function listPartnerOrders(filter: PartnerFilter): Promise<{ orders
     if (error) throw new Error(error.message);
     for (const s of (data ?? []) as Row[]) states.set(String(s.order_ref), s);
   }
-  const facts = await econtFacts(mine.filter((r) => r.status === "shipped" && r.tracking_number).map((r) => String(r.tracking_number)));
+  // HIS parcel's waybill (order_shipments, 01.12.2026): a mixed order's order-level number may be Коко's parcel. No parcel rows
+  // (table not there yet / old order) = the order's own number, as before.
+  const hisAwb = new Map<number, string | null>();
+  const ids = mine.map((r) => Number(r.id)).filter((n) => Number.isFinite(n));
+  if (ids.length) {
+    const ps = await sb.from("order_shipments").select("order_id, ship_group, tracking_number, status").in("order_id", ids);
+    if (!ps.error) for (const p of (ps.data ?? []) as { order_id: number; ship_group: string; tracking_number: string | null; status: string }[]) {
+      if (p.ship_group === "partner") hisAwb.set(p.order_id, p.status === "shipped" ? p.tracking_number : null);
+      else if (!hisAwb.has(p.order_id)) hisAwb.set(p.order_id, null);
+    }
+  }
+  const awbFor = (r: Row): string | null => (hisAwb.has(Number(r.id)) ? hisAwb.get(Number(r.id)) ?? null : r.status === "shipped" && r.tracking_number ? String(r.tracking_number) : null);
+  const facts = await econtFacts(mine.map(awbFor).filter((a): a is string => !!a));
   const all = mine.map((r) => {
     const v = partnerView(r, states.get(String(r.order_ref)) as never, dups.get(String(r.order_ref)));
-    if (r.status === "shipped" && r.tracking_number) v.pickup = pickupInfoOf(facts.get(awbOf(r.tracking_number)));
+    const awb = awbFor(r);
+    if (awb) v.pickup = pickupInfoOf(facts.get(awbOf(awb)));
     return v;
   });
   await attachHistory(sb, mine, all);
@@ -141,6 +154,8 @@ async function attachHistory(sb: ReturnType<typeof supabaseAdmin>, mine: Row[], 
       const { data } = await sb.from("order_status_log").select("order_id, old_status, new_status, changed_by_email, changed_at").in("order_id", ids.slice(i, i + 300));
       for (const r of (data ?? []) as { order_id: number; old_status: string | null; new_status: string | null; changed_by_email: string | null; changed_at: string }[]) {
         if (HIDDEN_FOR_PARTNER.has(r.old_status ?? "")) continue;
+        // Коко's parcel of a mixed order is not his: its label / status rows (and the hand-over rows naming it) stay out
+        if (/пратка Коко/.test(`${r.old_status ?? ""} ${r.new_status ?? ""}`)) continue;
         const text = r.old_status === "коментар" ? "Коментар" : actionText(r);
         push(refById.get(r.order_id) ?? "", { text, who: whoName(r.changed_by_email), at: r.changed_at });
       }

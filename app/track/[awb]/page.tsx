@@ -1,4 +1,18 @@
 import { getRawStatuses, getEcontAuth } from "@/lib/econt";
+import { supabaseAdmin } from "@/lib/supabase-admin";
+import { shipmentsByAwb } from "@/lib/shipments";
+
+/** The OTHER parcel of a two-parcel order (lib/shipments.ts, 01.12.2026): its number + status, or "not sent yet". Never its lines. */
+async function siblingParcel(awb: string): Promise<{ awb: string | null; status: string } | null> {
+  try {
+    const r = await shipmentsByAwb(supabaseAdmin(), awb);
+    if (!r || r.shipments.length < 2) return null;
+    const other = r.shipments.find((s) => s.tracking_number !== awb && s.econt_shipment_number !== awb && s.status !== "cancelled");
+    if (!other) return null;
+    const word: Record<string, string> = { pending: "подготвя се за изпращане", shipped: "изпратена", delivered: "доставена", returning: "връща се", returned: "върната", restocked: "върната" };
+    return { awb: other.status === "pending" ? null : other.tracking_number ?? null, status: word[other.status] ?? other.status };
+  } catch { return null; }
+}
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Проследяване на пратка · Lorenzo Ricci", robots: "noindex" };
@@ -64,6 +78,7 @@ export default async function TrackPage({ params }: { params: Promise<{ awb: str
     );
   }
 
+  const sibling = await siblingParcel(clean);
   const events = (Array.isArray(status.trackingEvents) ? status.trackingEvents : []) as RawEvent[];
   const shortStatus = String(status.shortDeliveryStatus ?? "В обработка");
   const delivered = status.deliveryTime != null;
@@ -78,6 +93,15 @@ export default async function TrackPage({ params }: { params: Promise<{ awb: str
         <p style={{ margin: 0, fontSize: 11, letterSpacing: ".18em", textTransform: "uppercase", color: "#888" }}>Текущ статус</p>
         <p style={{ margin: "4px 0 0", fontSize: 17, color: NAVY, fontFamily: "Georgia, serif" }}>{shortStatus}</p>
       </div>
+
+      {sibling && (
+        <div data-testid="track-sibling" style={{ border: "1px solid #e8dfc8", background: "#faf7f1", padding: "14px 18px", marginBottom: 30, fontSize: 14, color: "#444", lineHeight: 1.6 }}>
+          <p style={{ margin: 0, fontFamily: "Georgia, serif", fontSize: 16, color: NAVY }}>Поръчката Ви е в 2 отделни пратки</p>
+          <p style={{ margin: "6px 0 0" }}>
+            Другата пратка: {sibling.awb ? <a href={`/track/${encodeURIComponent(sibling.awb)}`} style={{ color: NAVY }}>{sibling.awb}</a> : "още няма номер"} · {sibling.status}
+          </p>
+        </div>
+      )}
 
       <p style={{ fontSize: 11, letterSpacing: ".22em", textTransform: "uppercase", color: "#888", margin: "0 0 16px" }}>История</p>
       <div>
