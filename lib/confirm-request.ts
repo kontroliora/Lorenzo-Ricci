@@ -171,12 +171,6 @@ export function stillTarget<Q>(q: Q): Q { const b = q as any;
     .or(`source_site.is.null,source_site.eq.${MAIN_SITE}`) as Q;
 }
 
-/** One row per e-mail in email_log (supabase/email_log.sql). Best effort: a missing table never blocks or undoes a send. */
-async function logEmail(sb: SupabaseClient, row: { order_id: number; kind: string; resend_id: string | null; recipient: string; dry_run?: boolean }) {
-  const { error } = await sb.from("email_log").insert({ ...row, dry_run: row.dry_run ?? false });
-  if (error) console.warn("[confirm-request] email_log insert failed", row.order_id, error.message);
-}
-
 /** The claim found no row: mailed already, or no longer a target at the moment of sending (confirmed / cancelled / shipped meanwhile). */
 export const NOT_CLAIMED = "вече изпратен или вече не е цел";
 
@@ -184,7 +178,7 @@ export type SendOutcome = { ok: true } | { ok: false; reason: string };
 
 /**
  * Sends the e-mail for ONE order, once. Re-reads the order, checks it is still a target, then claims confirm_email_sent_at in one
- * UPDATE that repeats every condition (stillTarget), sends, and writes the Resend id to email_log.
+ * UPDATE that repeats every condition (stillTarget), and sends.
  * Never throws.
  */
 export async function sendConfirmRequest(sb: SupabaseClient, orderId: number): Promise<SendOutcome> {
@@ -208,7 +202,6 @@ export async function sendConfirmRequest(sb: SupabaseClient, orderId: number): P
       if (still.error) return { ok: false, reason: still.error.message };
       if (!still.data?.length) return { ok: false, reason: "вече не е цел (проверка в базата)" };
       console.log(`[confirm-request] DRY-RUN would send ${ref} to ${maskEmail(to)}`);
-      await logEmail(sb, { order_id: o.id, kind: "confirm_request", resend_id: null, recipient: maskEmail(to), dry_run: true });
       return { ok: false, reason: "dry-run" };
     }
 
@@ -218,7 +211,7 @@ export async function sendConfirmRequest(sb: SupabaseClient, orderId: number): P
     if (claim.error) return { ok: false, reason: claim.error.message };
     if (!claim.data?.length) return { ok: false, reason: NOT_CLAIMED };
 
-    const { data: sent, error: e } = await resend!.emails.send({
+    const { error: e } = await resend!.emails.send({
       from: FROM, to: [to], replyTo: ORDER_REPLY_TO,
       subject: confirmSubject(ref), html: buildConfirmRequestEmail(o, url),
     });
@@ -227,7 +220,6 @@ export async function sendConfirmRequest(sb: SupabaseClient, orderId: number): P
       await sb.from("orders").update({ confirm_email_sent_at: null }).eq("id", o.id).eq("confirm_email_sent_at", nowIso);
       return { ok: false, reason: e.message };
     }
-    await logEmail(sb, { order_id: o.id, kind: "confirm_request", resend_id: sent?.id ?? null, recipient: to });
     return { ok: true };
   } catch (err) {
     console.error("[confirm-request] exception", orderId, err);

@@ -20,7 +20,7 @@ function makeDb(row, { beforeUpdate } = {}) {
       maybeSingle() { return q.then((res) => res); },
       then(ok, bad) {
         let res;
-        if (table === "email_log") { log.push(insert); res = { data: null, error: null }; }
+        if (table !== "orders") { log.push({ table, insert }); res = { data: null, error: null }; }   // nothing else may be written
         else if (patch) { beforeUpdate?.(row); const hit = tests.every((t) => t(row)); if (hit) Object.assign(row, patch); res = { data: hit ? [{ id: row.id }] : [], error: null }; }
         else { const hit = tests.every((t) => t(row)); res = { data: q._single ? (hit ? { ...row } : null) : hit ? [{ id: row.id }] : [], error: null }; }
         return Promise.resolve(res).then(ok, bad);
@@ -91,10 +91,10 @@ delete process.env.RESEND_API_KEY; process.env.CONFIRM_REQUEST_DRY_RUN = "1";
   const { db, log } = makeDb(row);
   assert.deepEqual(await sendConfirmRequest(db, 10), { ok: false, reason: "dry-run" });
   assert.equal(row.confirm_email_sent_at, null, "dry-run marks nothing");
-  assert.deepEqual(log, [{ order_id: 10, kind: "confirm_request", resend_id: null, recipient: "iv***@example.com", dry_run: true }]);
+  assert.deepEqual(log, [], "no other table is written");
   const done = o({ id: 11, status: "confirmed" });
   assert.notEqual((await sendConfirmRequest(makeDb(done).db, 11)).reason, "dry-run");
-  console.log("  dry-run                                           логва „би пратил“, нищо не маркира, нищо не праща");
+  console.log("  dry-run                                           логва „би пратил“, нищо не маркира, нищо не праща, не пише в друга таблица");
 }
 assert.equal(maskEmail("ab@x.bg"), "ab***@x.bg");
 console.log("OK");
