@@ -1,5 +1,7 @@
 // "За пращане днес" (owner, 01.12.2026): Коко's only page (middleware sends the fulfillment role here and nowhere else).
-// No board, no tabs, no search, no stats. The owner may open it too (?g=womens_jewelry shows Деивид's list, to check it).
+// No board, no tabs, no search, no stats. The owner may open it too, with a switch Коко (Княжево) / Деивид (Ракитово)
+// (?g=womens_jewelry = Деивид's list) to see each one's screen; for the owner the sender form opens only on a button.
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getAdminSession } from "@/lib/supabase/admin-db";
 import { logout } from "../actions";
@@ -15,6 +17,7 @@ export default async function ShipTodayPage({ searchParams }: { searchParams: Pr
   const session = await getAdminSession().catch(() => null);
   if (!session) redirect("/lr-panel-v8m3q/login");
   const asked: ShipGroup | undefined = session.role === "owner" && (await searchParams).g === "womens_jewelry" ? "womens_jewelry" : undefined;
+  const owner = session.role === "owner";
   const initial = await adminShipList(asked);
   const api = {
     list: adminShipList.bind(null, asked),
@@ -33,7 +36,22 @@ export default async function ShipTodayPage({ searchParams }: { searchParams: Pr
           <form action={logout}><button type="submit" className="text-[14px] text-white/70 py-2 pl-3">Изход</button></form>
         </div>
       </header>
-      <ShipToday api={api} initial={initial} />
+      {owner && (
+        <nav aria-label="Чий екран" data-testid="ship-switch" className="max-w-[640px] mx-auto px-4 pt-4">
+          <div className="flex rounded-xl border border-[#c9bda4] bg-white p-1 gap-1">
+            {([["main", "Коко (Княжево)"], ["womens_jewelry", "Деивид (Ракитово)"]] as const).map(([g, label]) => {
+              const on = (asked ?? "main") === g;
+              return (
+                <Link key={g} href={g === "main" ? "/lr-panel-v8m3q/za-prashtane" : "/lr-panel-v8m3q/za-prashtane?g=womens_jewelry"} aria-current={on ? "page" : undefined}
+                  className={`flex-1 text-center rounded-lg py-2.5 text-[15px] font-bold ${on ? "bg-[#0a0e1f] text-white" : "text-[#0a0e1f]"}`}>
+                  {label}
+                </Link>
+              );
+            })}
+          </div>
+        </nav>
+      )}
+      <ShipToday key={asked ?? "main"} api={api} initial={initial} senderOnDemand={owner} />
     </div>
   );
 }

@@ -24,12 +24,14 @@ const bigBtn = (on: boolean, color: string): React.CSSProperties => ({
 const why: React.CSSProperties = { margin: "6px 2px 0", fontSize: 15, color: "#6b6456", textAlign: "center" };
 const today = () => new Date().toLocaleDateString("bg-BG", { timeZone: "Europe/Sofia", weekday: "long", day: "numeric", month: "long" });
 
-export function ShipToday({ api, initial, footer }: { api: ShipApi; initial: { rows: ShipRow[]; sender: ShipSender }; footer?: React.ReactNode }) {
+// senderOnDemand (the owner looking at someone's screen): the sender form never opens by itself, only from its button, and it can be closed.
+export function ShipToday({ api, initial, footer, senderOnDemand = false }: { api: ShipApi; initial: { rows: ShipRow[]; sender: ShipSender }; footer?: React.ReactNode; senderOnDemand?: boolean }) {
   const [rows, setRows] = useState(initial.rows);
   const [sender, setSender] = useState(initial.sender);
   const [busy, setBusy] = useState("");                 // the running action's text; every button is off while it is set
   const [note, setNote] = useState<Msg | null>(null);
   const [ask, setAsk] = useState(false);                // "Сигурен ли си?"
+  const [senderOpen, setSenderOpen] = useState(false);  // owner: the sender form, opened by its button
   const [pdf, setPdf] = useState<{ url: string; links: { ref: string; url: string }[] } | null>(null);
   const lock = useRef(false);                           // double tap: the second one is ignored before React re-renders
 
@@ -94,6 +96,15 @@ export function ShipToday({ api, initial, footer }: { api: ShipApi; initial: { r
           Подател: {sender.name}, {sender.phone} · {sender.officeName ?? "офис на Еконт"}{sender.officeCode ? ` (${sender.officeCode})` : ""}
         </p>
       )}
+      {senderOnDemand && (
+        <div style={{ margin: "8px 0 0", display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+          {sender.missing && <span data-testid="sender-missing" style={{ fontSize: 14, color: "#8a5a00" }}>Няма име и телефон за подател.</span>}
+          <button type="button" data-testid="sender-open" onClick={() => setSenderOpen(true)}
+            style={{ fontSize: 14, fontWeight: 700, padding: "6px 12px", borderRadius: 8, border: "1px solid #c9bda4", background: "#fff", color: "#0a0e1f", cursor: "pointer" }}>
+            Име и телефон за подател
+          </button>
+        </div>
+      )}
 
       <div style={{ display: "flex", flexDirection: "column", gap: 14, marginTop: 18 }}>
         <div>
@@ -145,7 +156,9 @@ export function ShipToday({ api, initial, footer }: { api: ShipApi; initial: { r
           </div>
         </Modal>
       )}
-      {sender.missing && <SenderForm sender={sender} api={api} onSaved={reload} />}
+      {senderOnDemand
+        ? senderOpen && <SenderForm sender={sender} api={api} onSaved={async () => { await reload(); setSenderOpen(false); }} onClose={() => setSenderOpen(false)} />
+        : sender.missing && <SenderForm sender={sender} api={api} onSaved={reload} />}
     </main>
   );
 }
@@ -202,8 +215,9 @@ function Modal({ children }: { children: React.ReactNode }) {
   );
 }
 
-/** First time (the group has no sender name / phone): cannot be closed until both are saved. The office is the owner's. */
-function SenderForm({ sender, api, onSaved }: { sender: ShipSender; api: ShipApi; onSaved: () => Promise<void> }) {
+/** First time (the group has no sender name / phone): cannot be closed until both are saved. The office is the owner's.
+ *  onClose (the owner's button version): a "Затвори" button, nothing saved. */
+function SenderForm({ sender, api, onSaved, onClose }: { sender: ShipSender; api: ShipApi; onSaved: () => Promise<void>; onClose?: () => void }) {
   const [name, setName] = useState(sender.name);
   const [phone, setPhone] = useState(sender.phone);
   const [msg, setMsg] = useState("");
@@ -227,6 +241,7 @@ function SenderForm({ sender, api, onSaved }: { sender: ShipSender; api: ShipApi
         <input value={`${sender.officeName ?? "офис"}${sender.officeCode ? ` (${sender.officeCode})` : ""}`} disabled readOnly style={{ ...field, background: "#ece6d9", color: "#6b6456" }} />
         {msg && <p style={{ color: "#8a1c1c", fontSize: 16, margin: "10px 0 0" }}>{msg}</p>}
         <button type="button" data-testid="sender-save" disabled={saving} onClick={save} style={{ ...bigBtn(!saving, "#0F6E56"), marginTop: 16 }}>{saving ? "Записвам…" : "Запази"}</button>
+        {onClose && <button type="button" data-testid="sender-close" disabled={saving} onClick={onClose} style={{ ...bigBtn(true, "#fff"), color: "#0a0e1f", border: "1px solid #c9bda4", marginTop: 10 }}>Затвори</button>}
       </div>
     </Modal>
   );
