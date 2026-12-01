@@ -93,15 +93,15 @@ export function ShipToday({ api, initial, footer, senderOnDemand = false }: { ap
       <p style={{ margin: 0, color: "#6b6456", fontSize: 15 }}>{today()}</p>
       {!sender.missing && (
         <p style={{ margin: "8px 0 0", fontSize: 14, color: "#6b6456" }}>
-          Подател: {sender.name}, {sender.phone} · {sender.officeName ?? "офис на Еконт"}{sender.officeCode ? ` (${sender.officeCode})` : ""}
+          Подател: Лоренцо Ричи ЕООД · лице за контакт: {sender.name}, {sender.phone} · {sender.officeName ?? "офис на Еконт"}{sender.officeCode ? ` (${sender.officeCode})` : ""}
         </p>
       )}
       {senderOnDemand && (
         <div style={{ margin: "8px 0 0", display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-          {sender.missing && <span data-testid="sender-missing" style={{ fontSize: 14, color: "#8a5a00" }}>Няма име и телефон за подател.</span>}
+          {sender.missing && <span data-testid="sender-missing" style={{ fontSize: 14, color: "#8a5a00" }}>Няма лице за контакт (име и телефон).</span>}
           <button type="button" data-testid="sender-open" onClick={() => setSenderOpen(true)}
             style={{ fontSize: 14, fontWeight: 700, padding: "6px 12px", borderRadius: 8, border: "1px solid #c9bda4", background: "#fff", color: "#0a0e1f", cursor: "pointer" }}>
-            Име и телефон за подател
+            Лице за контакт
           </button>
         </div>
       )}
@@ -231,8 +231,8 @@ function SenderForm({ sender, api, onSaved, onClose }: { sender: ShipSender; api
   return (
     <Modal>
       <div data-testid="sender-form">
-        <p style={{ fontSize: 22, fontWeight: 800, margin: "0 0 6px" }}>Име и телефон за подател</p>
-        <p style={{ fontSize: 15, color: "#6b6456", margin: "0 0 14px" }}>Пишат се на всяка товарителница. Попълва се само веднъж.</p>
+        <p style={{ fontSize: 22, fontWeight: 800, margin: "0 0 6px" }}>Лице за контакт</p>
+        <p style={{ fontSize: 15, color: "#6b6456", margin: "0 0 14px" }}>Подател на товарителницата е винаги „Лоренцо Ричи ЕООД“. Тук е човекът, който предава пратките: името и телефонът му се пишат до фирмата. Попълва се само веднъж.</p>
         <label style={{ display: "block", fontSize: 15, fontWeight: 700, marginBottom: 4 }}>Име и фамилия</label>
         <input value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" style={field} />
         <label style={{ display: "block", fontSize: 15, fontWeight: 700, margin: "12px 0 4px" }}>Телефон</label>

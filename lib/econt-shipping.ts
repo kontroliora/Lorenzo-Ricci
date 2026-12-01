@@ -32,7 +32,7 @@ import { sofiaDay, sofiaMidnight, shiftDay } from "./sofia-time";
 import { ensureShipments, readShipment, readShipments, syncOrderFromShipments, type ShipmentRow } from "./shipments";
 import {
   buildLabel, codMismatch, econtErrorText, isOfficeDelivery, notForEcont, otherCourierIn, OTHER_COURIER_ERROR, labelBlockReason, matchOffice, officeCodeOf, senderGroupOf, senderGroupOfShipment, senderProblem,
-  accountOfDb, dbOfAccount, NO_SENDER, ACCOUNT_LABEL, type EcontAccount, type LabelOrder, type Sender, type SenderGroup, type SenderRow,
+  accountOfDb, dbOfAccount, NO_SENDER, ACCOUNT_LABEL, OUR_COMPANY, type EcontAccount, type LabelOrder, type Sender, type SenderGroup, type SenderRow,
 } from "./econt-shipping-core";
 
 export type LabelMode = "off" | "demo" | "live";
@@ -119,11 +119,11 @@ export async function readSender(sb: SupabaseClient, group: SenderGroup): Promis
 }
 
 async function senderOf(row: SenderRow, account: EcontAccount): Promise<Sender> {
-  return {
-    client: await companyOf(account),
-    agent: { name: String(row.sender_name).trim(), phones: [String(row.sender_phone).trim()] },
-    officeCode: String(row.econt_office_code).trim(),
-  };
+  const agent = { name: String(row.sender_name).trim(), phones: [String(row.sender_phone).trim()] };
+  // OUR account: the sender is always the company, fixed (whatever the Econt profile is called); the group's person is only the
+  // contact person / who hands it over, and the company's phone on the label is that person's. CHRONOBG / partner: their own profile.
+  const client = account === "lorenzo-ricci" ? { name: OUR_COMPANY, phones: agent.phones } : await companyOf(account);
+  return { client, agent, officeCode: String(row.econt_office_code).trim() };
 }
 
 /** The account a label was made from (stored), else what its group says now. */

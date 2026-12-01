@@ -119,8 +119,8 @@ export const NO_SENDER = "Няма зададен подател за тази �
 export function senderProblem(group: SenderGroup, row: SenderRow | null | undefined): string | null {
   const label = SENDER_GROUPS.find((g) => g.key === group)?.label ?? group;
   if (!row || !String(row.econt_office_code ?? "").trim()) return `${NO_SENDER} („${label}“): липсва офис.`;
-  if (!String(row.sender_name ?? "").trim()) return `${NO_SENDER} („${label}“): липсва име на подателя.`;
-  if (!String(row.sender_phone ?? "").replace(/\D/g, "")) return `${NO_SENDER} („${label}“): липсва телефон на подателя.`;
+  if (!String(row.sender_name ?? "").trim()) return `${NO_SENDER} („${label}“): липсва лице за контакт (име и фамилия).`;
+  if (!String(row.sender_phone ?? "").replace(/\D/g, "")) return `${NO_SENDER} („${label}“): липсва телефон на лицето за контакт.`;
   if (group === "chronobg" && row.econt_account !== "chronobg") return `Групата CHRONOBG трябва да е от акаунта на CHRONOBG.`;
   return null;
 }
@@ -225,7 +225,11 @@ export function codMismatch(
 
 // ── Sender ──────────────────────────────────────────────────────────────────
 
-/** client = the company (the Econt account's profile); agent = the person of the group who hands it over; officeCode = the group's office. */
+/** The sender printed on every label of OUR Econt account (owner, 02.12.2026): always the company, never Коко / Деивид by name. */
+export const OUR_COMPANY = "Лоренцо Ричи ЕООД";
+
+/** client = the company (ours: OUR_COMPANY; CHRONOBG / partner: their Econt profile); agent = the group's contact person (Коко / Деивид)
+ *  who hands the parcel over (Econt "упълномощено лице", printed after the company: "Лоренцо Ричи ЕООД, К. Петров"); officeCode = the group's office. */
 export type Sender = {
   client: { name: string; phones: string[]; email?: string };
   agent?: { name: string; phones: string[] } | null;

@@ -3,7 +3,7 @@
 // Loaded when opened; saving writes shipping_senders (its trigger logs who/when). Takes effect on the next label, no deploy.
 import { useState, useTransition } from "react";
 import { getSenders, saveSender, officeChoices, type SenderEditRow, type SenderLogRow } from "./label-actions";
-import { SENDER_GROUPS, type DbAccount, type SenderGroup } from "@/lib/econt-shipping-core";
+import { SENDER_GROUPS, type DbAccount, type SenderGroup, OUR_COMPANY } from "@/lib/econt-shipping-core";
 import { whoName, shortWhen } from "@/lib/admin-names";
 
 const field: React.CSSProperties = { background: "#0a0e1f", border: "0.5px solid rgba(255,255,255,0.2)", color: "#fff", borderRadius: 8, padding: "7px 10px", fontSize: 12 };
@@ -33,9 +33,10 @@ function GroupRow({ row, offices, onSaved }: { row: SenderEditRow; offices: { c:
         <option value="">— няма офис —</option>
         {shown.map((o) => <option key={o.c} value={o.c}>{o.n} ({o.c}) · {o.a}</option>)}
       </select>
+      {account === "lr" && <div style={{ fontSize: 12, color: "rgba(255,255,255,0.6)" }}>Подател на товарителницата: <b style={{ color: "#fff" }}>{OUR_COMPANY}</b> (винаги). Името и телефонът по-долу са лицето за контакт, което предава пратката.</div>}
       <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-        <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Подател (име и фамилия)" style={{ ...field, flex: "1 1 180px" }} />
-        <input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="Телефон" inputMode="tel" style={{ ...field, flex: "0 1 150px" }} />
+        <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Лице за контакт (име и фамилия)" style={{ ...field, flex: "1 1 180px" }} />
+        <input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="Телефон за контакт" inputMode="tel" style={{ ...field, flex: "0 1 150px" }} />
         <select value={account} disabled={row.sender_group === "chronobg"} onChange={(e) => setAccount(e.target.value as DbAccount)} style={{ ...field, flex: "0 1 200px" }}>
           {(row.sender_group === "chronobg" ? ["chronobg"] : ["lr", "partner"]).map((a) => <option key={a} value={a}>{ACCOUNT_TEXT[a as DbAccount]}</option>)}
         </select>

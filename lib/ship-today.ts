@@ -55,7 +55,7 @@ export function plainError(raw: string | null | undefined): { text: string; offi
   if (/друг куриер/i.test(t)) return { text: "Адресът е на офис на Спиди (или друг куриер), не на Еконт. Обади се на клиента, избери офис на Еконт от списъка и натисни „Опитай пак“.", officePick: true };
   if (/може вече да е създадена/i.test(t)) return { text: "Еконт не отговори. Товарителницата може вече да е създадена: обади се на Давид, не създавай нова.", officePick: false };
   if (/Офисът не е разпознат/i.test(t)) return { text: "Офисът на клиента не е разпознат. Избери го от списъка и натисни „Опитай пак“.", officePick: true };
-  if (t.includes(NO_SENDER) || /подател/i.test(t)) return { text: "Липсва подател (име или телефон). Попълни ги и опитай пак.", officePick: false };
+  if (t.includes(NO_SENDER) || /подател/i.test(t)) return { text: "Липсва лице за контакт (име или телефон). Попълни ги и опитай пак.", officePick: false };
   if (/изключени/i.test(t)) return { text: "Създаването на товарителници още не е включено. Обади се на Давид.", officePick: false };
   if (/отказана|анулирана/i.test(t)) return { text: "Поръчката е отказана. Не я изпращай.", officePick: false };
   if (/карта|Stripe|плащане/i.test(t)) return { text: "Има проблем с плащането. Не изпращай, обади се на Давид.", officePick: false };
