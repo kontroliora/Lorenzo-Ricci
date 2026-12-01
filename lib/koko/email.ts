@@ -42,6 +42,9 @@ export function kokoSkipReason(row: Row): KokoSkip | null {
   return null;
 }
 
+/** Коко's view of an order: HIS parcel only (lines, amount, the mixed note). The e-mail and the test use the same. */
+export const kokoView = (row: Row): PartnerOrderView => partnerView(row, undefined, undefined, "fulfillment");
+
 /** „Нова поръчка LR-XXXX – <продукт> (+N)": the first paid line, N = the other lines (gifts included). */
 export function kokoSubject(v: PartnerOrderView): string {
   const first = v.items.find((i) => !i.gift) ?? v.items[0];
@@ -114,7 +117,7 @@ export async function notifyKoko(ref: string, opts: { to?: string[] } = {}): Pro
       if (claim.error) throw new Error(`claim: ${claim.error.message}`);
       if (!claim.data?.length) return "already-sent";
     }
-    const v = partnerView(row as Row, undefined, undefined, "fulfillment");
+    const v = kokoView(row as Row);
     try {
       await sendWithRetry({ to, subject: kokoSubject(v), html: buildKokoOrderEmail(v) });
     } catch (e) {
