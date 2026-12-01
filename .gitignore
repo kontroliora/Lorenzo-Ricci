@@ -18,3 +18,16 @@ Content for tik tok/
 /Products/
 /Novi modeli chasovnici unedited/
 .email-test/
+
+# Marketing / media working folders, archives and loose root images: kept on disk only (owner, 02.12.2026).
+social media posts/
+Ads/
+email campaigns/
+osvobojdavane na kutii bijuta mitnica/
+*.zip
+/image*.webp
+/image*.png
+/image*.jpg
+/image*.jpeg
+# Design source files (e.g. the old public/ "lorenzo design.zip"): on disk, never served, never committed.
+design-files/
