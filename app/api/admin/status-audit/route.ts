@@ -18,11 +18,11 @@ export async function GET() {
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
   const rows = data ?? [];
   const raw = await getRawStatusesFor(rows);
-  const out = { shipped: rows.length, answered: 0, noAnswer: [] as string[], delivered: [] as unknown[], returning: [] as unknown[] };
+  const out = { shipped: rows.length, answered: 0, noAnswer: [] as string[], malformed: [] as string[], delivered: [] as unknown[], returning: [] as unknown[] };
   for (const o of rows) {
     const awb = String(o.tracking_number).replace(/\s+/g, "");
     const r = raw.get(awb);
-    if (!r) { out.noAnswer.push(`${o.order_ref}:${awb}`); continue; }
+    if (!r) { (/^\d{10,14}$/.test(awb.replace(/\D/g, "")) && /^[\d.\s-]+$/.test(awb) ? out.noAnswer : out.malformed).push(`${o.order_ref}:${awb}`); continue; }
     out.answered++;
     const a = analyzeShipment(r);
     const row = { ref: o.order_ref, name: o.name, awb, created: String(o.created_at).slice(0, 10), cod: o.payment_method === "card" ? 0 : Number(o.total) || 0, short: (r as { shortDeliveryStatusEn?: string }).shortDeliveryStatusEn ?? null };

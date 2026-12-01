@@ -333,19 +333,44 @@ export async function classifyExistingReturns(sb: SupabaseClient): Promise<numbe
   return done;
 }
 
-// Econt is asked at most this many numbers per call (owner, 02.12.2026): asked 50 at once, it answered only part of them (12 of 103
-// parcels never came back), so those orders were never moved to delivered / returned. Every caller goes through getRawStatuses.
+// Econt is asked at most this many numbers per call (owner, 02.12.2026). A batch Econt cannot answer whole (a malformed number in it,
+// e.g. "1080157470566." or "нямадоставка", or simply too many at once) came back with holes, so those orders were never moved to
+// delivered / returned. Now: numbers are cleaned to digits, malformed ones are not sent, and every number a batch did not answer is
+// asked once more on its own. Every caller goes through getRawStatuses; the map also answers under the caller's original spelling.
 export const ECONT_STATUS_BATCH = 20;
+const MAX_SINGLE_RETRIES = 80;
+const awbDigits = (a: string) => String(a).replace(/\D/g, "");
+const plausibleAwb = (d: string) => /^\d{10,14}$/.test(d);
+
+async function statusesOf(nums: string[], sourceSite?: string | null): Promise<Map<string, RawStatus>> {
+  const map = new Map<string, RawStatus>();
+  try {
+    const data = (await getShipmentStatusesRaw(nums, sourceSite)) as { shipmentStatuses?: Array<{ status: RawStatus | null }> };
+    for (const x of data.shipmentStatuses ?? []) {
+      const num = x.status?.shipmentNumber;
+      if (x.status && num) map.set(awbDigits(String(num)), x.status);
+    }
+  } catch (e) { console.error("[econt] statuses call failed:", nums.length, e instanceof Error ? e.message : e); }
+  return map;
+}
 
 // awb → raw status object, for the cron / tracking page. Any number of AWBs: asked ECONT_STATUS_BATCH at a time.
 export async function getRawStatuses(awbs: string[], sourceSite?: string | null): Promise<Map<string, RawStatus>> {
+  const byDigits = new Map<string, string[]>();   // cleaned number -> the spellings the caller used
+  for (const a of awbs) {
+    const d = awbDigits(a);
+    if (!plausibleAwb(d)) continue;
+    byDigits.set(d, [...(byDigits.get(d) ?? []), String(a)]);
+  }
+  const nums = [...byDigits.keys()];
+  const found = new Map<string, RawStatus>();
+  for (let i = 0; i < nums.length; i += ECONT_STATUS_BATCH) for (const [k, v] of await statusesOf(nums.slice(i, i + ECONT_STATUS_BATCH), sourceSite)) found.set(k, v);
+  const missing = nums.filter((n) => !found.has(n)).slice(0, MAX_SINGLE_RETRIES);
+  for (const n of missing) for (const [k, v] of await statusesOf([n], sourceSite)) found.set(k, v);
   const map = new Map<string, RawStatus>();
-  for (let i = 0; i < awbs.length; i += ECONT_STATUS_BATCH) {
-    const data = (await getShipmentStatusesRaw(awbs.slice(i, i + ECONT_STATUS_BATCH), sourceSite)) as { shipmentStatuses?: Array<{ status: RawStatus | null }> };
-    for (const x of data.shipmentStatuses ?? []) {
-      const num = x.status?.shipmentNumber;
-      if (x.status && num) map.set(String(num).replace(/\s+/g, ""), x.status);
-    }
+  for (const [d, st] of found) {
+    map.set(d, st);
+    for (const orig of byDigits.get(d) ?? []) { map.set(orig, st); map.set(orig.replace(/\s+/g, ""), st); }
   }
   return map;
 }
