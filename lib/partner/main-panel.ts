@@ -23,7 +23,7 @@ export async function deividInMainPanel(): Promise<boolean> {
 }
 
 export const panelOrderUrl = (ref: string) => `${SITE_ORIGIN}/lr-panel-v8m3q/orders?order=${encodeURIComponent(ref)}`;
-export const panelShipTodayUrl = () => `${SITE_ORIGIN}/lr-panel-v8m3q/za-prashtane`;
+export const panelShipTodayUrl = () => `${SITE_ORIGIN}/lr-panel-v8m3q/orders?status=to_fulfil`;   // "За изпълнение" (was /za-prashtane)
 export const PANEL_LOGIN = "/lr-panel-v8m3q/login";
 
 /** The link of his e-mails for this order: old /partner until his panel account exists, then the panel. */

@@ -10,6 +10,7 @@ import { SendersPanel } from "./SendersPanel";
 import { AbandonedCartsView } from "./AbandonedCarts";
 import { cartSection, type AbandonedCart } from "@/lib/abandoned-carts";
 import type { StuckSummary } from "@/lib/checkout-events";
+import { ShipBlock, CartsBlock, type ShipBlockData } from "./ShipBlock";
 import { FiltersButton, StatusBar, ActiveChips, FilteredEmpty, activeChips, NO_FILTERS, parseBoardQuery, writeBoardQuery, type BoardFilters, type Tab, type View, type StatusItem } from "./FiltersButton";
 import { checkEcontStatuses } from "./actions";
 import type { AdminOrder, CustomerHistory, StatusLogRow } from "@/lib/orders";
@@ -130,7 +131,7 @@ function sameAddress(g: AdminOrder[]): boolean {
 type MarketFilter = "all" | Market;
 
 export function OrdersBoard({
-  orders: ordersRaw, histories, log, nowMs, query: urlQuery = {}, carts = [], stuck = null, stripeKey = "none", role = "employee", staffGroup = null, labelsMode = "off", risk = {}, extConfigured = false, initialQuery = "",
+  orders: ordersRaw, histories, log, nowMs, query: urlQuery = {}, carts = [], stuck = null, stripeKey = "none", role = "employee", staffGroup = null, ship = [], labelsMode = "off", risk = {}, extConfigured = false, initialQuery = "",
 }: {
   orders: AdminOrder[];
   histories: Record<string, CustomerHistory>;
@@ -143,14 +144,17 @@ export function OrdersBoard({
   stripeKey?: "live" | "test" | "none";   // mode of the site's Stripe key (not the key): what a card order's cancel will do
   role?: string;   // 'owner' | 'employee' | 'fulfillment'
   staffGroup?: "koko" | "womens_jewelry" | null;   // fulfillment: whose orders (lib/staff-scope.ts); the page already cut the list to them
+  ship?: ShipBlockData[];   // "За изпълнение" packing view + call carts, per sender group (staff: his only)
   labelsMode?: "off" | "demo" | "live";   // Econt labels from the panel (lib/econt-shipping.ts): off = no label UI at all
   risk?: Record<string, CustomerRisk>;   // некоректни клиенти, keyed by the order's phone as stored (lib/customer-risk.ts)
   extConfigured?: boolean;
 }) {
   // A PAID card order needs no confirmation call: it is shown under "За изпълнение" (also when its row still says "new"), never under "За обаждане".
   const orders = ordersRaw.map(boardStatus);
-  // Everyone opens on "За обаждане" (Коко and Деивид call their own customers too, owner 02.12.2026). Status + filters come from the URL.
-  const defaultView: View = "new";
+  // Where the board opens (owner 02.12.2026; a ?status= in the URL wins): Коко -> "За изпълнение"; Деивид -> "За обаждане" when he has
+  // new orders to call, else "За изпълнение"; everyone else -> "За обаждане".
+  const hasNewToCall = ordersRaw.some((o) => o.status === "new" && !o.excluded_from_stock);
+  const defaultView: View = staffGroup === "koko" ? "confirmed" : staffGroup === "womens_jewelry" ? (hasNewToCall ? "new" : "confirmed") : "new";
   const [initial] = useState(() => parseBoardQuery(urlQuery, defaultView));
   const [view, setView] = useState<View>(initial.view);
   const [filters, setFilters] = useState<BoardFilters>(initial.filters);
@@ -456,15 +460,23 @@ export function OrdersBoard({
                     {groupByCustomer(recall).map(renderGroup)}
                   </>
                 )}
+                {/* abandoned carts to call, at the very bottom (owner 02.12.2026; also under "Още ▾ → Изоставени колички") */}
+                {market !== "ro" && ship.length > 0 && <CartsBlock blocks={ship} />}
               </>
             ) : tab === "confirmed" ? (
               <>
-                {market !== "ro" && labelsMode !== "off" && role !== "fulfillment" && <LabelToolbar mode={labelsMode} />}
+                {/* the packing view (was "За пращане днес"): create labels / print / handed over + the parcels of the day */}
+                {market !== "ro" && ship.length > 0 && <ShipBlock blocks={ship} owner={role === "owner"} />}
                 {market !== "ro" && role === "owner" && <SendersPanel />}
+                {market !== "ro" && labelsMode !== "off" && role !== "fulfillment" && <LabelToolbar mode={labelsMode} />}
                 {market !== "ro" && <MatchPanel />}
-                {tabOrders.length === 0
-                  ? <Empty text="Няма поръчки за изпълнение." />
-                  : tabOrders.map(card)}
+                {/* the full order cards (cancel, notes, history ...) stay one tap away */}
+                <details data-testid="fulfil-cards" style={{ marginTop: 4 }}>
+                  <summary style={{ cursor: "pointer", color: "rgba(255,255,255,0.6)", fontSize: 13, padding: "6px 0" }}>Карти на поръчките за изпълнение ({tabOrders.length})</summary>
+                  <div className="flex flex-col gap-4" style={{ marginTop: 10 }}>
+                    {tabOrders.length === 0 ? <Empty text="Няма поръчки за изпълнение." /> : tabOrders.map(card)}
+                  </div>
+                </details>
               </>
             ) : tab === "shipped" ? (
               <>

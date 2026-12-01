@@ -14,6 +14,12 @@ import { reconcileBeforePanel } from "@/lib/stripe-reconcile";
 import { getAdminSession } from "@/lib/supabase/admin-db";
 import { STAFF_GROUP_LABEL, cartInScope, orderInScope, type StaffGroup } from "@/lib/staff-scope";
 import { StaffBell } from "./StaffBell";
+import type { ShipBlockData } from "./ShipBlock";
+import type { ShipGroup } from "@/lib/ship-today";
+import {
+  adminShipList, adminShipCreate, adminShipSetOffice, adminShipOffices, adminShipPrint, adminShipHandOver, adminShipSaveSender,
+  adminCallCarts, adminCallCart,
+} from "../za-prashtane/actions";
 import { parcelGroupOf } from "@/lib/staff-scope";
 import { orderGroups } from "@/lib/shipment-split";
 import { econtPickupFacts } from "@/lib/pickup-facts";
@@ -105,6 +111,28 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
   if (staff) carts = carts.filter((c) => cartInScope(staff, c.items));   // his carts only (Деивид: new-collection carts, as in /partner)
   else { try { stuck = await getStuckSummary(nowMs); } catch { /* the summary is optional */ } }
 
+  // "За изпълнение" = the packing view (was "За пращане днес", owner 02.12.2026) + the call carts at the bottom of "За обаждане".
+  // Коко / Деивид: ONE block, his group (the actions read it from the session). Owner / employee: both groups, with a switch.
+  const shipGroups: { key: ShipGroup; label: string }[] = staff
+    ? [{ key: staff === "womens_jewelry" ? "womens_jewelry" : "main", label: STAFF_GROUP_LABEL[staff] }]
+    : [{ key: "main", label: STAFF_GROUP_LABEL.koko }, { key: "womens_jewelry", label: STAFF_GROUP_LABEL.womens_jewelry }];
+  const ship: ShipBlockData[] = [];
+  for (const g of shipGroups) {
+    const asked = staff ? undefined : g.key;   // staff: never chosen by the page, the session decides
+    try {
+      let cartsOf: Awaited<ReturnType<typeof adminCallCarts>> = [];
+      try { cartsOf = await adminCallCarts(asked); } catch (e) { console.error("[orders] call carts unavailable:", e instanceof Error ? e.message : e); }
+      ship.push({
+        key: g.key as ShipBlockData["key"], label: g.label, initial: await adminShipList(asked), carts: cartsOf,
+        api: {
+          list: adminShipList.bind(null, asked), create: adminShipCreate.bind(null, asked), setOffice: adminShipSetOffice.bind(null, asked),
+          offices: adminShipOffices, print: adminShipPrint.bind(null, asked), handOver: adminShipHandOver.bind(null, asked), saveSender: adminShipSaveSender.bind(null, asked),
+        },
+        cartApi: { list: adminCallCarts.bind(null, asked), call: adminCallCart.bind(null, asked) },
+      });
+    } catch (e) { console.error("[orders] packing view unavailable:", g.key, e instanceof Error ? e.message : e); }
+  }
+
   return (
     <div className="min-h-screen bg-[#0a0e1f] text-white">
       {/* Header */}
@@ -124,10 +152,10 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
       </header>
 
       {/* Admin navigation */}
-      <AdminNav role={session?.role} />
+      <AdminNav role={role} />
 
       {/* Summary counters + filterable list */}
-      <OrdersBoard orders={orders} histories={histories} log={log} nowMs={nowMs} query={query} carts={carts} stuck={stuck} stripeKey={stripeKey} role={role} staffGroup={staff} labelsMode={labelMode()} risk={risk} extConfigured={nekorektenConfigured()} initialQuery={initialQuery} />
+      <OrdersBoard orders={orders} histories={histories} log={log} nowMs={nowMs} query={query} carts={carts} stuck={stuck} stripeKey={stripeKey} role={role} staffGroup={staff} ship={ship} labelsMode={labelMode()} risk={risk} extConfigured={nekorektenConfigured()} initialQuery={initialQuery} />
     </div>
   );
 }

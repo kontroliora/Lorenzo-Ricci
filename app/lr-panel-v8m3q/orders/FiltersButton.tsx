@@ -13,7 +13,7 @@ const VIEW_SLUG: Record<View, string> = {
   all: "all", new: "to_call", confirmed: "to_fulfil", shipped: "shipped", completed: "completed", returned: "returned",
   cancelled: "cancelled", complaints: "complaints", pending: "pending", fake: "fake", carts: "carts", pickup: "uncollected",
 };
-const SLUG_VIEW: Record<string, View> = Object.fromEntries(Object.entries(VIEW_SLUG).map(([v, s]) => [s, v as View]));
+const SLUG_VIEW: Record<string, View> = { ...Object.fromEntries(Object.entries(VIEW_SLUG).map(([v, s]) => [s, v as View])), to_fulfill: "confirmed" };   // to_fulfill: spelling used in links
 
 // ---- the filters ----
 export type PayMethod = "all" | "cod" | "card";

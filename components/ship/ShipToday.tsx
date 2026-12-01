@@ -24,14 +24,15 @@ const bigBtn = (on: boolean, color: string): React.CSSProperties => ({
 const why: React.CSSProperties = { margin: "6px 2px 0", fontSize: 15, color: "#6b6456", textAlign: "center" };
 const today = () => new Date().toLocaleDateString("bg-BG", { timeZone: "Europe/Sofia", weekday: "long", day: "numeric", month: "long" });
 
-// senderOnDemand (the owner looking at someone's screen): the sender form never opens by itself, only from its button, and it can be closed.
-export function ShipToday({ api, initial, footer, senderOnDemand = false }: { api: ShipApi; initial: { rows: ShipRow[]; sender: ShipSender }; footer?: React.ReactNode; senderOnDemand?: boolean }) {
+// Since 02.12.2026 this is the "За изпълнение" view of the orders board (the separate "За пращане днес" page is gone). The contact
+// person (name + phone) is filled ONLY by the owner in "⚙ Подател по групи": no form here. owner: a small yellow banner when it is
+// missing (Коко / Деивид never see it). embedded: no page title (the board's status bar says where you are).
+export function ShipToday({ api, initial, footer, owner = false, embedded = false }: { api: ShipApi; initial: { rows: ShipRow[]; sender: ShipSender }; footer?: React.ReactNode; owner?: boolean; embedded?: boolean }) {
   const [rows, setRows] = useState(initial.rows);
   const [sender, setSender] = useState(initial.sender);
   const [busy, setBusy] = useState("");                 // the running action's text; every button is off while it is set
   const [note, setNote] = useState<Msg | null>(null);
   const [ask, setAsk] = useState(false);                // "Сигурен ли си?"
-  const [senderOpen, setSenderOpen] = useState(false);  // owner: the sender form, opened by its button
   const [pdf, setPdf] = useState<{ url: string; links: { ref: string; url: string }[] } | null>(null);
   const lock = useRef(false);                           // double tap: the second one is ignored before React re-renders
 
@@ -89,21 +90,17 @@ export function ShipToday({ api, initial, footer, senderOnDemand = false }: { ap
 
   return (
     <main style={{ maxWidth: 640, margin: "0 auto", padding: "16px 16px 48px", color: "#0a0e1f", fontSize: 17 }}>
-      <h1 style={{ fontSize: 26, fontWeight: 800, margin: "4px 0 2px" }}>За пращане днес</h1>
+      {!embedded && <h1 style={{ fontSize: 26, fontWeight: 800, margin: "4px 0 2px" }}>За пращане днес</h1>}
       <p style={{ margin: 0, color: "#6b6456", fontSize: 15 }}>{today()}</p>
       {!sender.missing && (
         <p style={{ margin: "8px 0 0", fontSize: 14, color: "#6b6456" }}>
           Подател: Лоренцо Ричи ЕООД · лице за контакт: {sender.name}, {sender.phone} · {sender.officeName ?? "офис на Еконт"}{sender.officeCode ? ` (${sender.officeCode})` : ""}
         </p>
       )}
-      {senderOnDemand && (
-        <div style={{ margin: "8px 0 0", display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-          {sender.missing && <span data-testid="sender-missing" style={{ fontSize: 14, color: "#8a5a00" }}>Няма лице за контакт (име и телефон).</span>}
-          <button type="button" data-testid="sender-open" onClick={() => setSenderOpen(true)}
-            style={{ fontSize: 14, fontWeight: 700, padding: "6px 12px", borderRadius: 8, border: "1px solid #c9bda4", background: "#fff", color: "#0a0e1f", cursor: "pointer" }}>
-            Лице за контакт
-          </button>
-        </div>
+      {owner && sender.missing && (
+        <p data-testid="sender-missing" style={{ margin: "8px 0 0", padding: "6px 10px", borderRadius: 8, background: "#fff4d6", border: "1px solid #e8c37a", fontSize: 13, color: "#6b4a00" }}>
+          Липсва лице за контакт (име и телефон) за тази група: попълни го в „⚙ Подател по групи“.
+        </p>
       )}
 
       <div style={{ display: "flex", flexDirection: "column", gap: 14, marginTop: 18 }}>
@@ -156,9 +153,6 @@ export function ShipToday({ api, initial, footer, senderOnDemand = false }: { ap
           </div>
         </Modal>
       )}
-      {senderOnDemand
-        ? senderOpen && <SenderForm sender={sender} api={api} onSaved={async () => { await reload(); setSenderOpen(false); }} onClose={() => setSenderOpen(false)} />
-        : sender.missing && <SenderForm sender={sender} api={api} onSaved={reload} />}
     </main>
   );
 }
@@ -212,37 +206,5 @@ function Modal({ children }: { children: React.ReactNode }) {
     <div style={{ position: "fixed", inset: 0, zIndex: 60, background: "rgba(10,14,31,0.6)", display: "flex", alignItems: "flex-end", justifyContent: "center" }}>
       <div role="dialog" aria-modal="true" style={{ background: "#f5f0e8", width: "100%", maxWidth: 520, borderRadius: "18px 18px 0 0", padding: "22px 18px calc(22px + env(safe-area-inset-bottom))", color: "#0a0e1f" }}>{children}</div>
     </div>
-  );
-}
-
-/** First time (the group has no sender name / phone): cannot be closed until both are saved. The office is the owner's.
- *  onClose (the owner's button version): a "Затвори" button, nothing saved. */
-function SenderForm({ sender, api, onSaved, onClose }: { sender: ShipSender; api: ShipApi; onSaved: () => Promise<void>; onClose?: () => void }) {
-  const [name, setName] = useState(sender.name);
-  const [phone, setPhone] = useState(sender.phone);
-  const [msg, setMsg] = useState("");
-  const [saving, setSaving] = useState(false);
-  const field: React.CSSProperties = { width: "100%", fontSize: 18, padding: "14px 12px", borderRadius: 10, border: "1px solid #c9bda4", background: "#fff", color: "#0a0e1f" };
-  const save = async () => {
-    setSaving(true); setMsg("");
-    try { const r = await api.saveSender(name, phone); if (r.ok) await onSaved(); else setMsg(r.message); }
-    catch { setMsg("Няма връзка. Опитай пак."); } finally { setSaving(false); }
-  };
-  return (
-    <Modal>
-      <div data-testid="sender-form">
-        <p style={{ fontSize: 22, fontWeight: 800, margin: "0 0 6px" }}>Лице за контакт</p>
-        <p style={{ fontSize: 15, color: "#6b6456", margin: "0 0 14px" }}>Подател на товарителницата е винаги „Лоренцо Ричи ЕООД“. Тук е човекът, който предава пратките: името и телефонът му се пишат до фирмата. Попълва се само веднъж.</p>
-        <label style={{ display: "block", fontSize: 15, fontWeight: 700, marginBottom: 4 }}>Име и фамилия</label>
-        <input value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" style={field} />
-        <label style={{ display: "block", fontSize: 15, fontWeight: 700, margin: "12px 0 4px" }}>Телефон</label>
-        <input value={phone} onChange={(e) => setPhone(e.target.value)} inputMode="tel" autoComplete="tel" style={field} />
-        <label style={{ display: "block", fontSize: 15, fontWeight: 700, margin: "12px 0 4px" }}>Офис на Еконт (не се сменя оттук)</label>
-        <input value={`${sender.officeName ?? "офис"}${sender.officeCode ? ` (${sender.officeCode})` : ""}`} disabled readOnly style={{ ...field, background: "#ece6d9", color: "#6b6456" }} />
-        {msg && <p style={{ color: "#8a1c1c", fontSize: 16, margin: "10px 0 0" }}>{msg}</p>}
-        <button type="button" data-testid="sender-save" disabled={saving} onClick={save} style={{ ...bigBtn(!saving, "#0F6E56"), marginTop: 16 }}>{saving ? "Записвам…" : "Запази"}</button>
-        {onClose && <button type="button" data-testid="sender-close" disabled={saving} onClick={onClose} style={{ ...bigBtn(true, "#fff"), color: "#0a0e1f", border: "1px solid #c9bda4", marginTop: 10 }}>Затвори</button>}
-      </div>
-    </Modal>
   );
 }
