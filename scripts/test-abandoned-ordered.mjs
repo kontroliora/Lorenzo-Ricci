@@ -3,7 +3,7 @@
 // order still gets the reminder. Case of 30.11.2026: Мартин Петров, LR-RVDV8RNF, ordered on 29.11 22:30 and got "Вашата количка ви
 // очаква" on 30.11. Pure logic, no database. Node >= 22.18 runs the .ts import directly.
 import assert from "node:assert/strict";
-import { sessionsWithOrders, ordersNeededSince, selectAbandoned, ORDER_BEFORE_CART_H } from "../lib/abandoned-carts.ts";
+import { sessionsWithOrders, ordersNeededSince, selectAbandoned, cartOwners, ORDER_BEFORE_CART_H } from "../lib/abandoned-carts.ts";
 
 const H = 3_600_000;
 const T = Date.parse("2026-12-01T10:00:00Z");           // the carts below start at T
@@ -98,6 +98,29 @@ const at = (offsetH) => new Date(T + offsetH * H).toISOString();
   assert.equal(list.find((c) => c.id === "no-order").cardFailedAt, null, "no attempt: no badge");
   // An attempt from BEFORE the cart started is not this cart's failed payment.
   assert.equal(selectAbandoned([cart("old-attempt", "0888 000 008")], [{ phone: "0888000008", created_at: at(-5), payment_method: "card", status: "cancelled", payment_status: "expired" }], now)[0].cardFailedAt, null);
+}
+
+// 9. Call list rules of 02.12.2026: one card per phone (the newest), 7 days, 3x "не вдига", "грешен номер", any later order hides it.
+{
+  const now = T + 10 * H;
+  const c = (id, phone, upd, extra = {}) => ({ id, phone, email: null, subtotal: 120, status: "pending", created_at: at(upd - 0.2), updated_at: at(upd), items: [], ...extra });
+  const rows = [
+    c("old-same", "0888 111 111", 1), c("new-same", "+359888111111", 3),                       // same customer: only the newest
+    c("eight-days", "0888 222 222", -8 * 24 + 5),                                               // older than 7 days
+    c("na-2", "0888 333 333", 2, { call_state: "no_answer", call_attempts: 2 }),               // still listed
+    c("na-3", "0888 444 444", 2, { call_state: "no_answer", call_attempts: 3 }),               // gone
+    c("wrong", "0888 555 555", 2, { call_state: "wrong_number" }),
+    c("declined", "0888 666 666", 2, { call_state: "declined" }),
+    c("ordered-later", "0888 777 777", 2),
+    c("cheap", "0888 999 999", 2, { subtotal: 12 }),                                           // no EUR 80 minimum any more
+    c("newest-declined", "0888 888 888", 4, { call_state: "declined" }), c("older-open", "0888 888 888", 1),  // older does not come back
+  ];
+  const ids = selectAbandoned(rows, [{ phone: "0888777777", created_at: at(5), payment_method: "cod", status: "cancelled" }], now).map((x) => x.id).sort();
+  assert.deepEqual(ids, ["cheap", "na-2", "new-same"]);
+  const w = (s) => s.startsWith("verdis");
+  assert.deepEqual(cartOwners([{ slug: "yachting-blue" }], w), { koko: true, deivid: false });
+  assert.deepEqual(cartOwners([{ slug: "verdis-necklace" }], w), { koko: false, deivid: true });
+  assert.deepEqual(cartOwners([{ slug: "verdis-necklace" }, { slug: "wallet" }], w), { koko: true, deivid: true });
 }
 
 // 6. The orders read starts 48 h before the oldest cart.

@@ -8,6 +8,11 @@ import { PARTNER_NAME } from "@/lib/admin-names";
 import {
   listShipToday, shipCreate, shipSetOffice, shipOffices, shipPrint, shipHandOver, shipSender, shipSaveSender, type ShipActor, type ShipGroup,
 } from "@/lib/ship-today";
+import { callCartFor, callCartsFor } from "@/lib/call-carts-server";
+import { CART_OUTCOMES } from "@/lib/cart-calls";
+import { PARTNER_BY } from "@/lib/partner/carts";
+import type { CallCartView } from "@/lib/call-carts";
+import type { CartCallState } from "@/lib/abandoned-carts";
 
 const GROUP: ShipGroup = "womens_jewelry";
 async function who(): Promise<ShipActor | null> {
@@ -44,4 +49,16 @@ export async function partnerShipHandOver(ids: number[]) {
 export async function partnerShipSaveSender(name: string, phone: string) {
   const w = await who(); if (!w) return NO;
   return shipSaveSender(supabaseAdmin(), GROUP, name, phone, w);
+}
+
+// ── "ИЗОСТАВЕНИ КОЛИЧКИ" at the bottom of /partner (owner, 02.12.2026): only carts with a women's-collection piece. Written as
+// 'партньор' (PARTNER_BY), like /partner/kolichki, so both screens show it as his.
+export async function partnerCallCarts(): Promise<CallCartView[]> {
+  if (!(await who())) throw new Error("Нямате достъп.");
+  return callCartsFor(GROUP);
+}
+export async function partnerCallCart(id: string, outcome: CartCallState) {
+  if (!(await who())) return NO;
+  if (!CART_OUTCOMES.includes(outcome)) return { ok: false, message: "Невалидно действие." };
+  return callCartFor(GROUP, id, outcome, PARTNER_BY);
 }

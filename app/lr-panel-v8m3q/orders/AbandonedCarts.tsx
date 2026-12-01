@@ -1,7 +1,9 @@
 "use client";
 import { useState, useTransition } from "react";
 import { markCartCall, setCartNote } from "./cart-actions";
-import { cartSection, fmtAgo, CART_MAX_NO_ANSWER, CART_MIN_EUR, type AbandonedCart, type CartCallState } from "@/lib/abandoned-carts";
+import { cartSection, cartCallClosed, fmtAgo, CART_KEEP_DAYS, CART_MAX_NO_ANSWER, type AbandonedCart, type CartCallState } from "@/lib/abandoned-carts";
+import { callScript, orderDraftText, telOf } from "@/lib/call-carts";
+import { whoName } from "@/lib/admin-names";
 import type { StuckSummary } from "@/lib/checkout-events";
 
 const FIELD_BG: Record<string, string> = { name: "имена", phone: "телефон", email: "имейл", city: "град", postCode: "пощенски код", officeAddress: "офис / адрес", county: "județ", address: "адрес" };
@@ -21,7 +23,7 @@ function StuckStrip({ stuck }: { stuck: StuckSummary }) {
 }
 
 // "Изоставени колички" (Bulgaria): carts whose owner typed a phone in the checkout and did not order. The staff phones them and logs
-// the result; "не иска" and the 2nd "не вдига" make a cart disappear for good, an order by the same phone / e-mail makes it vanish by
+// the result; "не иска", "грешен номер" and the 3rd "не вдига" make a cart disappear for good, an order by the same phone / e-mail makes it vanish by
 // itself (decided on the server, lib/abandoned-carts.ts). Two lists: left 1-24 h ago, and "Пропуснати" (older).
 
 const dateFmt = (iso: string) =>
@@ -37,31 +39,42 @@ function CartCard({ cart, now, onNotice, onLocal }: {
 }) {
   const [pending, start] = useTransition();
   const [error, setError] = useState("");
-  const digits = cart.phone.replace(/[^\d+]/g, "");
+  const [copied, setCopied] = useState(false);
+  const tel = telOf(cart.phone);
+  // The order form cannot be pre-filled (CreateOrderForm has no such input on main): "Направи поръчка" copies the data.
+  const copyDraft = async () => {
+    try {
+      await navigator.clipboard.writeText(orderDraftText({ name: cart.name, phone: cart.phone, subtotal: cart.subtotal, items: cart.items.map((i) => ({ name: i.name, qty: i.quantity, price: i.price })) }));
+      setCopied(true); setTimeout(() => setCopied(false), 2500);
+    } catch { onNotice?.("Не успях да копирам данните."); }
+  };
 
   const log = (outcome: CartCallState) => start(async () => {
+    if ((outcome === "declined" || outcome === "wrong_number") && !window.confirm(`${cart.name || cart.phone}: количката изчезва завинаги.`)) return;
     setError("");
     try {
       const err = await markCartCall(cart.id, outcome);
       if (err) { setError(err); onNotice?.(`${cart.name || cart.phone}: ${err}`); return; }
       onLocal(cart.id, { callState: outcome, callAttempts: outcome === "no_answer" ? cart.callAttempts + 1 : cart.callAttempts });
+      if (outcome === "will_order") await copyDraft();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Възникна грешка. Опитай пак.");
     }
   });
 
   const stateBadge = cart.callState === "will_order"
-    ? { text: `Ще поръча${cart.lastCallAt ? ` · звъннато ${dateFmt(cart.lastCallAt)}` : ""}`, bg: "rgba(151,196,89,0.14)", fg: "#97C459" }
+    ? { text: `Поръча по телефона – чака се поръчката${cart.lastCallAt ? ` · ${dateFmt(cart.lastCallAt)}` : ""}`, bg: "rgba(151,196,89,0.14)", fg: "#97C459" }
     : cart.callState === "no_answer"
       ? { text: `Не вдига · ${cart.callAttempts} от ${CART_MAX_NO_ANSWER}`, bg: "rgba(250,199,117,0.14)", fg: "#FAC775" }
       : null;
 
   return (
-    <div data-testid="abandoned-cart" style={{ background: "rgba(255,255,255,0.03)", border: "0.5px solid rgba(255,255,255,0.1)", borderRadius: 14, padding: "16px 18px", display: "flex", flexDirection: "column", gap: 12 }}>
+    <div data-testid="abandoned-cart" style={{ background: "rgba(125,142,163,0.12)", border: "2px dashed rgba(133,160,195,0.55)", borderRadius: 14, padding: "0 18px 16px", display: "flex", flexDirection: "column", gap: 12, overflow: "hidden" }}>
+      <div style={{ margin: "0 -18px", background: "#33465c", color: "#fff", textAlign: "center", fontSize: 13, fontWeight: 800, letterSpacing: "0.04em", padding: "8px 10px" }}>🛒 ИЗОСТАВЕНА КОЛИЧКА — НЕ Е ПОРЪЧКА</div>
       <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
         <div>
           <div style={{ color: "#fff", fontSize: 15, fontWeight: 500 }}>{cart.name || "Без име"}</div>
-          <a href={`tel:${digits}`} style={{ color: "#85B7EB", fontSize: 16, fontWeight: 500, textDecoration: "none" }}>{cart.phone}</a>
+          <a href={`tel:${tel}`} style={{ color: "#85B7EB", fontSize: 16, fontWeight: 500, textDecoration: "none" }}>{cart.phone}</a>
         </div>
         <div style={{ textAlign: "right" }}>
           <div style={{ color: "#fff", fontSize: 18, fontWeight: 500 }}>€{cart.subtotal.toFixed(2)}</div>
@@ -95,15 +108,22 @@ function CartCard({ cart, now, onNotice, onLocal }: {
             Неуспешно плащане с карта · {dateFmt(cart.cardFailedAt)}
           </span>
         )}
-        {stateBadge && <span style={{ fontSize: 11, padding: "3px 9px", borderRadius: 20, background: stateBadge.bg, color: stateBadge.fg }}>{stateBadge.text}{cart.callBy ? ` · ${cart.callBy === "партньор" ? "партньорът" : cart.callBy}` : ""}</span>}
+        {stateBadge && <span style={{ fontSize: 11, padding: "3px 9px", borderRadius: 20, background: stateBadge.bg, color: stateBadge.fg }}>{stateBadge.text}{cart.callBy ? ` · ${cart.callBy === "партньор" ? "Деивид" : whoName(cart.callBy)}` : ""}</span>}
       </div>
+
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+        <a href={`tel:${tel}`} style={{ background: "#33465c", color: "#fff", borderRadius: 20, padding: "9px 16px", fontSize: 13, fontWeight: 600, textDecoration: "none" }}>📞 Звънни</a>
+        <button type="button" onClick={copyDraft} style={outline("rgba(133,183,235,0.6)", "#85B7EB")}>{copied ? "Копирано ✓" : "Направи поръчка"}</button>
+      </div>
+      <div style={{ color: "rgba(255,255,255,0.45)", fontSize: 11, lineHeight: 1.5 }}>„{callScript(cart.items)}“</div>
 
       <CartNote cart={cart} onNotice={onNotice} />
 
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-        <button disabled={pending} onClick={() => log("will_order")} style={outline("#3B6D11", "#97C459")}>Звъннах — ще поръча</button>
-        <button disabled={pending} onClick={() => log("declined")} style={outline("#A32D2D", "#F09595")}>Звъннах — не иска</button>
         <button disabled={pending} onClick={() => log("no_answer")} style={outline("#854F0B", "#FAC775")}>Не вдига</button>
+        <button disabled={pending} onClick={() => log("declined")} style={outline("#A32D2D", "#F09595")}>Не иска</button>
+        <button disabled={pending} onClick={() => log("will_order")} style={outline("#3B6D11", "#97C459")}>Поръча</button>
+        <button disabled={pending} onClick={() => log("wrong_number")} style={outline("rgba(255,255,255,0.3)", "rgba(255,255,255,0.75)")}>Грешен номер</button>
       </div>
       {error && <div role="alert" style={{ color: "#F09595", fontSize: 12 }}>{error}</div>}
     </div>
@@ -115,7 +135,7 @@ export function AbandonedCartsView({ carts, now, onNotice, stuck }: { carts: Aba
   const [local, setLocal] = useState<Record<string, { callState: CartCallState; callAttempts: number }>>({});
   const merged = carts
     .map((c) => (local[c.id] ? { ...c, ...local[c.id] } : c))
-    .filter((c) => !(c.callState === "declined" || (c.callState === "no_answer" && c.callAttempts >= CART_MAX_NO_ANSWER)));
+    .filter((c) => !cartCallClosed(c.callState, c.callAttempts));
   const recent = merged.filter((c) => cartSection(c.updatedAt, now) === "recent");
   const missed = merged.filter((c) => cartSection(c.updatedAt, now) === "missed");
   const onLocal = (id: string, patch: { callState: CartCallState; callAttempts: number }) => setLocal((s) => ({ ...s, [id]: patch }));
@@ -123,9 +143,13 @@ export function AbandonedCartsView({ carts, now, onNotice, stuck }: { carts: Aba
 
   return (
     <>
+      <div>
+        <div style={{ color: "#fff", fontSize: 20, fontWeight: 800, letterSpacing: "0.08em" }}>ИЗОСТАВЕНИ КОЛИЧКИ</div>
+        <div style={{ color: "#F09595", fontSize: 14, fontWeight: 700, marginTop: 2 }}>Не са поръчки. Клиентът НЕ е поръчал.</div>
+      </div>
       <div style={{ color: "rgba(255,255,255,0.5)", fontSize: 12, lineHeight: 1.6 }}>
-        Клиенти, които са въвели телефон в чекаута и не са поръчали · количка над €{CART_MIN_EUR} · само България.
-        „Не иска“ и втората „Не вдига“ ги махат оттук. Ако клиентът поръча (същия телефон или имейл), количката изчезва сама.
+        Клиенти, които са въвели телефон в чекаута и не са поръчали · последните {CART_KEEP_DAYS} дни · по една на телефон.
+        „Не иска“, „Грешен номер“ и {CART_MAX_NO_ANSWER}-тото „Не вдига“ ги махат оттук. Ако клиентът поръча (същия телефон или имейл), количката изчезва сама.
       </div>
 
       {stuck && <StuckStrip stuck={stuck} />}

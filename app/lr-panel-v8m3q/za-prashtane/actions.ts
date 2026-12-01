@@ -8,6 +8,10 @@ import {
   listShipToday, shipCreate, shipSetOffice, shipOffices, shipPrint, shipHandOver, shipSender, shipSaveSender,
   type ShipActor, type ShipGroup,
 } from "@/lib/ship-today";
+import { callCartFor, callCartsFor } from "@/lib/call-carts-server";
+import { CART_OUTCOMES } from "@/lib/cart-calls";
+import type { CallCartView } from "@/lib/call-carts";
+import type { CartCallState } from "@/lib/abandoned-carts";
 
 async function scope(asked?: ShipGroup): Promise<{ group: ShipGroup; who: ShipActor } | null> {
   const s = await getAdminSession();
@@ -48,4 +52,17 @@ export async function adminShipHandOver(asked: ShipGroup | undefined, ids: numbe
 export async function adminShipSaveSender(asked: ShipGroup | undefined, name: string, phone: string) {
   const sc = await scope(asked); if (!sc) return NO;
   return shipSaveSender(await adminDb(), sc.group, name, phone, sc.who);
+}
+
+// ── "ИЗОСТАВЕНИ КОЛИЧКИ" at the bottom (owner, 02.12.2026): Коко's carts (watches / leather / old jewellery); the owner can look at
+// Деивид's through the switch. The caller's e-mail goes into the call log.
+export async function adminCallCarts(asked?: ShipGroup): Promise<CallCartView[]> {
+  const sc = await scope(asked);
+  if (!sc) throw new Error("Нямате достъп.");
+  return callCartsFor(sc.group);
+}
+export async function adminCallCart(asked: ShipGroup | undefined, id: string, outcome: CartCallState) {
+  const sc = await scope(asked); if (!sc) return NO;
+  if (!CART_OUTCOMES.includes(outcome)) return { ok: false, message: "Невалидно действие." };
+  return callCartFor(sc.group, id, outcome, sc.who.email || sc.who.name, await adminDb());
 }

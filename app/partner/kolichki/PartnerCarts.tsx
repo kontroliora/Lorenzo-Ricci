@@ -1,7 +1,7 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { PartnerCartView } from "@/lib/partner/carts";
-import type { CartCallState } from "@/lib/abandoned-carts";
+import { CART_MAX_NO_ANSWER, type CartCallState } from "@/lib/abandoned-carts";
 
 // /partner -> Колички: abandoned carts with a women's-collection piece. Call, then mark the result and / or write a note (what the
 // customer said, what is missing: often only the phone was typed). Shared with the shop's panel: they see it at once.
@@ -13,9 +13,10 @@ const ago = (iso: string) => {
   return h < 24 ? `преди ${Math.max(1, Math.round(h))} ч` : `преди ${Math.round(h / 24)} дни`;
 };
 const OUTCOMES: { key: CartCallState; label: string; cls: string }[] = [
-  { key: "will_order", label: "Ще поръча", cls: "bg-green-700" },
   { key: "no_answer", label: "Не вдига", cls: "bg-amber-600" },
   { key: "declined", label: "Не иска", cls: "bg-red-700" },
+  { key: "will_order", label: "Поръча", cls: "bg-green-700" },
+  { key: "wrong_number", label: "Грешен номер", cls: "bg-gray-600" },
 ];
 
 export function PartnerCarts() {
@@ -55,9 +56,9 @@ export function PartnerCarts() {
       {carts && carts.length === 0 && <p className="text-center text-[#6b6456] py-12">Няма колички за обаждане.</p>}
       {recent.length > 0 && <h2 className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#6b6456] mt-2 mb-2 px-1">Последните 24 часа · {recent.length}</h2>}
       <div className="flex flex-col gap-3">{recent.map((c) => <CartCard key={c.id} c={c} onSaved={onSaved} onToast={setToast} />)}</div>
-      {missed.length > 0 && <h2 className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#6b6456] mt-6 mb-2 px-1">По-стари (до 14 дни) · {missed.length}</h2>}
+      {missed.length > 0 && <h2 className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#6b6456] mt-6 mb-2 px-1">По-стари (до 7 дни) · {missed.length}</h2>}
       <div className="flex flex-col gap-3">{missed.map((c) => <CartCard key={c.id} c={c} onSaved={onSaved} onToast={setToast} />)}</div>
-      <p className="text-center text-[11px] text-[#6b6456] mt-6">Обновява се автоматично. „Не иска“ и втори „Не вдига“ махат количката от списъка (и при магазина).</p>
+      <p className="text-center text-[11px] text-[#6b6456] mt-6">Обновява се автоматично. „Не иска“, „Грешен номер“ и трети „Не вдига“ махат количката от списъка (и при магазина).</p>
       {toast && <div role="status" className="fixed left-1/2 -translate-x-1/2 bottom-6 z-50 whitespace-nowrap bg-[#0a0e1f] text-white text-[14px] font-semibold px-5 py-3 rounded-full shadow-lg">{toast}</div>}
     </main>
   );
@@ -70,7 +71,7 @@ function CartCard({ c, onSaved, onToast }: { c: PartnerCartView; onSaved: (id: s
   useEffect(() => setNote(c.note.text), [c.note.text]);
 
   const save = async (patch: { outcome?: CartCallState; note?: string }) => {
-    if (patch.outcome === "declined" && !window.confirm(`${c.name || c.phone}: „Не иска“?\n\nКоличката изчезва от списъка (и при магазина).`)) return;
+    if ((patch.outcome === "declined" || patch.outcome === "wrong_number") && !window.confirm(`${c.name || c.phone}: „${OUTCOMES.find((o) => o.key === patch.outcome)?.label}“?\n\nКоличката изчезва от списъка (и при магазина).`)) return;
     setSaving(true); setMsg("");
     try {
       const r = await fetch(`/api/partner/carts/${encodeURIComponent(c.id)}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(patch) });
@@ -82,8 +83,8 @@ function CartCard({ c, onSaved, onToast }: { c: PartnerCartView; onSaved: (id: s
     } catch (e) { setMsg(e instanceof Error && e.message ? e.message : "Грешка"); } finally { setSaving(false); }
   };
 
-  const state = c.call.state === "will_order" ? { t: "Ще поръча", cls: "bg-green-100 text-green-900" }
-    : c.call.state === "no_answer" ? { t: `Не вдига · ${c.call.attempts} от 2`, cls: "bg-amber-100 text-amber-900" } : null;
+  const state = c.call.state === "will_order" ? { t: "Поръча", cls: "bg-green-100 text-green-900" }
+    : c.call.state === "no_answer" ? { t: `Не вдига · ${c.call.attempts} от ${CART_MAX_NO_ANSWER}`, cls: "bg-amber-100 text-amber-900" } : null;
 
   return (
     <article className="bg-white rounded-xl overflow-hidden shadow-sm">
@@ -111,7 +112,7 @@ function CartCard({ c, onSaved, onToast }: { c: PartnerCartView; onSaved: (id: s
             </li>
           ))}
         </ul>
-        <div className="mt-3 grid grid-cols-3 gap-2">
+        <div className="mt-3 grid grid-cols-2 gap-2">
           {OUTCOMES.map((o) => (
             <button key={o.key} disabled={saving} onClick={() => save({ outcome: o.key })}
               className={`py-3 rounded-lg text-white text-[14px] font-semibold disabled:opacity-50 ${o.cls} ${c.call.state === o.key ? "ring-2 ring-offset-2 ring-[#0a0e1f]" : "opacity-90"}`}>{o.label}</button>

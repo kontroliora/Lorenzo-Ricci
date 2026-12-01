@@ -3,8 +3,11 @@ import { redirect } from "next/navigation";
 import { partnerOrLogin } from "./session";
 import { PartnerLogout } from "./PartnerLogout";
 import { ShipToday } from "@/components/ship/ShipToday";
+import { CallCarts } from "@/components/carts/CallCarts";
+import type { CallCartView } from "@/lib/call-carts";
 import {
   partnerShipList, partnerShipCreate, partnerShipSetOffice, partnerShipOffices, partnerShipPrint, partnerShipHandOver, partnerShipSaveSender,
+  partnerCallCarts, partnerCallCart,
 } from "./ship-actions";
 
 export const dynamic = "force-dynamic";
@@ -16,6 +19,8 @@ export default async function PartnerPage({ searchParams }: { searchParams: Prom
   if (order) redirect(`/partner/poruchki?order=${encodeURIComponent(order)}`);
   await partnerOrLogin();
   const initial = await partnerShipList();
+  let carts: CallCartView[] = [];
+  try { carts = await partnerCallCarts(); } catch (e) { console.error("[partner] carts unavailable:", e instanceof Error ? e.message : e); }
   const api = {
     list: partnerShipList, create: partnerShipCreate, setOffice: partnerShipSetOffice, offices: partnerShipOffices,
     print: partnerShipPrint, handOver: partnerShipHandOver, saveSender: partnerShipSaveSender,
@@ -33,6 +38,7 @@ export default async function PartnerPage({ searchParams }: { searchParams: Prom
           <Link href="/partner/poruchki" className="text-[16px] underline text-[#0a0e1f]">Всички поръчки, колички и бижута</Link>
         </p>
       } />
+      <CallCarts api={{ list: partnerCallCarts, call: partnerCallCart }} initial={carts} />
     </>
   );
 }

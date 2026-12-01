@@ -8,8 +8,11 @@ import { logout } from "../actions";
 import { ShipToday } from "@/components/ship/ShipToday";
 import { AdminNav } from "@/components/admin/AdminNav";
 import type { ShipGroup } from "@/lib/ship-today";
+import { CallCarts } from "@/components/carts/CallCarts";
+import type { CallCartView } from "@/lib/call-carts";
 import {
   adminShipList, adminShipCreate, adminShipSetOffice, adminShipOffices, adminShipPrint, adminShipHandOver, adminShipSaveSender,
+  adminCallCarts, adminCallCart,
 } from "./actions";
 
 export const dynamic = "force-dynamic";
@@ -20,6 +23,10 @@ export default async function ShipTodayPage({ searchParams }: { searchParams: Pr
   const asked: ShipGroup | undefined = session.role === "owner" && (await searchParams).g === "womens_jewelry" ? "womens_jewelry" : undefined;
   const owner = session.role === "owner";
   const initial = await adminShipList(asked);
+  // "ИЗОСТАВЕНИ КОЛИЧКИ" at the bottom: a problem reading them must never take the parcels down.
+  let carts: CallCartView[] = [];
+  try { carts = await adminCallCarts(asked); } catch (e) { console.error("[za-prashtane] carts unavailable:", e instanceof Error ? e.message : e); }
+  const cartApi = { list: adminCallCarts.bind(null, asked), call: adminCallCart.bind(null, asked) };
   const api = {
     list: adminShipList.bind(null, asked),
     create: adminShipCreate.bind(null, asked),
@@ -55,6 +62,7 @@ export default async function ShipTodayPage({ searchParams }: { searchParams: Pr
         </nav>
       )}
       <ShipToday key={asked ?? "main"} api={api} initial={initial} senderOnDemand={owner} />
+      <CallCarts key={`carts-${asked ?? "main"}`} api={cartApi} initial={carts} />
     </div>
   );
 }

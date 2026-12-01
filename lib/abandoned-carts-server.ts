@@ -1,5 +1,5 @@
 import { supabaseAdmin } from "@/lib/supabase-admin";
-import { CART_KEEP_DAYS, CART_MIN_EUR, ordersNeededSince, selectAbandoned, sessionsWithOrders, type AbandonedCart, type CartRow, type OrderRef, type SessionContact } from "@/lib/abandoned-carts";
+import { CART_KEEP_DAYS, ordersNeededSince, selectAbandoned, sessionsWithOrders, type AbandonedCart, type CartRow, type OrderRef, type SessionContact } from "@/lib/abandoned-carts";
 
 // Server only. cart_sessions has no policy for the panel's login (only the capture API writes it with the service key), so the panel
 // reads it with the service key too; the page it is called from sits behind the panel's login (middleware.ts).
@@ -10,7 +10,7 @@ export async function getAbandonedCarts(nowMs = Date.now()): Promise<AbandonedCa
   // than the last 600 sessions written (busy hours fill that in under 2 h). selectAbandoned() still applies every rule.
   const since = new Date(nowMs - CART_KEEP_DAYS * 86_400_000).toISOString();
   const carts = await sb.from("cart_sessions").select("*")
-    .in("status", ["pending", "emailed"]).gt("subtotal", CART_MIN_EUR).not("phone", "is", null).neq("phone", "")
+    .in("status", ["pending", "emailed"]).not("phone", "is", null).neq("phone", "")
     .gte("updated_at", since).or("lang.is.null,lang.neq.ro")
     .order("updated_at", { ascending: false }).limit(1000);
   if (carts.error) throw new Error(carts.error.message);

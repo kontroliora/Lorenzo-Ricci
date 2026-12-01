@@ -25,7 +25,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
   const err = (body.note !== undefined ? await saveCartNote(id, String(body.note), PARTNER_BY) : null)
     ?? (outcome ? await recordCartCall(id, outcome, PARTNER_BY) : null);
   if (err) return NextResponse.json({ error: err }, { status: 500, headers: noStore });
-  const after = (await partnerCarts()).find((c) => c.id === id) ?? null;   // null = it left his list ("не иска", 2x "не вдига")
+  const after = (await partnerCarts()).find((c) => c.id === id) ?? null;   // null = it left his list ("не иска", "грешен номер", 3x "не вдига")
   return NextResponse.json({ ok: true, cart: after }, { headers: noStore });
 }
 

@@ -4,22 +4,28 @@
 //
 // A cart is listed when ALL of this holds:
 //   - it is Bulgarian (not lang 'ro'), still open (status pending / emailed), and the customer typed a phone number;
-//   - its value is ABOVE EUR 80;
-//   - it was abandoned (last activity) 1 to 24 hours ago -> section "recent"; older (up to 14 days) -> section "missed";
-//   - nobody has already called it off: not "не иска", not "не вдига" twice;
+//   - any value (the EUR 80 minimum was removed by the owner on 02.12.2026);
+//   - it was abandoned (last activity) 1 to 24 hours ago -> section "recent"; older (up to 7 days, owner 02.12.2026) -> section "missed";
+//   - it is the NEWEST such cart of that phone (one customer = one card, owner 02.12.2026);
+//   - nobody has already called it off: not "не иска", not "грешен номер", not "не вдига" 3 times;
 //   - the same customer (phone OR e-mail) has not placed an order since the cart was started (then it disappears by itself). "An order"
 //     is countsAsOrderForCart, the same rule as the reminder e-mail: an expired / failed / cancelled unpaid CARD attempt is not one - the
 //     cart stays in the list with the badge "Неуспешно плащане с карта" (cardFailedAt), so the caller can offer cash on delivery.
 
 import { hasCardMoney, isCard } from "./payments";
 
-export const CART_MIN_EUR = 80;          // strictly above
 export const CART_RECENT_FROM_H = 1;
 export const CART_RECENT_TO_H = 24;
-export const CART_KEEP_DAYS = 14;        // older carts are dropped from the panel altogether
-export const CART_MAX_NO_ANSWER = 2;     // after this many "не вдига" the cart is hidden
+export const CART_KEEP_DAYS = 7;         // older carts are dropped from the panel altogether (was 14 until 02.12.2026)
+export const CART_MAX_NO_ANSWER = 3;     // after this many "не вдига" the cart is hidden (was 2 until 02.12.2026)
 
-export type CartCallState = "will_order" | "declined" | "no_answer";
+/** will_order = "Поръча" (ordered on the phone: stays until the real order appears, then vanishes by itself), declined = "Не иска",
+ *  no_answer = "Не вдига" (counted), wrong_number = "Грешен номер" (supabase/cart_calls_log.sql). */
+export type CartCallState = "will_order" | "declined" | "no_answer" | "wrong_number";
+
+/** The cart is off the list for good. */
+export const cartCallClosed = (state: CartCallState | null | undefined, attempts: number): boolean =>
+  state === "declined" || state === "wrong_number" || (state === "no_answer" && attempts >= CART_MAX_NO_ANSWER);
 
 /** A cart_sessions row as read from the database (columns the call buttons add may be missing until the SQL has run). */
 export type CartRow = {
@@ -123,6 +129,18 @@ export function selectAbandoned(rows: CartRow[], orders: OrderRef[], nowMs: numb
     if (em) em_.set(em, [...(em_.get(em) ?? []), t]);
   }
 
+  // One card per phone: only the newest open cart of the 7 days (by last activity). Decided BEFORE the call states, so an older cart
+  // of the same customer never comes back when the newest one is closed.
+  const newestByPhone = new Map<string, { id: string; t: number }>();
+  for (const r of rows) {
+    if (r.lang === "ro" || (r.status !== "pending" && r.status !== "emailed")) continue;
+    const pc = phoneCore(r.phone);
+    const t = ms(r.updated_at ?? r.created_at);
+    if (pc.length < 8 || !Number.isFinite(t)) continue;
+    const cur = newestByPhone.get(pc);
+    if (!cur || t > cur.t || (t === cur.t && r.id > cur.id)) newestByPhone.set(pc, { id: r.id, t });
+  }
+
   const out: AbandonedCart[] = [];
   for (const r of rows) {
     if (r.lang === "ro") continue;                                              // Romanian carts are not called from here
@@ -130,11 +148,10 @@ export function selectAbandoned(rows: CartRow[], orders: OrderRef[], nowMs: numb
     const pc = phoneCore(r.phone);
     if (pc.length < 8) continue;                                                // no phone, nothing to call
     const subtotal = Number(r.subtotal ?? 0);
-    if (!(subtotal > CART_MIN_EUR)) continue;
     const state = (r.call_state ?? null) as CartCallState | null;
     const attempts = Number(r.call_attempts ?? 0) || 0;
-    if (state === "declined") continue;
-    if (state === "no_answer" && attempts >= CART_MAX_NO_ANSWER) continue;
+    if (newestByPhone.get(pc)?.id !== r.id) continue;                           // an older cart of the same phone
+    if (cartCallClosed(state, attempts)) continue;
     const updated = r.updated_at ?? r.created_at ?? "";
     const created = r.created_at ?? r.updated_at ?? "";
     if (!Number.isFinite(ms(updated))) continue;
@@ -167,6 +184,12 @@ export function selectAbandoned(rows: CartRow[], orders: OrderRef[], nowMs: numb
     });
   }
   return out.sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
+}
+
+/** Whose cart it is, by the same product rule as the parcels (lib/shipment-split.ts lineGroup): a women's-collection piece = Деивид,
+ *  anything else (watches, leather, the old jewellery line) = Коко. A mixed cart is on both lists. */
+export function cartOwners(items: Pick<CartItemView, "slug">[], isWomen: (slug: string) => boolean): { koko: boolean; deivid: boolean } {
+  return { koko: items.some((i) => !isWomen(i.slug)), deivid: items.some((i) => isWomen(i.slug)) };
 }
 
 /** "преди 3 ч 20 мин" */
