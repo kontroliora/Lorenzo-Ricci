@@ -1,5 +1,5 @@
 import { supabaseAdmin } from "@/lib/supabase-admin";
-import { CART_KEEP_DAYS, CART_MIN_EUR, ORDERED_LOOKBACK_DAYS, selectAbandoned, sessionsWithOrders, type AbandonedCart, type CartRow, type OrderRef, type SessionContact } from "@/lib/abandoned-carts";
+import { CART_KEEP_DAYS, CART_MIN_EUR, ordersNeededSince, selectAbandoned, sessionsWithOrders, type AbandonedCart, type CartRow, type OrderRef, type SessionContact } from "@/lib/abandoned-carts";
 
 // Server only. cart_sessions has no policy for the panel's login (only the capture API writes it with the service key), so the panel
 // reads it with the service key too; the page it is called from sits behind the panel's login (middleware.ts).
@@ -23,23 +23,24 @@ export async function getAbandonedCarts(nowMs = Date.now()): Promise<AbandonedCa
 }
 
 /**
- * Recovery e-mail guard: which of these carts belong to a customer who already ordered (same e-mail or phone, any status, last
- * ORDERED_LOOKBACK_DAYS days)? Those carts are marked converted (converted_at = now) so they never come back, and their session_ids are
- * returned for the sender to skip. ONE read of orders for all sessions: the window is read and matched by phoneCore here, because a
- * phone is stored as typed ("0888 123 456", "+359888123456" ...) and an exact .in() on the column misses the spaced ones.
- * Throws when orders cannot be read: the caller must NOT send blind.
+ * Recovery e-mail guard: which of these carts belong to a customer who ordered (same e-mail or phone, any status) at or after the cart's
+ * start minus 48 h (lib/abandoned-carts.ts sessionsWithOrders)? Those carts are marked converted (converted_at = now) so they never come
+ * back, and their session_ids are returned for the sender to skip. ONE read of orders for all sessions (from the earliest cart start -
+ * 48 h, paged by 1000): matched by phoneCore here, because a phone is stored as typed ("0888 123 456", "+359888123456" ...) and an exact
+ * .in() on the column misses the spaced ones. Throws when orders cannot be read: the caller must NOT send blind.
  */
 export async function convertCartsOfCustomersWhoOrdered(sessions: SessionContact[], nowMs = Date.now()): Promise<Set<string>> {
   if (sessions.length === 0) return new Set();
   const sb = supabaseAdmin();
-  const since = new Date(nowMs - ORDERED_LOOKBACK_DAYS * 86_400_000).toISOString();
+  const sinceMs = ordersNeededSince(sessions);
   // Paged by 1000: the API returns at most 1000 rows per request (886 orders in the 14 days up to 30.11.2026 - Black Friday tops it).
-  const orders: Pick<OrderRef, "phone" | "email">[] = [];
+  const orders: OrderRef[] = [];
   for (let from = 0; ; from += 1000) {
-    const page = await sb.from("orders").select("phone, email").gte("created_at", since)
-      .order("created_at", { ascending: false }).order("id", { ascending: true }).range(from, from + 999);
+    let q = sb.from("orders").select("phone, email, created_at");
+    if (sinceMs !== null) q = q.gte("created_at", new Date(sinceMs).toISOString());
+    const page = await q.order("created_at", { ascending: false }).order("id", { ascending: true }).range(from, from + 999);
     if (page.error) throw new Error(page.error.message);
-    orders.push(...((page.data ?? []) as Pick<OrderRef, "phone" | "email">[]));
+    orders.push(...((page.data ?? []) as OrderRef[]));
     if ((page.data?.length ?? 0) < 1000 || from >= 20_000) break;
   }
   const hit = sessionsWithOrders(sessions, orders);

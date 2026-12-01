@@ -293,7 +293,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ sent: 0, message: "Няма готови сесии за изпращане." });
   }
 
-  // Already a customer: the same e-mail or phone ordered (any status) in the last 14 days -> not sent, the cart is marked converted.
+  // Already a customer: the same e-mail or phone ordered (any status) since 48 h before the cart started -> not sent, marked converted.
   // One read of orders for all candidates; a failed lookup sends nothing.
   let ordered: Set<string>;
   try {

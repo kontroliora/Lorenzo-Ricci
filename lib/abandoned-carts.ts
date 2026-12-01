@@ -163,29 +163,51 @@ export function fmtAgo(nowMs: number, iso: string): string {
   return `преди ${Math.floor(h / 24)} дни`;
 }
 
-// ── Recovery e-mail guard (30.11.2026) ───────────────────────────────────────────────────────────────────────────────────────────
+// ── Recovery e-mail guard (30.11.2026, rule 01.12.2026) ─────────────────────────────────────────────────────────────────────────
 // A cart becomes "converted" only when the order carries the very same sessionId; another tab/browser, a late debounced save or the
 // "Не, имам само тази" answer left it "pending" and the customer got "Вашата количка ви очаква" after ordering (LR-RVDV8RNF, 29-30.11).
-// So before ANY recovery e-mail: did the same e-mail OR phone order anything (any status) in the last ORDERED_LOOKBACK_DAYS days?
-export const ORDERED_LOOKBACK_DAYS = 14;
+// So before ANY recovery e-mail: did the same e-mail OR phone order anything (any status) at or after (cart start - 48 h)? Then the cart
+// is skipped. A NEW cart started more than 48 h after the customer's last order is a real new cart and gets the reminder.
+export const ORDER_BEFORE_CART_H = 48;
 
-export type SessionContact = { session_id: string; email?: string | null; phone?: string | null };
+export type SessionContact = { session_id: string; email?: string | null; phone?: string | null; created_at?: string | null };
 
-/** session_ids whose customer (same e-mail, or same phone by phoneCore) is among `orders`. The caller limits `orders` to the window. */
-export function sessionsWithOrders(sessions: SessionContact[], orders: Pick<OrderRef, "phone" | "email">[]): Set<string> {
-  const phones = new Set<string>();
-  const emails = new Set<string>();
+/** Earliest order time that can cover these carts: min(cart start) - 48 h. A cart without a start time makes it "any order" (null). */
+export function ordersNeededSince(sessions: SessionContact[]): number | null {
+  let min = Infinity;
+  for (const s of sessions) {
+    const t = ms(s.created_at);
+    if (!Number.isFinite(t)) return null;
+    if (t < min) min = t;
+  }
+  return Number.isFinite(min) ? min - ORDER_BEFORE_CART_H * 3_600_000 : null;
+}
+
+/**
+ * session_ids whose customer (same e-mail, or same phone by phoneCore) has an order created at or after (cart created_at - 48 h).
+ * A cart without a readable created_at is covered by any order (the safe side: no reminder).
+ */
+export function sessionsWithOrders(sessions: SessionContact[], orders: OrderRef[]): Set<string> {
+  // Newest order time per phone / e-mail is all the rule needs.
+  const phones = new Map<string, number>();
+  const emails = new Map<string, number>();
+  const keep = (m: Map<string, number>, k: string, t: number) => { if (!(t <= (m.get(k) ?? -Infinity))) m.set(k, t); };
   for (const o of orders) {
+    const t = ms(o.created_at);
+    if (!Number.isFinite(t)) continue;
     const pc = phoneCore(o.phone);
-    if (pc.length >= 8) phones.add(pc);
+    if (pc.length >= 8) keep(phones, pc, t);
     const em = String(o.email ?? "").trim().toLowerCase();
-    if (em) emails.add(em);
+    if (em) keep(emails, em, t);
   }
   const hit = new Set<string>();
   for (const s of sessions) {
     const em = String(s.email ?? "").trim().toLowerCase();
     const pc = phoneCore(s.phone);
-    if ((em && emails.has(em)) || (pc.length >= 8 && phones.has(pc))) hit.add(s.session_id);
+    const last = Math.max(em ? emails.get(em) ?? -Infinity : -Infinity, pc.length >= 8 ? phones.get(pc) ?? -Infinity : -Infinity);
+    if (last === -Infinity) continue;
+    const started = ms(s.created_at);
+    if (!Number.isFinite(started) || last >= started - ORDER_BEFORE_CART_H * 3_600_000) hit.add(s.session_id);
   }
   return hit;
 }

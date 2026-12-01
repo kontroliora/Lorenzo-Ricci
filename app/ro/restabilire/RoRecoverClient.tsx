@@ -6,6 +6,7 @@ import { useRoCart, type RoCartLine } from "@/lib/ro/store";
 import { getProductBySlug } from "@/lib/products";
 import { localizeProduct } from "@/lib/ro/catalog";
 import { roCartLine } from "@/components/ro/product/cart-line";
+import { RO_CART_SESSION_KEY } from "@/lib/cart-session-keys";
 
 // Landing page of the reminder e-mail (Romanian counterpart of /vazstanovi): reads the token from the link, pulls the saved cart,
 // rebuilds it from the live catalogue (current prices, only products that still exist) and opens the cart drawer over the home page.
@@ -31,6 +32,11 @@ export function RoRecoverClient() {
         }
         if (lines.length === 0) throw new Error("nothing left");
         if (cancelled) return;
+        // Continue the ORIGINAL cart (read by components/ro/cart/RoCheckoutForm.tsx). Its own key: a Bulgarian cart id in the same tab
+        // must never be written as a Romanian cart, or the other way round.
+        if (typeof data.sessionId === "string" && data.sessionId) {
+          try { sessionStorage.setItem(RO_CART_SESSION_KEY, data.sessionId); } catch { /* private mode: a new id, as before */ }
+        }
         restore(lines);
         router.replace("/ro");
       } catch {

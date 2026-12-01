@@ -1,6 +1,7 @@
 "use client";
 import { Fragment, useState, useRef, useEffect } from "react";
 import type { CartItem } from "@/lib/types";
+import { BG_CART_SESSION_KEY } from "@/lib/cart-session-keys";
 import { useCartStore } from "@/lib/store";
 import { BG_SHIPPING_EUR, BG_SHIPPING_LABEL, bgShippingCost } from "@/lib/shipping-rules";
 import { cardDiscountEur, cardDiscountIsCapped, CARD_DISCOUNT_CAP_EUR } from "@/lib/card-discount";
@@ -113,8 +114,8 @@ export function CheckoutForm({ items, total, promoCode, promoDiscount = 0, promo
 
   // Generate a stable session ID for this checkout attempt
   useEffect(() => {
-    let id = sessionStorage.getItem("lr_cart_session");
-    if (!id) { id = crypto.randomUUID(); sessionStorage.setItem("lr_cart_session", id); }
+    let id = sessionStorage.getItem(BG_CART_SESSION_KEY);
+    if (!id) { id = crypto.randomUUID(); sessionStorage.setItem(BG_CART_SESSION_KEY, id); }
     sessionIdRef.current = id;
   }, []);
 
@@ -133,7 +134,7 @@ export function CheckoutForm({ items, total, promoCode, promoDiscount = 0, promo
     }
     const next = crypto.randomUUID();
     sessionIdRef.current = next;
-    try { sessionStorage.removeItem("lr_cart_session"); sessionStorage.setItem("lr_cart_session", next); } catch { /* private mode */ }
+    try { sessionStorage.removeItem(BG_CART_SESSION_KEY); sessionStorage.setItem(BG_CART_SESSION_KEY, next); } catch { /* private mode */ }
   };
 
   // Coming back from Stripe with the browser's Back button can restore this page frozen mid-redirect

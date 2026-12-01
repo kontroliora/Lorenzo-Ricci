@@ -28,7 +28,7 @@ const within = <T,>(p: Promise<T>, name: string): Promise<T> =>
 async function markCartConverted(cartSession: string | undefined): Promise<void> {
   if (!cartSession) return;
   try {
-    await supabaseAdmin().from("cart_sessions").update({ status: "converted", converted_at: new Date().toISOString() }).eq("session_id", cartSession).eq("status", "pending");
+    await supabaseAdmin().from("cart_sessions").update({ status: "converted", converted_at: new Date().toISOString() }).eq("session_id", cartSession).in("status", ["pending", "emailed"]);
   } catch { /* best effort */ }
 }
 

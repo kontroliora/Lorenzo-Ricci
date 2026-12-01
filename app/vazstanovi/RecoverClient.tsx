@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useCartStore } from "@/lib/store";
 import { getProductBySlug } from "@/lib/products";
 import type { CartItem } from "@/lib/types";
+import { BG_CART_SESSION_KEY } from "@/lib/cart-session-keys";
 
 // Recovery landing: reads the token from the abandoned-cart email link, pulls
 // the saved cart, rebuilds it from the live catalog, and drops the customer at
@@ -36,6 +37,11 @@ export function RecoverClient() {
         if (items.length === 0) throw new Error("nothing in stock");
         if (cancelled) return;
 
+        // Continue the ORIGINAL cart: the checkout reads this id on mount (components/cart/CheckoutForm.tsx), so its captures update
+        // that row and the order marks it converted. Written before the cart drawer / checkout opens.
+        if (typeof data.sessionId === "string" && data.sessionId) {
+          try { sessionStorage.setItem(BG_CART_SESSION_KEY, data.sessionId); } catch { /* private mode: a new id, as before */ }
+        }
         restoreCart(items, {
           name:  typeof data.name  === "string" ? data.name  : undefined,
           email: typeof data.email === "string" ? data.email : undefined,

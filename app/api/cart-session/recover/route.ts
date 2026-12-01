@@ -35,6 +35,9 @@ export async function GET(req: NextRequest) {
     const items = Array.isArray(data.items) ? data.items : [];
     return NextResponse.json({
       ok:       true,
+      // The ORIGINAL cart id: the restore page puts it back into sessionStorage, so the checkout keeps writing this same cart and an
+      // order from the link closes it (before 01.12.2026 the link started a new cart, which got a second reminder).
+      sessionId: data.session_id,
       items,                       // [{ slug, quantity, ... }]
       name:     data.name  ?? "",
       email:    data.email ?? "",

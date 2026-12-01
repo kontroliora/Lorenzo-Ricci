@@ -59,9 +59,9 @@ export async function GET(req: NextRequest) {
     .lt("updated_at", idleCutoff)
     .gt("updated_at", ageCutoff)
     .limit(50);
-  let { data: sessions, error } = await baseQuery("session_id, email, name, phone, items, subtotal, updated_at, recovery_consent, lang");
+  let { data: sessions, error } = await baseQuery("session_id, email, name, phone, items, subtotal, created_at, updated_at, recovery_consent, lang");
   if (error && /lang/i.test(error.message)) {
-    ({ data: sessions, error } = await baseQuery("session_id, email, name, phone, items, subtotal, updated_at, recovery_consent"));
+    ({ data: sessions, error } = await baseQuery("session_id, email, name, phone, items, subtotal, created_at, updated_at, recovery_consent"));
   }
 
   if (error) {
@@ -74,7 +74,7 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ ok: true, sent: 0 });
   }
 
-  // Already a customer: the same e-mail or phone ordered (any status) in the last 14 days -> no reminder, the cart is marked converted.
+  // Already a customer: the same e-mail or phone ordered (any status) since 48 h before the cart started -> no reminder, marked converted.
   // One read of orders for the whole batch. If it fails, nothing is sent (better a missed reminder than one after a purchase).
   let ordered: Set<string>;
   try {

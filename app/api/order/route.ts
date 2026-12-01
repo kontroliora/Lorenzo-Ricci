@@ -544,7 +544,7 @@ export async function POST(req: NextRequest) {
           .from("cart_sessions")
           .update({ status: "converted", converted_at: new Date().toISOString() })
           .eq("session_id", sessionId)
-          .eq("status", "pending");
+          .in("status", ["pending", "emailed"]);   // a cart reopened from the reminder link may be "emailed"
       } catch { /* ignore */ }
     }
 

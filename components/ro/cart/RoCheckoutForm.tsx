@@ -17,6 +17,7 @@ import { trackFbEvent, rememberMatchKeys } from "@/lib/fbq";
 import { logCheckoutFailure } from "@/lib/checkout-log";
 import { CARD_PAYMENTS_ENABLED, PENDING_ORDER_KEY } from "@/lib/payments";
 import { newOrderRef } from "@/lib/order-ref";
+import { RO_CART_SESSION_KEY } from "@/lib/cart-session-keys";
 import {
   CoCheck, CoField, CoLegal, CoRadioCard, CoSection, CoSubmit, CoSummary, CoTrust, IconHome, IconOffice, PaymentMarks, SecureNote, coInput,
   coLegalLink, type SummaryLine, type SummaryRow,
@@ -95,6 +96,13 @@ export function RoCheckoutForm({ items }: RoCheckoutFormProps) {
   const submittingRef = useRef(false);
   const cartSessionRef = useRef("");   // id of the saved cart (abandoned-cart reminder), created on the first capture
   const captureTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Opened from the reminder link (/ro/restabilire): the ORIGINAL cart id. It is sent with the order (so the payment closes that cart)
+  // and becomes the capture id only once the customer ticks the consent box here - an unticked box (the default) must not count as a
+  // withdrawal of the consent the saved cart was given.
+  const recoveredSessionRef = useRef("");
+  useEffect(() => {
+    try { recoveredSessionRef.current = sessionStorage.getItem(RO_CART_SESSION_KEY) ?? ""; } catch { /* private mode */ }
+  }, []);
 
   // Meta matching: keep the SHA-256 of a whole e-mail / mobile number (never the plain value) for the next ad events.
   useEffect(() => {
@@ -127,7 +135,7 @@ export function RoCheckoutForm({ items }: RoCheckoutFormProps) {
     if (items.length === 0 || items.some((i) => i.prepay)) return;
     if (captureTimer.current) clearTimeout(captureTimer.current);
     captureTimer.current = setTimeout(() => {
-      if (!cartSessionRef.current) cartSessionRef.current = crypto.randomUUID();
+      if (!cartSessionRef.current) cartSessionRef.current = recoveredSessionRef.current || crypto.randomUUID();
       fetch("/api/cart-session", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -241,7 +249,7 @@ export function RoCheckoutForm({ items }: RoCheckoutFormProps) {
         smsMarketingConsent: form.smsMarketingConsent,
         emailMarketingConsent: form.emailMarketingConsent,
       },
-      sessionId: cartSessionRef.current || undefined,           // the saved cart (if any) is marked as converted by the server
+      sessionId: cartSessionRef.current || recoveredSessionRef.current || undefined,   // the saved cart (if any) is marked converted on payment
       items: lines.map((i) => ({ slug: i.slug, sku: i.sku, name: i.name, quantity: i.quantity, price: i.ron })),
       discount: amounts.discount,                              // set discount in lei (0 if none)
       shipping: { method: delivery === "office" ? RO_SHIPPING_OFFICE : RO_SHIPPING_HOME, cost: amounts.shipping },
@@ -300,6 +308,7 @@ export function RoCheckoutForm({ items }: RoCheckoutFormProps) {
     // The order is accepted: no capture still waiting may write this cart again. The id itself stays (in memory only, never in
     // sessionStorage): the order carries it, Stripe's confirmation marks it converted, and a Back from an unpaid payment keeps one cart.
     if (captureTimer.current) { clearTimeout(captureTimer.current); captureTimer.current = null; }
+    try { sessionStorage.removeItem(RO_CART_SESSION_KEY); } catch { /* private mode */ }   // the next cart in this tab is a new one
     setRedirecting(true);
     window.location.assign(url);
   };
