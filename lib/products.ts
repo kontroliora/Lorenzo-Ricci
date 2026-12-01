@@ -184,7 +184,7 @@ const catalog: Product[] = [
     name: "Chrono Black",
     category: "watches",
     // 14.11.2026 (owner): sold out, back to the plain €279 - no sale, no struck price, no sale badge.
-    price: 274,
+    price: 279,
     currency: "€",
     inStock: true,
     warranty: "Търговска гаранция 5 години",
@@ -239,9 +239,8 @@ const catalog: Product[] = [
     sku: "LR-MIDNIGHT-ECL",
     name: "Golden Eclipse",
     category: "watches",
-    // 21.11.2026 (owner): price cut €279 -> €119, struck price shown.
-    price: 114,
-    originalPrice: 274,
+    // 01.12.2026 (owner): back to the plain €279 - no struck price, no sale badge (sold out).
+    price: 279,
     currency: "€",
     inStock: true,
     warranty: "Търговска гаранция 5 години",
@@ -298,9 +297,8 @@ const catalog: Product[] = [
     sku: "LR-POLAR-FROST",
     name: "Polar Frost",
     category: "watches",
-    // 21.11.2026 (owner): price cut €279 -> €119, struck price shown.
-    price: 114,
-    originalPrice: 274,
+    // 01.12.2026 (owner): back to the plain €279 - no struck price, no sale badge (sold out).
+    price: 279,
     currency: "€",
     inStock: true,
     warranty: "Търговска гаранция 5 години",
