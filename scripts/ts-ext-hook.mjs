@@ -1,14 +1,26 @@
 // Test helper (npm run test:carts): lets Node run the app's .ts files directly. The app imports its own modules without an extension
-// ("./payments"), which Next resolves; plain Node ESM does not. This hook retries such a relative import with ".ts". Tests only.
+// ("./payments") and through the "@/" alias, which Next resolves; plain Node ESM does neither. This hook maps "@/x" to the project
+// root, retries an extensionless import with ".ts" / ".tsx" / "/index.ts", and loads JSON imports. Tests only.
 import { registerHooks } from "node:module";
+import { pathToFileURL } from "node:url";
+import path from "node:path";
+
+const ROOT = pathToFileURL(path.resolve(import.meta.dirname, "..") + "/").href;
 
 registerHooks({
   resolve(specifier, context, next) {
+    if (specifier.startsWith("@/")) specifier = new URL(specifier.slice(2), ROOT).href;
     try {
       return next(specifier, context);
     } catch (e) {
-      if (/^\.{1,2}\//.test(specifier) && !/\.[cm]?[jt]sx?$/.test(specifier)) return next(`${specifier}.ts`, context);
+      const local = /^(\.{1,2}\/|file:)/.test(specifier);
+      if (!local || /\.[cm]?[jt]sx?$|\.json$/.test(specifier)) throw e;
+      for (const ext of [".ts", ".tsx", "/index.ts"]) { try { return next(specifier + ext, context); } catch { /* next one */ } }
       throw e;
     }
+  },
+  // The app imports JSON without "with { type: 'json' }" (the bundler allows it); plain Node needs the attribute.
+  load(url, context, next) {
+    return url.endsWith(".json") ? next(url, { ...context, importAttributes: { ...context.importAttributes, type: "json" } }) : next(url, context);
   },
 });

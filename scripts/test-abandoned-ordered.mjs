@@ -3,7 +3,7 @@
 // order still gets the reminder. Case of 30.11.2026: Мартин Петров, LR-RVDV8RNF, ordered on 29.11 22:30 and got "Вашата количка ви
 // очаква" on 30.11. Pure logic, no database. Node >= 22.18 runs the .ts import directly.
 import assert from "node:assert/strict";
-import { sessionsWithOrders, ordersNeededSince, ORDER_BEFORE_CART_H } from "../lib/abandoned-carts.ts";
+import { sessionsWithOrders, ordersNeededSince, selectAbandoned, ORDER_BEFORE_CART_H } from "../lib/abandoned-carts.ts";
 
 const H = 3_600_000;
 const T = Date.parse("2026-12-01T10:00:00Z");           // the carts below start at T
@@ -73,8 +73,35 @@ const at = (offsetH) => new Date(T + offsetH * H).toISOString();
   assert.ok(sessionsWithOrders(s, [...o({ payment_method: "card", status: "cancelled", payment_status: "expired" }), { email: "card@example.com", created_at: at(-1), payment_method: "card", status: "confirmed", payment_status: "paid" }]).has("c"));
 }
 
+// 8. Panel "Изоставени колички" (selectAbandoned): the same countsAsOrderForCart. Unpaid card attempts keep the cart in the list with
+//    the badge (cardFailedAt); a paid card, an open card payment and a cancelled cash-on-delivery order take it off the list.
+{
+  const now = T + 3 * H;
+  const cart = (id, phone) => ({ id, phone, email: null, subtotal: 120, status: "pending", created_at: at(0), updated_at: at(0.5), items: [] });
+  const ord = (phone, extra) => ({ phone, email: null, created_at: at(1), ...extra });
+  const rows = [
+    cart("expired", "0888 000 001"), cart("failed", "0888 000 002"), cart("cancelled-unpaid", "0888 000 003"),
+    cart("paid", "0888 000 004"), cart("open", "0888 000 005"), cart("cod-cancelled", "0888 000 006"), cart("no-order", "0888 000 007"),
+  ];
+  const orders = [
+    ord("0888000001", { payment_method: "card", status: "cancelled", payment_status: "expired" }),
+    ord("+359888000002", { payment_method: "card", status: "cancelled", payment_status: "failed" }),
+    ord("0888000003", { payment_method: "card", status: "cancelled", payment_status: "unpaid" }),
+    ord("0888000004", { payment_method: "card", status: "confirmed", payment_status: "paid" }),
+    ord("0888000005", { payment_method: "card", status: "pending_payment", payment_status: "pending" }),
+    ord("0888000006", { payment_method: "cod", status: "cancelled", payment_status: "unpaid" }),
+  ];
+  const list = selectAbandoned(rows, orders, now);
+  const ids = list.map((c) => c.id).sort();
+  assert.deepEqual(ids, ["cancelled-unpaid", "expired", "failed", "no-order"], "unpaid card attempts stay in the call list; real orders leave it");
+  for (const id of ["expired", "failed", "cancelled-unpaid"]) assert.equal(list.find((c) => c.id === id).cardFailedAt, at(1), `${id}: badge`);
+  assert.equal(list.find((c) => c.id === "no-order").cardFailedAt, null, "no attempt: no badge");
+  // An attempt from BEFORE the cart started is not this cart's failed payment.
+  assert.equal(selectAbandoned([cart("old-attempt", "0888 000 008")], [{ phone: "0888000008", created_at: at(-5), payment_method: "card", status: "cancelled", payment_status: "expired" }], now)[0].cardFailedAt, null);
+}
+
 // 6. The orders read starts 48 h before the oldest cart.
 assert.equal(ordersNeededSince([{ session_id: "a", created_at: at(0) }, { session_id: "b", created_at: at(-24) }]), T - 24 * H - 48 * H);
 assert.equal(ordersNeededSince([{ session_id: "a" }]), null);
 
-console.log("ok - order since cart-48 h skips the reminder (13 h before: skipped), a new cart 5 days after an order gets it; expired card -> sent, paid card -> skipped");
+console.log("ok - order since cart-48 h skips the reminder (13 h before: skipped), a new cart 5 days after an order gets it; expired card -> sent, paid card -> skipped; panel list: unpaid card attempts listed with the badge");

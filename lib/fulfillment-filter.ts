@@ -18,6 +18,12 @@ export function fulfillmentVisible(order: OrderLike): boolean {
   return jCount < paid.length;
 }
 
+/** True when the order has at least one paid line that is NOT a women's-collection piece (Коко's goods: watches, leather, men's
+ *  jewellery, cardholders ...). The same isCollectionLine; decides Коко's new-order e-mail (lib/koko/email.ts). */
+export function hasMainLines(order: OrderLike): boolean {
+  return (order.items ?? []).some((it) => !it.gift && !isCollectionLine(it));
+}
+
 /** True when the order contains at least one jewelry line (used for the badge). */
 export function hasJewelleryLines(order: OrderLike): boolean {
   return (order.items ?? []).some(isCollectionLine);

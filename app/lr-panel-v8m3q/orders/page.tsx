@@ -20,8 +20,10 @@ import type { CustomerRisk } from "@/lib/customer-risk-shared";
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";   // risk-actions use undici's ProxyAgent (lib/nekorekten.ts)
 
-export default async function OrdersPage({ searchParams }: { searchParams: Promise<{ m?: string }> }) {
-  const { m } = await searchParams;
+export default async function OrdersPage({ searchParams }: { searchParams: Promise<{ m?: string; order?: string }> }) {
+  const { m, order } = await searchParams;
+  // ?order=LR-XXXX: open the board searching for that order (link of Коко's new-order e-mail, lib/koko/email.ts)
+  const initialQuery = typeof order === "string" ? order.trim().slice(0, 40) : "";
   const initialMarket = m === "ro" ? "ro" : m === "bg" ? "bg" : "all";
   // Was 150 — with >150 orders the oldest (stuck new/confirmed) fell off the
   // panel entirely. Raised so every order shows; paginate properly when it grows.
@@ -74,7 +76,7 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
       <AdminNav role={session?.role} />
 
       {/* Summary counters + filterable list */}
-      <OrdersBoard orders={orders} histories={histories} log={log} nowMs={nowMs} initialMarket={initialMarket} carts={carts} stuck={stuck} stripeKey={stripeKey} role={role} labelsMode={labelMode()} risk={risk} extConfigured={nekorektenConfigured()} />
+      <OrdersBoard orders={orders} histories={histories} log={log} nowMs={nowMs} initialMarket={initialMarket} carts={carts} stuck={stuck} stripeKey={stripeKey} role={role} labelsMode={labelMode()} risk={risk} extConfigured={nekorektenConfigured()} initialQuery={initialQuery} />
     </div>
   );
 }

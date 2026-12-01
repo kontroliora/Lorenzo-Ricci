@@ -7,6 +7,7 @@ import { buildAdminEmail, buildCustomerEmail, customerSubjects, sendAdminEmail, 
 import { ORDER_REPLY_TO } from "./email-layout";
 import { onePlusOneOfOrder } from "./one-plus-one";
 import { notifyPartnerOnce } from "./partner/email";
+import { notifyKoko } from "./koko/email";
 import { notifyDuplicateOrder } from "./duplicate-server";
 import { buildRoAdminEmail, buildRoCustomerEmail, roPaidSubject, type RoOrderEmailData } from "./ro/emails";
 import { RO_ADMIN_RECIPIENTS, sendMail, sendCapiPurchase as sendRoCapiPurchase } from "./ro/order-notify";
@@ -61,12 +62,13 @@ export async function notifyPaid(order: OrderRow, meta: Record<string, string> =
       total: Number(order.total ?? 0),
       officeDelivery: isRoOfficeMethod(order.shipping_method),
     };
-    const names = ["team e-mail", ...(email ? ["customer e-mail"] : []), "Meta Purchase", "partner e-mail"];
+    const names = ["team e-mail", ...(email ? ["customer e-mail"] : []), "Meta Purchase", "partner e-mail", "Koko e-mail"];
     const r = await Promise.allSettled([
       within(sendMail({ from: "Lorenzo Ricci Orders <orders@lorenzo-ricci.com>", to: RO_ADMIN_RECIPIENTS, subject: `💳🇷🇴 Платена поръчка (Румъния) - ${name} - ${order.order_ref}`, html: buildRoAdminEmail(data, undefined, { paidByCard: true }) }), "team e-mail"),
       ...(email ? [within(sendMail({ from: "Lorenzo Ricci <info@lorenzo-ricci.com>", to: [email], replyTo: ORDER_REPLY_TO, subject: roPaidSubject(order.order_ref), html: buildRoCustomerEmail(data) }, "card_paid"), "customer e-mail")] : []),
       within(sendRoCapiPurchase({ ...data, skus: paidLines.map((i) => String(i.sku ?? "")).filter(Boolean) }, ctx), "Meta Purchase"),
       within(notifyPartnerOnce(order.order_ref).then((r) => { if (r === "failed") throw new Error("partner e-mail failed (Telegram alert sent)"); }), "partner e-mail"),
+      within(notifyKoko(order.order_ref).then((r) => { if (r === "failed") throw new Error("Koko e-mail failed"); }), "Koko e-mail"),
     ]);
     const failed: string[] = [];
     r.forEach((x, i) => { if (x.status === "rejected") { console.error("[payment-notify] RO step failed:", x.reason); failed.push(names[i]); } });
@@ -85,12 +87,13 @@ export async function notifyPaid(order: OrderRow, meta: Record<string, string> =
     cardDiscount: Number(order.card_discount ?? 0) || 0,
     promoDiscount: Number(order.promo_discount ?? 0) || 0,   // so the e-mails can tell the 1+1 apart from a promo code
   };
-  const names = ["team e-mail", ...(email ? ["customer e-mail"] : []), "Meta Purchase", "partner e-mail"];
+  const names = ["team e-mail", ...(email ? ["customer e-mail"] : []), "Meta Purchase", "partner e-mail", "Koko e-mail"];
   const r = await Promise.allSettled([
     within(sendAdminEmail(`💳 Платена поръчка - ${name}`, buildAdminEmail(orderObj, null, { paidByCard: true })), "team e-mail"),
     ...(email ? [within(sendCustomerEmail(email, buildCustomerEmail(orderObj, { paidByCard: true }), customerSubjects.paid(order.order_ref), { kind: "card_paid", lang: langOf(order) }), "customer e-mail")] : []),
     within(sendCapiPurchase({ ...orderObj, items: paidLines }, order.order_ref, Number(order.total ?? 0), ctx), "Meta Purchase"),
     within(notifyPartnerOnce(order.order_ref).then((r) => { if (r === "failed") throw new Error("partner e-mail failed (Telegram alert sent)"); }), "partner e-mail"),
+    within(notifyKoko(order.order_ref).then((r) => { if (r === "failed") throw new Error("Koko e-mail failed"); }), "Koko e-mail"),
   ]);
   const failed: string[] = [];
   r.forEach((x, i) => { if (x.status === "rejected") { console.error("[payment-notify] BG step failed:", x.reason); failed.push(names[i]); } });

@@ -138,7 +138,7 @@ const MARKETS: { key: MarketFilter; label: string }[] = [
 type SourceFilter = "all" | "lr" | "chronobg";
 
 export function OrdersBoard({
-  orders: ordersRaw, histories, log, nowMs, initialMarket = "all", carts = [], stuck = null, stripeKey = "none", role = "employee", labelsMode = "off", risk = {}, extConfigured = false,
+  orders: ordersRaw, histories, log, nowMs, initialMarket = "all", carts = [], stuck = null, stripeKey = "none", role = "employee", labelsMode = "off", risk = {}, extConfigured = false, initialQuery = "",
 }: {
   orders: AdminOrder[];
   histories: Record<string, CustomerHistory>;
@@ -152,6 +152,7 @@ export function OrdersBoard({
   labelsMode?: "off" | "demo" | "live";   // Econt labels from the panel (lib/econt-shipping.ts): off = no label UI at all
   risk?: Record<string, CustomerRisk>;   // некоректни клиенти, keyed by the order's phone as stored (lib/customer-risk.ts)
   extConfigured?: boolean;
+  initialQuery?: string;   // ?order=LR-XXXX (the "Отвори в панела" button of Коко's e-mail): the search starts with that order
 }) {
   // A PAID card order needs no confirmation call: it is shown under "За изпълнение" (also when its row still says "new"), never under "За обаждане".
   const orders = ordersRaw.map(boardStatus);
@@ -170,7 +171,7 @@ export function OrdersBoard({
   const [notice, setNotice] = useState(""); // an action's warning (e.g. the Romanian e-mail did not go out) must outlive the card that raised it
   const [showFake, setShowFake] = useState(false);
   const [showCreate, setShowCreate] = useState(false);
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useState(initialQuery);
   const [splitGroups, setSplitGroups] = useState<Set<string>>(new Set());
   const [source, setSource] = useState<SourceFilter>("all");
 
