@@ -154,7 +154,7 @@ export function OrdersBoard({
   const [view, setView] = useState<View>(initial.view);
   const [filters, setFilters] = useState<BoardFilters>(initial.filters);
   useEffect(() => { writeBoardQuery(view, filters); }, [view, filters]);
-  const market: MarketFilter = filters.market;
+  const market = "all" as MarketFilter;   // no country filter in the panel (owner, 02.12.2026); the per-order market logic stays
   const source = filters.source;
   const payMethod = filters.method, payState = filters.state;
   const dupOnly = filters.dup;          // "Повторни": only orders that have a repeat order of the same customer within 72 h
@@ -215,7 +215,6 @@ export function OrdersBoard({
   };
   const fake = orders.filter((o) => o.excluded_from_stock && inMarket(o)).sort((a, b) => markedAtMs(b) - markedAtMs(a));
   const fakeRecent = fake.filter((o) => now - markedAtMs(o) <= 14 * 86_400_000).length;
-  const marketCount = (m: MarketFilter) => orders.filter((o) => !o.excluded_from_stock && notLead(o) && !isUnpaidCardAttempt(o) && (m === "all" || marketOf(o) === m)).length;
   // Abandoned carts are Bulgarian (and not loaded for the fulfillment role): the view is not offered under the Romania filter.
   const cartsAllowed = market !== "ro" && role !== "fulfillment";
   const shownView: View = view === "carts" && !cartsAllowed ? defaultView : view;
@@ -360,8 +359,8 @@ export function OrdersBoard({
       <div className="max-w-5xl mx-auto px-4 sm:px-6 pt-4">
         <div style={{ display: "flex", gap: 8, alignItems: "stretch" }}>
           <div style={{ flex: 1, minWidth: 0 }}><SearchBox value={query} onChange={setQuery} count={matches.length} searching={searching} /></div>
-          <FiltersButton value={filters} onChange={setFilters} showRomania={marketCount("ro") > 0} showSource={hasChronobg}
-            counts={{ partner: markedCount, dup: dupCount, risk: badCount, all: marketCount("all"), bg: marketCount("bg"), ro: marketCount("ro") }} />
+          <FiltersButton value={filters} onChange={setFilters} showSource={hasChronobg}
+            counts={{ partner: markedCount, dup: dupCount, risk: badCount }} />
           <button type="button" onClick={() => setShowCreate(true)} aria-label="Създай поръчка" data-testid="create-order"
             style={{ flexShrink: 0, display: "inline-flex", alignItems: "center", gap: 6, background: "#0F6E56", color: "#fff", border: "none", borderRadius: 10, padding: "0 14px", minHeight: 42, fontSize: 13, fontWeight: 500, cursor: "pointer", whiteSpace: "nowrap" }}>
             <span style={{ fontSize: 16, lineHeight: 1 }}>+</span><span className="hidden sm:inline">Създай поръчка</span>
@@ -372,7 +371,7 @@ export function OrdersBoard({
 
         {!searching && <StatusBar items={statusItems} more={moreItems} value={shownView} onChange={setView} />}
         <ActiveChips filters={filters} onChange={setFilters} shown={shownNow} total={totalNow}
-          note={market === "ro" ? "суми в лей (≈ €), доставка с румънски куриер, имейлите към клиента са на румънски" : undefined} />
+        />
       </div>
 
       {/* Content */}

@@ -18,19 +18,18 @@ const SLUG_VIEW: Record<string, View> = Object.fromEntries(Object.entries(VIEW_S
 // ---- the filters ----
 export type PayMethod = "all" | "cod" | "card";
 export type PayState = "all" | "paid" | "unpaid";
-export type MarketPick = "all" | "bg" | "ro";
 export type SourcePick = "all" | "lr" | "chronobg";
 export type BoardFilters = {
   method: PayMethod; state: PayState;
   partner: boolean; dup: boolean; risk: boolean;
   over24: boolean;          // "Над 24 ч" - set by the first summary card, removable as a chip
-  market: MarketPick; source: SourcePick;
+  source: SourcePick;   // no country filter: the shop sells only in Bulgaria (owner, 02.12.2026)
 };
-export const NO_FILTERS: BoardFilters = { method: "all", state: "all", partner: false, dup: false, risk: false, over24: false, market: "all", source: "all" };
+export const NO_FILTERS: BoardFilters = { method: "all", state: "all", partner: false, dup: false, risk: false, over24: false, source: "all" };
 
 const FLAG_SLUG: [keyof BoardFilters, string][] = [["partner", "partner"], ["dup", "repeat"], ["risk", "risk"], ["over24", "over24"]];
 
-/** URL -> view + filters. Unknown values fall back to the defaults. `m` is the old market key (the /romania redirect uses it). */
+/** URL -> view + filters. Unknown values fall back to the defaults. The old country key `m` (?m=ro / ?m=bg) is ignored and dropped from the URL. */
 export function parseBoardQuery(q: Record<string, string | undefined>, defaultView: View): { view: View; filters: BoardFilters } {
   const view = SLUG_VIEW[q.status ?? ""] ?? defaultView;
   const flags = new Set((q.flags ?? "").split(",").filter(Boolean));
@@ -38,7 +37,6 @@ export function parseBoardQuery(q: Record<string, string | undefined>, defaultVi
     method: q.pay === "cod" || q.pay === "card" ? q.pay : "all",
     state: q.paid === "paid" || q.paid === "unpaid" ? q.paid : "all",
     partner: flags.has("partner"), dup: flags.has("repeat"), risk: flags.has("risk"), over24: flags.has("over24"),
-    market: q.m === "bg" || q.m === "ro" ? q.m : "all",
     source: q.shop === "lr" || q.shop === "chronobg" ? q.shop : "all",
   };
   return { view, filters: f };
@@ -52,7 +50,7 @@ export function writeBoardQuery(view: View, f: BoardFilters) {
   set("pay", f.method === "all" ? null : f.method);
   set("paid", f.state === "all" ? null : f.state);
   set("flags", FLAG_SLUG.filter(([k]) => f[k]).map(([, s]) => s).join(",") || null);
-  set("m", f.market === "all" ? null : f.market);
+  set("m", null);   // old country links (?m=ro, ?m=bg): no country filter any more
   set("shop", f.source === "all" ? null : f.source);
   const next = u.pathname + (u.search ? u.search : "") + u.hash;
   if (next !== window.location.pathname + window.location.search + window.location.hash) window.history.replaceState(window.history.state, "", next);
@@ -60,7 +58,6 @@ export function writeBoardQuery(view: View, f: BoardFilters) {
 
 const METHOD_LABEL: Record<PayMethod, string> = { all: "Всички", cod: "Наложен платеж", card: "Карта" };
 const STATE_LABEL: Record<PayState, string> = { all: "Всички", paid: "Платени", unpaid: "Неплатени" };
-const MARKET_LABEL: Record<MarketPick, string> = { all: "Всички", bg: "България", ro: "🇷🇴 Румъния" };
 const SOURCE_LABEL: Record<SourcePick, string> = { all: "Всички магазини", lr: "Lorenzo Ricci", chronobg: "CHRONOBG" };
 
 /** One chip per active filter: its label and how to switch only that one off. */
@@ -72,7 +69,6 @@ export function activeChips(f: BoardFilters): { key: string; label: string; clea
   if (f.dup) out.push({ key: "dup", label: "Само повторни", clear: { dup: false } });
   if (f.risk) out.push({ key: "risk", label: "Само некоректни", clear: { risk: false } });
   if (f.over24) out.push({ key: "over24", label: "Над 24 ч", clear: { over24: false } });
-  if (f.market !== "all") out.push({ key: "market", label: MARKET_LABEL[f.market], clear: { market: "all" } });
   if (f.source !== "all") out.push({ key: "source", label: SOURCE_LABEL[f.source], clear: { source: "all" } });
   return out;
 }
@@ -167,11 +163,10 @@ function Counter({ item, active }: { item: StatusItem; active: boolean }) {
 // ---------------------------------------------------------------------------------------------------------------------------
 // "Филтри ▾" - dropdown on the desktop, bottom sheet on the phone. Applies at once.
 // ---------------------------------------------------------------------------------------------------------------------------
-export function FiltersButton({ value, onChange, counts, showRomania, showSource }: {
+export function FiltersButton({ value, onChange, counts, showSource }: {
   value: BoardFilters;
   onChange: (f: BoardFilters) => void;
-  counts: { partner: number; dup: number; risk: number; all: number; bg: number; ro: number };
-  showRomania: boolean;   // hidden when there are no Romanian orders (unless it is the current choice)
+  counts: { partner: number; dup: number; risk: number };
   showSource: boolean;    // "Магазин" only when there are CHRONOBG orders
 }) {
   const [open, setOpen] = useState(false);
@@ -200,8 +195,6 @@ export function FiltersButton({ value, onChange, counts, showRomania, showSource
       <span style={countStyle}>{c}</span>
     </label>
   );
-  const markets: [MarketPick, string, number][] = [["all", "Всички", counts.all], ["bg", "България", counts.bg]];
-  if (showRomania || value.market === "ro") markets.push(["ro", "🇷🇴 Румъния", counts.ro]);
 
   return (
     <div ref={box} style={{ position: "relative", flexShrink: 0 }}>
@@ -247,8 +240,6 @@ export function FiltersButton({ value, onChange, counts, showRomania, showSource
               </label>
             )}
 
-            <p style={head}>Държава</p>
-            {radio<MarketPick>("market", value.market, markets, (v) => set({ market: v }))}
 
             {showSource && (<>
               <p style={head}>Магазин</p>
