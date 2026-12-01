@@ -106,7 +106,7 @@ async function buildAudit() {
   const raw = new Map<string, RawStatus>();
   try {
     const awbs = [...new Set(withAwb.map((o) => String(o.tracking_number).replace(/\s+/g, "")))];
-    for (let i = 0; i < awbs.length; i += 50) for (const [k, v] of await getRawStatuses(awbs.slice(i, i + 50))) raw.set(k, v);
+    for (const [k, v] of await getRawStatuses(awbs)) raw.set(k, v);   // batched inside (lib/econt.ts ECONT_STATUS_BATCH)
   } catch (e) { errors.push(`Econt: ${e instanceof Error ? e.message : e}`); }
   const econtDeliveredNotCompleted: Line[] = [];
   const completedNotDeliveredInEcont: Line[] = [];
@@ -235,7 +235,7 @@ export async function fixDeliveryDates(): Promise<number> {
   const rows = (await fetchOrders(sofiaMidnight(prevStart).toISOString())).filter((o) => o.status === "completed" && !isRo(o) && (o.tracking_number ?? "").trim());
   const raw = new Map<string, RawStatus>();
   const awbs = [...new Set(rows.map((o) => String(o.tracking_number).replace(/\s+/g, "")))];
-  for (let i = 0; i < awbs.length; i += 50) for (const [k, v] of await getRawStatuses(awbs.slice(i, i + 50))) raw.set(k, v);
+  for (const [k, v] of await getRawStatuses(awbs)) raw.set(k, v);   // batched inside (lib/econt.ts ECONT_STATUS_BATCH)
   let n = 0;
   for (const o of rows) {
     const r = raw.get(String(o.tracking_number).replace(/\s+/g, ""));

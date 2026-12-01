@@ -333,13 +333,19 @@ export async function classifyExistingReturns(sb: SupabaseClient): Promise<numbe
   return done;
 }
 
-// awb → raw status object, for the cron / tracking page.
+// Econt is asked at most this many numbers per call (owner, 02.12.2026): asked 50 at once, it answered only part of them (12 of 103
+// parcels never came back), so those orders were never moved to delivered / returned. Every caller goes through getRawStatuses.
+export const ECONT_STATUS_BATCH = 20;
+
+// awb → raw status object, for the cron / tracking page. Any number of AWBs: asked ECONT_STATUS_BATCH at a time.
 export async function getRawStatuses(awbs: string[], sourceSite?: string | null): Promise<Map<string, RawStatus>> {
-  const data = (await getShipmentStatusesRaw(awbs, sourceSite)) as { shipmentStatuses?: Array<{ status: RawStatus | null }> };
   const map = new Map<string, RawStatus>();
-  for (const x of data.shipmentStatuses ?? []) {
-    const num = x.status?.shipmentNumber;
-    if (x.status && num) map.set(String(num).replace(/\s+/g, ""), x.status);
+  for (let i = 0; i < awbs.length; i += ECONT_STATUS_BATCH) {
+    const data = (await getShipmentStatusesRaw(awbs.slice(i, i + ECONT_STATUS_BATCH), sourceSite)) as { shipmentStatuses?: Array<{ status: RawStatus | null }> };
+    for (const x of data.shipmentStatuses ?? []) {
+      const num = x.status?.shipmentNumber;
+      if (x.status && num) map.set(String(num).replace(/\s+/g, ""), x.status);
+    }
   }
   return map;
 }
@@ -358,7 +364,7 @@ export async function getRawStatusesFor(rows: Array<{ tracking_number?: string |
   for (const [acc, awbs] of byAccount) {
     if (!getEcontAuth(acc).available) { console.warn(`[econt] no credentials for account ${acc}: ${awbs.length} AWB(s) not checked`); continue; }
     const uniq = [...new Set(awbs)];
-    for (let i = 0; i < uniq.length; i += 50) for (const [k, v] of await getRawStatuses(uniq.slice(i, i + 50), acc)) out.set(k, v);
+    for (const [k, v] of await getRawStatuses(uniq, acc)) out.set(k, v);   // batched inside (ECONT_STATUS_BATCH)
   }
   return out;
 }

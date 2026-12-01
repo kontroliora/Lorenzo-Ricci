@@ -7,7 +7,7 @@ import type { PickupFacts } from "./partner/pickup";
 
 const awbOf = (t: unknown) => String(t ?? "").replace(/\s+/g, "");
 const FACTS_TTL_S = 60 * 60;
-const BATCH = 20;
+
 
 export async function econtPickupFacts(trackings: string[]): Promise<Map<string, PickupFacts>> {
   const out = new Map<string, PickupFacts>();
@@ -17,10 +17,8 @@ export async function econtPickupFacts(trackings: string[]): Promise<Map<string,
     const cached = await kv.mget<(PickupFacts | null)[]>(...awbs.map((a) => `partner-pickup:${a}`));
     const missing: string[] = [];
     awbs.forEach((a, i) => (cached[i] ? out.set(a, cached[i] as PickupFacts) : missing.push(a)));
-    // 20 per call: asked 50 at once, Econt answered only part of them (02.12.2026: 12 of 103 parcels never came back, so they kept an
-    // old answer); 12 asked together all came back.
-    for (let i = 0; i < missing.length; i += BATCH) {
-      const raw = await getRawStatuses(missing.slice(i, i + BATCH));
+    {
+      const raw = await getRawStatuses(missing);   // asked 20 at a time inside (lib/econt.ts ECONT_STATUS_BATCH)
       for (const [awb, st] of raw) {
         const a = analyzeShipment(st);
         const f: PickupFacts = { delivered: a.delivered, returning: a.returning, atFinalOffice: a.atFinalOffice, arrivedAtFinalOfficeMs: a.arrivedAtFinalOfficeMs, officeName: a.officeName };
