@@ -10,7 +10,7 @@ import { SendersPanel } from "./SendersPanel";
 import { AbandonedCartsView } from "./AbandonedCarts";
 import { cartSection, type AbandonedCart } from "@/lib/abandoned-carts";
 import type { StuckSummary } from "@/lib/checkout-events";
-import { FiltersButton, FilterBar, NO_FILTERS, activeNames, payMethodOf, payStateOf, type BoardFilters } from "./FiltersButton";
+import { FiltersButton, StatusBar, ActiveChips, FilteredEmpty, activeChips, NO_FILTERS, parseBoardQuery, writeBoardQuery, type BoardFilters, type Tab, type View, type StatusItem } from "./FiltersButton";
 import { checkEcontStatuses } from "./actions";
 import type { AdminOrder, CustomerHistory, StatusLogRow } from "@/lib/orders";
 import { boardStatus, isReturn, isPendingPayment, isUnpaidCardAttempt, matchesPayment, hasComplaint, complaintAmountOf, isOpenComplaint } from "@/lib/order-status";
@@ -20,19 +20,18 @@ import { activeWindow, nextWindow, callTimer } from "@/lib/callSchedule";
 import { buildDuplicateGroups, countsForDuplicates } from "@/lib/duplicate-orders";
 import { riskLevel, type CustomerRisk } from "@/lib/customer-risk-shared";
 
-type Tab = "new" | "confirmed" | "shipped" | "completed" | "returned" | "complaints" | "cancelled";
-
 const TABS: { key: Tab; label: string; accent: string; fg: string; bg: string }[] = [
   { key: "new",       label: "За обаждане",   accent: "#FAC775", fg: "#FAC775", bg: "rgba(250,199,117,0.14)" },
   { key: "confirmed", label: "За изпълнение", accent: "#97C459", fg: "#97C459", bg: "rgba(151,196,89,0.14)" },
   { key: "shipped",   label: "Изпратени",     accent: "#5DCAA5", fg: "#5DCAA5", bg: "rgba(93,202,165,0.14)" },
   { key: "completed", label: "Завършени",     accent: "#85B7EB", fg: "#85B7EB", bg: "rgba(133,183,235,0.14)" },
   { key: "returned",  label: "Върнати",       accent: "#F0997B", fg: "#F0997B", bg: "rgba(240,153,123,0.14)" },
-  { key: "complaints", label: "Рекламации",   accent: "#C9A7F5", fg: "#C9A7F5", bg: "rgba(201,167,245,0.14)" },
   { key: "cancelled", label: "Отказани",      accent: "#F09595", fg: "#F09595", bg: "rgba(240,149,149,0.14)" },
+  { key: "complaints", label: "Рекламации",   accent: "#C9A7F5", fg: "#C9A7F5", bg: "rgba(201,167,245,0.14)" },
 ];
 
-function inTab(o: AdminOrder, tab: Tab): boolean {
+function inTab(o: AdminOrder, tab: Tab | "all"): boolean {
+  if (tab === "all") return true;
   // The "Върнати" tab holds both return sub-statuses (returning / restocked) +
   // the legacy value, so returns never vanish after the split.
   if (tab === "returned") return isReturn(o.status);
@@ -129,22 +128,16 @@ function sameAddress(g: AdminOrder[]): boolean {
 }
 
 type MarketFilter = "all" | Market;
-const MARKETS: { key: MarketFilter; label: string }[] = [
-  { key: "all", label: "Всички" },
-  { key: "bg",  label: "България" },
-  { key: "ro",  label: "🇷🇴 Румъния" },
-];
-
-type SourceFilter = "all" | "lr" | "chronobg";
 
 export function OrdersBoard({
-  orders: ordersRaw, histories, log, nowMs, initialMarket = "all", carts = [], stuck = null, stripeKey = "none", role = "employee", labelsMode = "off", risk = {}, extConfigured = false, initialQuery = "",
+  orders: ordersRaw, histories, log, nowMs, query: urlQuery = {}, carts = [], stuck = null, stripeKey = "none", role = "employee", labelsMode = "off", risk = {}, extConfigured = false, initialQuery = "",
 }: {
   orders: AdminOrder[];
   histories: Record<string, CustomerHistory>;
   log: Record<number, StatusLogRow[]>;
   nowMs: number;
-  initialMarket?: MarketFilter;
+  query?: Record<string, string | undefined>;   // the page's search params: status + filters survive a refresh / shared link
+  initialQuery?: string;   // ?order=LR-XXXX (the "Отвори в панела" button of Коко's e-mail): the search starts with that order
   carts?: AbandonedCart[];   // saved carts with a phone and no order (Bulgaria): the "Изоставени колички" view
   stuck?: StuckSummary | null;            // where customers got stuck in the checkout in the last 24 h (table checkout_events), shown with the carts
   stripeKey?: "live" | "test" | "none";   // mode of the site's Stripe key (not the key): what a card order's cancel will do
@@ -152,21 +145,22 @@ export function OrdersBoard({
   labelsMode?: "off" | "demo" | "live";   // Econt labels from the panel (lib/econt-shipping.ts): off = no label UI at all
   risk?: Record<string, CustomerRisk>;   // некоректни клиенти, keyed by the order's phone as stored (lib/customer-risk.ts)
   extConfigured?: boolean;
-  initialQuery?: string;   // ?order=LR-XXXX (the "Отвори в панела" button of Коко's e-mail): the search starts with that order
 }) {
   // A PAID card order needs no confirmation call: it is shown under "За изпълнение" (also when its row still says "new"), never under "За обаждане".
   const orders = ordersRaw.map(boardStatus);
-  // Koko (fulfillment) opens on "За изпълнение" (owner, 01.12.2026).
-  const [tab, setTab] = useState<Tab>(role === "fulfillment" ? "confirmed" : "new");
-  const [market, setMarket] = useState<MarketFilter>(initialMarket);
-  // Every filter lives behind the "Филтри" button (FiltersButton.tsx) and changes only on "Приложи". Plain state: a reload = no filter.
-  const [filters, setFilters] = useState<BoardFilters>(NO_FILTERS);
-  const payMethod = payMethodOf(filters.pay), payState = payStateOf(filters.pay);
+  // Koko (fulfillment) opens on "За изпълнение" (owner, 01.12.2026); everyone else on "За обаждане". Status + filters come from the URL.
+  const defaultView: View = role === "fulfillment" ? "confirmed" : "new";
+  const [initial] = useState(() => parseBoardQuery(urlQuery, defaultView));
+  const [view, setView] = useState<View>(initial.view);
+  const [filters, setFilters] = useState<BoardFilters>(initial.filters);
+  useEffect(() => { writeBoardQuery(view, filters); }, [view, filters]);
+  const market: MarketFilter = filters.market;
+  const source = filters.source;
+  const payMethod = filters.method, payState = filters.state;
   const dupOnly = filters.dup;          // "Повторни": only orders that have a repeat order of the same customer within 72 h
   const riskOnly = filters.risk;        // "Некоректни": only orders of a НЕКОРЕКТЕН customer
   const partnerOnly = filters.partner;  // "От партньора": only orders the partner marked on /partner
-  const showPending = filters.pending;  // "Чакат плащане": unpaid card attempts
-  const showFake = filters.fake;        // "Фалшиви"
+  const over24 = filters.over24;        // "Над 24 ч": set by the first summary card
   const [showDead, setShowDead] = useState(false);
   const riskOf = (o: AdminOrder) => (o.phone ? risk[o.phone] : undefined);
   const isBad = (o: AdminOrder) => riskLevel(riskOf(o)) === "bad";
@@ -174,7 +168,6 @@ export function OrdersBoard({
   const [showCreate, setShowCreate] = useState(false);
   const [query, setQuery] = useState(initialQuery);
   const [splitGroups, setSplitGroups] = useState<Set<string>>(new Set());
-  const [source, setSource] = useState<SourceFilter>("all");
 
   // Live clock — ticks so the call-window banner + per-order timers update
   // without a manual refresh. Seeds from the server value (no hydration
@@ -211,7 +204,8 @@ export function OrdersBoard({
   const dup = buildDuplicateGroups(orders as never, { eligible: (o) => countsForDuplicates(o) && notLead(o as AdminOrder) && !isUnpaidCardAttempt(o as AdminOrder) });
   const dupCount = salesOrders.filter((o) => dup.byId.has(o.id)).length;
   // The payment filters combine with the tabs, the summary counters and the search.
-  const real = salesOrders.filter((o) => matchesPayment(o, payMethod, payState) && (!partnerOnly || !!o.partner_mark) && (!dupOnly || dup.byId.has(o.id)) && (!riskOnly || isBad(o)));
+  const pickedByFilters = (o: AdminOrder) => matchesPayment(o, payMethod, payState) && (!partnerOnly || !!o.partner_mark) && (!dupOnly || dup.byId.has(o.id)) && (!riskOnly || isBad(o)) && (!over24 || ageH(o) > 24);
+  const real = salesOrders.filter(pickedByFilters);
   const badCount = salesOrders.filter(isBad).length;
   const markedCount = salesOrders.filter((o) => !!o.partner_mark).length;
   // "Фалшиви": every order marked fake/test, newest mark first (the time comes from order_status_log; without it, the order date).
@@ -222,16 +216,19 @@ export function OrdersBoard({
   const fake = orders.filter((o) => o.excluded_from_stock && inMarket(o)).sort((a, b) => markedAtMs(b) - markedAtMs(a));
   const fakeRecent = fake.filter((o) => now - markedAtMs(o) <= 14 * 86_400_000).length;
   const marketCount = (m: MarketFilter) => orders.filter((o) => !o.excluded_from_stock && notLead(o) && !isUnpaidCardAttempt(o) && (m === "all" || marketOf(o) === m)).length;
-  // A tab is navigation: it leaves the "Други" views (Фалшиви / колички / чакат плащане) and shows the tab; the other filters stay.
-  const openTab = (t: Tab) => { setTab(t); setFilters((f) => ({ ...f, fake: false, carts: false, pending: false })); };
-  // Abandoned carts are Bulgarian: the view and its chip disappear under the Romania filter.
-  const cartsOpen = filters.carts && market !== "ro";
+  // Abandoned carts are Bulgarian (and not loaded for the fulfillment role): the view is not offered under the Romania filter.
+  const cartsAllowed = market !== "ro" && role !== "fulfillment";
+  const shownView: View = view === "carts" && !cartsAllowed ? defaultView : view;
+  const cartsOpen = shownView === "carts";
+  const showFake = shownView === "fake";
+  const showPending = shownView === "pending";
   const otherView = cartsOpen || showFake || showPending;
+  const tab: Tab | "all" = otherView ? "all" : (shownView as Tab | "all");
   const cartsRecent = carts.filter((c) => cartSection(c.updatedAt, now) === "recent").length;
   const cartsMissed = carts.filter((c) => cartSection(c.updatedAt, now) === "missed").length;
 
   // Tab counters always show the full number, whatever the filters (owner, 01.12.2026).
-  const count = (t: Tab) => salesOrders.filter((o) => inTab(o, t)).length;
+  const count = (t: Tab | "all") => salesOrders.filter((o) => inTab(o, t)).length;
   const stuckCount = salesOrders.filter((o) => o.status === "new" && ageH(o) > 24).length;
 
   // Orders due for a call in the currently-active window — drives the banner count.
@@ -253,20 +250,38 @@ export function OrdersBoard({
   // clears filters and search together. Market / shop and the Фалшиви / колички views still never narrow a search.
   const searching = query.trim().length > 0;
   const allMatches = searching ? orders.filter((o) => orderMatches(o, query)) : [];
-  const pickedByFilters = (o: AdminOrder) => matchesPayment(o, payMethod, payState) && (!partnerOnly || !!o.partner_mark) && (!dupOnly || dup.byId.has(o.id)) && (!riskOnly || isBad(o));
   const matches = allMatches.filter(pickedByFilters);
 
-  // The yellow bar: active filter names (+ the search text) and "виждаш X от Y".
-  const filterNames = activeNames({ ...filters, carts: cartsOpen });
-  const barNames = searching ? [...filterNames, `търсене „${query.trim()}“`] : filterNames;
   const cartsShown = cartsRecent + cartsMissed;
   const shownNow = searching ? matches.length
     : otherView ? (showFake ? fake.length : 0) + (showPending ? openAttempts.length : 0) + (cartsOpen ? cartsShown : 0)
     : tabOrders.length;
-  // Y = what the same view holds with no filter: every order (search), the whole tab, or - for the "Други" lists, which the
+  // Y = what the same view holds with no filter: every order (search), the whole tab, or - for the "Още" lists, which the
   // payment / mark filters never narrow - those lists themselves.
   const totalNow = searching ? salesOrders.length : otherView ? shownNow : count(tab);
-  const resetAll = () => { setFilters(NO_FILTERS); setQuery(""); };
+
+  // Status bar (owner, 02.12.2026): single-select; counters always show the full number, whatever the filters.
+  // With a filter on, the ACTIVE tab shows "12 / 67" (narrowed / full); the other tabs keep the full number.
+  const filtering = activeChips(filters).length > 0;
+  const narrowed = (k: View) => (filtering && !otherView && k === shownView ? tabOrders.length : undefined);
+  const statusItems: StatusItem[] = [
+    { key: "all", label: "Всички", count: count("all"), shown: narrowed("all") },
+    ...TABS.map((t): StatusItem => ({
+      key: t.key, label: t.label, count: count(t.key), shown: narrowed(t.key),
+      tone: t.key === "new" ? "warn" : t.key === "complaints" && count(t.key) > 0 ? "alert" : undefined,
+    })),
+  ];
+  const clearFilters = () => setFilters(NO_FILTERS);
+  // 0 orders BECAUSE of the filters (the tab / search has orders without them): its own empty state, never "няма поръчки".
+  const tabLabel = shownView === "all" ? "Всички" : TABS.find((t) => t.key === shownView)?.label ?? "";
+  const filteredOut = filtering && (searching ? matches.length === 0 && allMatches.length > 0 : !otherView && tabOrders.length === 0);
+  const moreItems: StatusItem[] = [
+    { key: "pending", label: "Чакат плащане", count: openAttempts.length },
+    { key: "fake", label: "Фалшиви", count: fake.length },
+    ...(cartsAllowed ? [{ key: "carts" as View, label: "Изоставени колички", count: `${cartsRecent}${cartsMissed > 0 ? ` (+${cartsMissed})` : ""}` }] : []),
+  ];
+  // A summary card = a status (+ "Над 24 ч" for the first one, shown as a chip).
+  const openFromCard = (v: View, onlyOld = false) => { setQuery(""); setView(v); if (onlyOld) setFilters((f) => ({ ...f, over24: true })); };
 
   const card = (o: AdminOrder) => (
     <OrderCard key={o.id} order={o} history={o.phone ? histories[o.phone] : undefined} log={log[o.id]} now={now} onNotice={setNotice} stripeKey={stripeKey} dup={dup.byId.get(o.id)} onFocusOrder={setQuery} labelsMode={labelsMode} risk={riskOf(o)} role={role} extConfigured={extConfigured} />
@@ -329,129 +344,56 @@ export function OrdersBoard({
         </div>
       )}
 
-      {/* Market filter — Всички / България / Румъния; every counter, tab and search below follows it */}
-      <div className="max-w-5xl mx-auto px-4 sm:px-6 pt-4 flex gap-2 flex-wrap items-center" role="group" aria-label="Пазар">
-        {MARKETS.map((m) => {
-          const active = market === m.key;
-          return (
-            <button
-              key={m.key}
-              onClick={() => setMarket(m.key)}
-              aria-pressed={active}
-              style={{
-                display: "inline-flex", alignItems: "center", gap: 7,
-                background: active ? "#fff" : "rgba(255,255,255,0.03)",
-                border: `0.5px solid ${active ? "#fff" : "rgba(255,255,255,0.15)"}`,
-                borderRadius: 20, padding: "6px 14px", cursor: "pointer", fontSize: 12, fontWeight: active ? 600 : 400,
-                color: active ? "#0a0e1f" : "rgba(255,255,255,0.6)",
-              }}
-            >
-              {m.label}
-              <span style={{ color: active ? "rgba(10,14,31,0.55)" : "rgba(255,255,255,0.35)", fontSize: 11 }}>{marketCount(m.key)}</span>
-            </button>
-          );
-        })}
-        {market === "ro" && <span style={{ color: "rgba(255,255,255,0.4)", fontSize: 11 }}>суми в лей (≈ €), доставка с румънски куриер, имейлите към клиента са на румънски</span>}
-      </div>
-
-      {/* Source filter — LR / CHRONOBG; shown only when there are chronobg orders */}
-      {hasChronobg && (
-        <div className="max-w-5xl mx-auto px-4 sm:px-6 pt-2 flex gap-2 flex-wrap items-center" role="group" aria-label="Магазин">
-          {(["all", "lr", "chronobg"] as SourceFilter[]).map((s) => {
-            const label = s === "all" ? "Всички магазини" : s === "chronobg" ? "CHRONOBG" : "Lorenzo Ricci";
-            const active = source === s;
-            return (
-              <button
-                key={s}
-                onClick={() => setSource(s)}
-                aria-pressed={active}
-                style={{
-                  display: "inline-flex", alignItems: "center", gap: 7,
-                  background: active ? (s === "chronobg" ? "#7C3AED" : "#1a1a2e") : "rgba(255,255,255,0.03)",
-                  border: `0.5px solid ${active ? (s === "chronobg" ? "#7C3AED" : "rgba(255,255,255,0.4)") : "rgba(255,255,255,0.12)"}`,
-                  borderRadius: 20, padding: "5px 13px", cursor: "pointer", fontSize: 11, fontWeight: active ? 600 : 400,
-                  color: active ? "#fff" : "rgba(255,255,255,0.5)",
-                }}
-              >
-                {label}
-              </button>
-            );
-          })}
-        </div>
-      )}
-
       {/* Summary — overview over everything; hidden while searching; revenue chips hidden for fulfillment role */}
       {!searching && role !== "fulfillment" && (
         <div className="border-b border-white/6">
           <div className="max-w-5xl mx-auto px-4 sm:px-6 py-3.5 flex gap-2.5 items-stretch flex-wrap">
-            <Chip onClick={() => openTab("new")}       count={stuckCount}    title="Над 24 часа"   sub="заседнали · обработи спешно" accent="#A32D2D"                  fg="#F09595" bg="rgba(163,45,45,0.16)" strong />
-            <Chip onClick={() => openTab("new")}       count={count("new")}       title="Непотвърдени"  sub="за обаждане"                accent="rgba(255,255,255,0.12)" fg="#FAC775" />
-            <Chip onClick={() => openTab("confirmed")} count={count("confirmed")} title="За изпълнение" sub="чакат пакетиране"           accent="rgba(255,255,255,0.12)" fg="#97C459" />
-            <span className="ml-auto self-center text-white/25 text-[11px] hidden sm:block">клик = отвори подтаба</span>
+            <Chip onClick={() => openFromCard("new", true)} count={stuckCount}    title="Над 24 часа"   sub="заседнали · обработи спешно" accent="#A32D2D"                  fg="#F09595" bg="rgba(163,45,45,0.16)" strong />
+            <Chip onClick={() => openFromCard("new")}       count={count("new")}       title="Непотвърдени"  sub="за обаждане"                accent="rgba(255,255,255,0.12)" fg="#FAC775" />
+            <Chip onClick={() => openFromCard("confirmed")} count={count("confirmed")} title="За изпълнение" sub="чакат пакетиране"           accent="rgba(255,255,255,0.12)" fg="#97C459" />
+            <span className="ml-auto self-center text-white/25 text-[11px] hidden sm:block">клик = отвори статуса</span>
           </div>
         </div>
       )}
 
-      {/* Search box (always visible) + sub-tabs (hidden while searching) */}
+      {/* Row 1: search · Филтри · + Създай поръчка. Row 2: status bar (hidden while searching). Row 3: active filters as chips. */}
       <div className="max-w-5xl mx-auto px-4 sm:px-6 pt-4">
         <div style={{ display: "flex", gap: 8, alignItems: "stretch" }}>
           <div style={{ flex: 1, minWidth: 0 }}><SearchBox value={query} onChange={setQuery} count={matches.length} searching={searching} /></div>
-          <FiltersButton value={filters} onApply={setFilters} showCarts={market !== "ro"}
-            counts={{ partner: markedCount, dup: dupCount, risk: badCount, fake: fake.length, pending: openAttempts.length, carts: `${cartsRecent}${cartsMissed > 0 ? ` (+${cartsMissed})` : ""}` }} />
+          <FiltersButton value={filters} onChange={setFilters} showRomania={marketCount("ro") > 0} showSource={hasChronobg}
+            counts={{ partner: markedCount, dup: dupCount, risk: badCount, all: marketCount("all"), bg: marketCount("bg"), ro: marketCount("ro") }} />
+          <button type="button" onClick={() => setShowCreate(true)} aria-label="Създай поръчка" data-testid="create-order"
+            style={{ flexShrink: 0, display: "inline-flex", alignItems: "center", gap: 6, background: "#0F6E56", color: "#fff", border: "none", borderRadius: 10, padding: "0 14px", minHeight: 42, fontSize: 13, fontWeight: 500, cursor: "pointer", whiteSpace: "nowrap" }}>
+            <span style={{ fontSize: 16, lineHeight: 1 }}>+</span><span className="hidden sm:inline">Създай поръчка</span>
+          </button>
         </div>
 
         {role === "owner" && extConfigured && <div className="mt-2"><NekorektenHealthButton /></div>}
 
-        {!searching && (
-          <div className="flex gap-2 flex-wrap items-center mt-3">
-            <button
-              onClick={() => setShowCreate(true)}
-              className="order-last sm:order-none ml-auto sm:ml-0 sm:mr-2"
-              style={{ display: "inline-flex", alignItems: "center", gap: 6, background: "#0F6E56", color: "#fff", border: "none", borderRadius: 20, padding: "8px 16px", fontSize: 12, fontWeight: 500, cursor: "pointer" }}
-            >
-              + Създай поръчка
-            </button>
-            {TABS.map((t) => {
-              const active = !otherView && tab === t.key;
-              const c = count(t.key);
-              return (
-                <button
-                  key={t.key}
-                  onClick={() => openTab(t.key)}
-                  aria-current={active ? "page" : undefined}
-                  style={{
-                    display: "inline-flex", alignItems: "center", gap: 7,
-                    background: active ? t.bg : "rgba(255,255,255,0.03)",
-                    border: `${active ? "1px" : "0.5px"} solid ${active ? t.accent : "rgba(255,255,255,0.12)"}`,
-                    borderRadius: 20, padding: "7px 14px", cursor: "pointer",
-                    fontSize: 12, color: active ? t.fg : "rgba(255,255,255,0.55)", fontWeight: active ? 500 : 400,
-                  }}
-                >
-                  {t.label}
-                  <span style={{ background: active ? t.accent : "rgba(255,255,255,0.1)", color: active ? "#0a0e1f" : "rgba(255,255,255,0.7)", borderRadius: 20, padding: "0 7px", fontSize: 11, fontWeight: 500 }}>{c}</span>
-                </button>
-              );
-            })}
-          </div>
-        )}
+        {!searching && <StatusBar items={statusItems} more={moreItems} value={shownView} onChange={setView} />}
+        <ActiveChips filters={filters} onChange={setFilters} shown={shownNow} total={totalNow}
+          note={market === "ro" ? "суми в лей (≈ €), доставка с румънски куриер, имейлите към клиента са на румънски" : undefined} />
       </div>
 
       {/* Content */}
       <main className="max-w-5xl mx-auto px-6 py-6 flex flex-col gap-4">
-        {barNames.length > 0 && <FilterBar names={barNames} shown={shownNow} total={totalNow} onReset={resetAll} />}
         {searching ? (
           <>
             <div style={{ color: "rgba(255,255,255,0.5)", fontSize: 12 }}>
               {matches.length} {matches.length === 1 ? "резултат" : "резултата"} за „{query.trim()}"
               {" · "}<span style={{ color: "rgba(255,255,255,0.35)" }}>всички статуси</span>
             </div>
-            {matches.length === 0
+            {filteredOut
+              ? <FilteredEmpty unfiltered={allMatches.length} where="за това търсене" onClear={clearFilters} />
+              : matches.length === 0
               ? <Empty text="Няма поръчки за това търсене. Пробвай друго име, телефон, номер или продукт." />
               : matches.map(card)}
           </>
         ) : (
           <>
-            {otherView ? (
+            {filteredOut ? (
+              <FilteredEmpty unfiltered={count(tab)} where={`в „${tabLabel}“`} onClear={clearFilters} />
+            ) : otherView ? (
               <>
               {cartsOpen && <AbandonedCartsView carts={carts} now={now} onNotice={setNotice} stuck={stuck} />}
               {showFake && (
