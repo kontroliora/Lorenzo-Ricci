@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { adminDb, getAdminSession, type AdminSession } from "@/lib/supabase/admin-db";
+import { getAdminSession, type AdminSession } from "@/lib/supabase/admin-db";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import { cartInScope, staffGroupOf } from "@/lib/staff-scope";
 
@@ -27,7 +27,7 @@ export async function markCartCall(id: string, outcome: CartCallState): Promise<
     const admin = await getAdminSession();
     if (!admin) return "Нямаш достъп. Влез отново в панела.";
     { const b = await cartBlocked(admin, id); if (b) return b; }
-    const err = await recordCartCall(id, outcome, admin.email ?? "админ", await adminDb());
+    const err = await recordCartCall(id, outcome, admin.email ?? "админ");
     if (!err) revalidatePath(ORDERS_PATH);
     return err;
   } catch (e) {

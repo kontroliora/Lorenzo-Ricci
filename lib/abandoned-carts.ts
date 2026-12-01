@@ -20,7 +20,7 @@ export const CART_KEEP_DAYS = 7;         // older carts are dropped from the pan
 export const CART_MAX_NO_ANSWER = 3;     // after this many "не вдига" the cart is hidden (was 2 until 02.12.2026)
 
 /** will_order = "Поръча" (ordered on the phone: stays until the real order appears, then vanishes by itself), declined = "Не иска",
- *  no_answer = "Не вдига" (counted), wrong_number = "Грешен номер" (supabase/cart_calls_log.sql). */
+ *  no_answer = "Не вдига" (counted), wrong_number = "Грешен номер" (stored as declined + note "Грешен номер", lib/cart-calls.ts). */
 export type CartCallState = "will_order" | "declined" | "no_answer" | "wrong_number";
 
 /** The cart is off the list for good. */

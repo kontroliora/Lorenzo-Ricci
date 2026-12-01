@@ -1,4 +1,3 @@
-import type { SupabaseClient } from "@supabase/supabase-js";
 import { getAbandonedCarts } from "./abandoned-carts-server";
 import { cartSection, type AbandonedCart, type CartCallState } from "./abandoned-carts";
 import { recordCartCall } from "./cart-calls";
@@ -29,9 +28,9 @@ export async function callCartsFor(group: CallGroup, nowMs = Date.now()): Promis
 }
 
 /** One call result on a cart of the group's list; a cart that is not on it (gone, the other person's) is refused. */
-export async function callCartFor(group: CallGroup, id: string, outcome: CartCallState, by: string, logDb?: SupabaseClient): Promise<{ ok: boolean; message: string }> {
+export async function callCartFor(group: CallGroup, id: string, outcome: CartCallState, by: string): Promise<{ ok: boolean; message: string }> {
   const mine = (await callCartsFor(group)).some((c) => c.id === id);
   if (!mine) return { ok: false, message: "Количката вече не е в списъка." };
-  const err = await recordCartCall(id, outcome, by, logDb);
+  const err = await recordCartCall(id, outcome, by);
   return err ? { ok: false, message: err } : { ok: true, message: "" };
 }

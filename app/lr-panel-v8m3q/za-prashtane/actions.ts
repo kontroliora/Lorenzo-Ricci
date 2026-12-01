@@ -64,5 +64,5 @@ export async function adminCallCarts(asked?: ShipGroup): Promise<CallCartView[]>
 export async function adminCallCart(asked: ShipGroup | undefined, id: string, outcome: CartCallState) {
   const sc = await scope(asked); if (!sc) return NO;
   if (!CART_OUTCOMES.includes(outcome)) return { ok: false, message: "Невалидно действие." };
-  return callCartFor(sc.group, id, outcome, sc.who.email || sc.who.name, await adminDb());
+  return callCartFor(sc.group, id, outcome, sc.who.email || sc.who.name);
 }
