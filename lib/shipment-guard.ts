@@ -162,9 +162,11 @@ export function findProblems(inp: GuardInput): Problem[] {
         })();
         if (part) {
           const full = Number(part.cod_amount) || 0, goods = labelCodOf(part);
-          const panelLabel = !!l.parcel?.econt_label_pdf_url;
-          const allowed = !panelLabel ? [goods, full] : w.createdMs < GOODS_ONLY_COD_SINCE ? [full] : [goods];
-          const expected = allowed[0];
+          // First live run (02.12.2026): the panel's own labels did not follow the before/after-54521ea rule either way (8fd4846
+          // stopped them), so a strict rule raised ~50 "€109 instead of €104" alarms that are the delivery fee, not missing money.
+          // Either amount is accepted (±€2); a real gap (no COD, half the money, a wrong product price) is still urgent.
+          const allowed = [goods, full];
+          const expected = w.createdMs < GOODS_ONLY_COD_SINCE && !!l.parcel?.econt_label_pdf_url ? full : goods;
           if (Math.min(...allowed.map((a) => Math.abs(w.cod - a))) > COD_TOLERANCE)
             add({ key: `1:${w.awb}`, check: 1, urgent: !finished, sig: `${w.cod}/${expected}`, ...keep,
               text: `Товарителница ${w.awb} е с наложен платеж ${eur(w.cod)}, а трябва ${eur(expected)}${after}.` });

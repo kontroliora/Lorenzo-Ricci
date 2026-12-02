@@ -60,15 +60,14 @@ console.log("checks:");
   const preParcels = [{ order_id: pre.id, ship_group: "fulfillment", status: "shipped", tracking_number: "1000000000005", cod_amount: 183, shipping_amount: 5, shipped_at: iso(30) }];
   ok(!has(run({ orders: [pre], parcels: preParcels, waybills: [wb("1000000000005", pre, { cod: 74 })], statuses: { "1000000000005": acc() } }), 1), "1: pre-split mixed order, Коко's waybill = his part -> no COD alarm");
 }
-// 1: panel label vs hand-made, before / after 54521ea (02.12 08:37:39 UTC)
+// 1: panel label or hand-made, before or after 54521ea: the full amount or amount − delivery are both right (±€2)
 {
   const o = order({ status: "shipped", shipped_at: iso(5) });
   const p = (awb, pdf) => [{ order_id: o.id, ship_group: "fulfillment", status: "shipped", tracking_number: awb, cod_amount: 79, shipping_amount: 5, shipped_at: iso(5), econt_label_pdf_url: pdf ? "https://x/label.pdf" : null }];
   const before = Date.parse("2026-12-02T08:00:00Z"), after = Date.parse("2026-12-02T09:00:00Z");
   const t = (awb, pdf, cod, createdMs) => has(run({ orders: [o], parcels: p(awb, pdf), waybills: [wb(awb, o, { cod, createdMs })], statuses: { [awb]: acc() } }), 1);
-  ok(!t("1000000000050", true, 79, before) && t("1000000000050", true, 74, before), "1: panel label before 54521ea: full €79 right, €74 wrong");
-  ok(!t("1000000000051", true, 74, after) && t("1000000000051", true, 79, after), "1: panel label after 54521ea: €74 right, €79 wrong");
-  ok(!t("1000000000052", false, 74, after) && !t("1000000000052", false, 79, after) && t("1000000000052", false, 60, after), "1: hand-made waybill: €74 or €79 both fine, €60 wrong");
+  ok(!t("1000000000050", true, 79, before) && !t("1000000000050", true, 74, after) && !t("1000000000052", false, 74, after) && !t("1000000000052", false, 79, before), "1: €79 or €74 both fine (panel or hand-made, before or after 54521ea)");
+  ok(t("1000000000052", false, 0, after) && t("1000000000052", false, 60, after) && t("1000000000050", true, 39, before), "1: €0 / €60 / €39 are wrong");
 }
 // 2. card order with COD
 {
