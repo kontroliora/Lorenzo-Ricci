@@ -50,7 +50,10 @@ function Parcel({ p, order, mode, onNotice, owner, showWho }: { p: ParcelView; o
       <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
         {showWho && <b style={{ fontSize: 12 }}>{WHO[p.ship_group] ?? p.ship_group}</b>}
         <span style={{ fontSize: 11, color: st.fg }}>● {st.t}{p.return_kind ? ` (${p.return_kind === "uncollected" ? "непотърсена" : p.return_kind === "refused" ? "отказана при доставка" : p.return_kind})` : ""}</span>
-        <span style={{ fontSize: 12, marginLeft: "auto", color: "#fff" }}>{p.paid ? "платено с карта" : `НП €${p.cod_amount.toFixed(2)}`}{p.shipping_amount > 0 ? ` (вкл. доставка €${p.shipping_amount.toFixed(2)})` : ""}</span>
+        <span style={{ fontSize: 12, marginLeft: "auto", color: "#fff" }}>{p.paid ? "платено с карта" : (order as { source_site?: string | null }).source_site !== "chronobg" && p.shipping_amount > 0
+          // Lorenzo Ricci (02.12.2026): the waybill collects the goods; the customer pays the delivery to Econt
+          ? `НП €${Math.max(0, p.cod_amount - p.shipping_amount).toFixed(2)} + доставката (плаща я клиентът в Еконт)`
+          : `НП €${p.cod_amount.toFixed(2)}`}{p.paid && p.shipping_amount > 0 ? ` (вкл. доставка €${p.shipping_amount.toFixed(2)})` : ""}</span>
       </div>
       <div style={{ fontSize: 12, color: "rgba(255,255,255,0.7)" }}>{p.items.map((l) => `${String(l.name ?? l.slug ?? "").replace(/^ПОДАРЪК:\s*/, "🎁 ")}${Number(l.quantity ?? l.qty ?? 1) > 1 ? ` ×${l.quantity ?? l.qty}` : ""}`).join(" · ") || "—"}</div>
       <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", fontSize: 12 }}>

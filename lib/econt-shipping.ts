@@ -31,7 +31,7 @@ import { allProducts } from "./products";
 import { sofiaDay, sofiaMidnight, shiftDay } from "./sofia-time";
 import { ensureShipments, readShipment, readShipments, syncOrderFromShipments, type ShipmentRow } from "./shipments";
 import {
-  buildLabel, chronobgSenderLeak, codMismatch, econtErrorText, isOfficeDelivery, notForEcont, otherCourierIn, OTHER_COURIER_ERROR, labelBlockReason, matchOffice, officeCodeOf, senderGroupOf, senderGroupOfShipment, senderProblem,
+  payerProblem, labelCodOf, codAmountOf, buildLabel, chronobgSenderLeak, codMismatch, econtErrorText, isOfficeDelivery, notForEcont, otherCourierIn, OTHER_COURIER_ERROR, labelBlockReason, matchOffice, officeCodeOf, senderGroupOf, senderGroupOfShipment, senderProblem,
   accountOfDb, dbOfAccount, NO_SENDER, ACCOUNT_LABEL, OUR_COMPANY, type EcontAccount, type LabelOrder, type Sender, type SenderGroup, type SenderRow,
 } from "./econt-shipping-core";
 
@@ -178,7 +178,8 @@ async function resolveOffice(o: LabelRow): Promise<{ code: string | null; error?
 
 /** The label as Econt sees ONE parcel: the order's receiver + this parcel's lines, amount and a reference that tells the boxes apart. */
 function parcelView(o: LabelRow, s: ShipmentRow): LabelRow {
-  return { ...o, items: s.items as LabelRow["items"], cod_override: s.cod_amount, order_ref: s.mixed ? `${o.order_ref ?? o.id}-${s.ship_group === "partner" ? "Д" : "К"}` : o.order_ref };
+  // Lorenzo Ricci: the label's COD is the goods only (the receiver pays the delivery to Econt); CHRONOBG: the parcel's amount as before
+  return { ...o, items: s.items as LabelRow["items"], cod_override: o.source_site === "chronobg" ? s.cod_amount : labelCodOf(s), order_ref: s.mixed ? `${o.order_ref ?? o.id}-${s.ship_group === "partner" ? "Д" : "К"}` : o.order_ref };
 }
 
 async function setShipError(sb: SupabaseClient, id: number, text: string, from = "pending"): Promise<void> {
@@ -283,7 +284,14 @@ async function createShipmentLabelInner(sb: SupabaseClient, shipmentId: number, 
     if (codBad) { await setShipError(sb, shipmentId, codBad); return { ok: false, error: codBad }; }
 
     type LabelAnswer = { label?: { shipmentNumber?: string | null; pdfURL?: string | null } };
-    await econtCall<LabelAnswer>(account, "Shipments/LabelService.createLabel", { label: built.label, mode: "validate" });
+    const checked = await econtCall<LabelAnswer>(account, "Shipments/LabelService.createLabel", { label: built.label, mode: "validate" });
+    // who pays the delivery: COD -> the receiver, card -> us (econt-shipping-core.ts payerProblem)
+    const payer = payerProblem(checked, ord.source_site, codAmountOf(parcel));
+    if (payer) {
+      await setShipError(sb, shipmentId, payer);
+      if (labelMode() === "live") await alertLabelProblem(sb, shipmentId, "Еконт: грешен платец на доставката", payer).catch(() => null);
+      return { ok: false, error: payer };
+    }
     let made: LabelAnswer;
     try {
       made = await econtCall<LabelAnswer>(account, "Shipments/LabelService.createLabel", { label: built.label, mode: "create" });
@@ -494,16 +502,28 @@ export async function mergeLabelPdfs(rows: LabelRow[]): Promise<{ pdf: Uint8Arra
   const { PDFDocument } = await import("pdf-lib");
   const out = await PDFDocument.create();
   const failed: LabelRow[] = [];
-  for (const o of rows) {
+  // Econt answers ~1-2 s per label: fetched 6 at a time (02.12.2026: 7 labels one by one took ~9 s and "Принтирай" ran out of
+  // time on Vercel), then added in the list's order.
+  const fetchOne = async (o: LabelRow): Promise<Uint8Array | null> => {
     try {
-      if (!o.econt_label_pdf_url) throw new Error("no url");
+      if (!o.econt_label_pdf_url) return null;
       const r = await fetch(o.econt_label_pdf_url, { cache: "no-store", signal: AbortSignal.timeout(20_000) });
       const buf = new Uint8Array(await r.arrayBuffer());
-      if (!r.ok || String.fromCharCode(...buf.slice(0, 4)) !== "%PDF") throw new Error("not a pdf");
-      const src = await PDFDocument.load(buf);
+      return r.ok && String.fromCharCode(...buf.slice(0, 4)) === "%PDF" ? buf : null;
+    } catch { return null; }
+  };
+  const bufs: (Uint8Array | null)[] = new Array(rows.length).fill(null);
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.min(6, rows.length) }, async () => {
+    while (next < rows.length) { const i = next++; bufs[i] = await fetchOne(rows[i]); }
+  }));
+  for (let i = 0; i < rows.length; i++) {
+    try {
+      if (!bufs[i]) throw new Error("not a pdf");
+      const src = await PDFDocument.load(bufs[i]!);
       for (const p of await out.copyPages(src, src.getPageIndices())) out.addPage(p);
     } catch {
-      failed.push(o);
+      failed.push(rows[i]);
     }
   }
   return { pdf: out.getPageCount() ? await out.save() : null, failed };

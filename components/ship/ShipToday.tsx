@@ -13,7 +13,7 @@ export type ShipApi = {
   /** "Въведи номер на товарителница ръчно": checked in Econt, saved on the parcel; confirm = differs, needs an explicit "yes". */
   manual?: (id: number, number: string, confirmed: boolean) => Promise<Msg & { confirm?: boolean }>;
   offices: (city: string | null) => Promise<{ c: string; n: string; a: string }[]>;
-  print: () => Promise<Msg & { pdfBase64?: string; links: { ref: string; url: string }[] }>;
+  print: () => Promise<Msg & { url?: string; pdfBase64?: string; links: { ref: string; url: string }[] }>;
   handOver: (ids: number[]) => Promise<Msg & { done: number }>;
   saveSender: (name: string, phone: string) => Promise<Msg>;
 };
@@ -68,21 +68,19 @@ export function ShipToday({ api, initial, footer, afterSteps, owner = false, emb
     setNote({ ok: bad === 0, message: bad ? `Готово: ${ok} създадени, ${bad} с грешка (виж червените по-долу).` : `Готово: ${ok} създадени.` });
   });
 
-  const printAll = () => {
-    // the tab is opened NOW (inside the tap), or the phone blocks it as a pop-up; the PDF is put into it when it arrives
-    const win = typeof window !== "undefined" ? window.open("", "_blank") : null;
-    run("Събирам етикетите…", async () => {
-      const r = await api.print();
-      let url = "";
-      if (r.pdfBase64) {
-        const bytes = Uint8Array.from(atob(r.pdfBase64), (c) => c.charCodeAt(0));
-        url = URL.createObjectURL(new Blob([bytes], { type: "application/pdf" }));
-        if (win) win.location.href = url;
-      } else win?.close();
-      setPdf(url || r.links.length ? { url, links: r.links } : null);
-      setNote({ ok: r.ok, message: r.message });
-    });
-  };
+  // Phones (02.12.2026): no pop-up and no blob. The server marks the labels printed and gives a real link; it opens in THIS tab
+  // (iPhone shows the PDF, Android opens / saves it). The old base64 answer (partner page) still works as a link.
+  const printAll = () => run("Събирам етикетите…", async () => {
+    const r = await api.print();
+    let url = r.url ?? "";
+    if (!url && r.pdfBase64) {
+      const bytes = Uint8Array.from(atob(r.pdfBase64), (c) => c.charCodeAt(0));
+      url = URL.createObjectURL(new Blob([bytes], { type: "application/pdf" }));
+    }
+    setPdf(url || r.links.length ? { url, links: r.url ? [] : r.links } : null);
+    setNote({ ok: r.ok, message: r.ok && url ? `${r.message} Отваря се…` : r.message });
+    if (r.url) window.location.assign(r.url);
+  });
 
   const createWhy = toCreate.length ? "" : rows.length ? "Всички пратки вече имат товарителница." : "Няма пратки за създаване.";
   const printWhy = toPrint.length ? "" : !created.length ? "Първо създай товарителниците." : "Всички етикети са принтирани: занеси пратките в Еконт.";
@@ -133,7 +131,7 @@ export function ShipToday({ api, initial, footer, afterSteps, owner = false, emb
       )}
       {pdf && !busy && (
         <div style={{ marginTop: 10, display: "flex", flexDirection: "column", gap: 8 }}>
-          {pdf.url && <a href={pdf.url} target="_blank" rel="noopener" style={{ fontSize: 17, fontWeight: 700, color: "#0a0e1f", textDecoration: "underline" }}>Отвори етикетите (PDF) отново</a>}
+          {pdf.url && <a href={pdf.url} style={{ fontSize: 17, fontWeight: 700, color: "#0a0e1f", textDecoration: "underline" }}>Отвори етикетите (PDF) отново</a>}
           {pdf.links.map((l) => <a key={l.ref} href={l.url} target="_blank" rel="noopener" style={{ fontSize: 16, color: "#0a0e1f", textDecoration: "underline" }}>Етикет на {l.ref} (отделно)</a>)}
         </div>
       )}
@@ -167,7 +165,7 @@ function Parcel({ r, api, disabled, run }: { r: ShipRow; api: ShipApi; disabled:
       <p style={{ margin: "4px 0 0", fontSize: 16 }}>{r.products.join(", ") || "—"}</p>
       <p style={{ margin: "4px 0 0", fontSize: 15, color: "#6b6456" }}>{r.place}</p>
       <p style={{ margin: "4px 0 0", fontSize: 16, fontWeight: 700 }} data-testid="parcel-cod">
-        {r.paidByCard ? "Платено с карта: без наложен платеж" : `Наложен платеж: €${r.cod.toFixed(2)}`}
+        {r.paidByCard ? "Платено с карта: без наложен платеж" : `Наложен платеж: €${r.cod.toFixed(2)}${r.shipping > 0 ? " + доставката (плаща я клиентът в Еконт)" : ""}`}
       </p>
       {r.phone && <p style={{ margin: "4px 0 0", fontSize: 16 }}>Телефон: <a href={`tel:${r.phone.replace(/[^\d+]/g, "")}`} style={{ color: "#0a0e1f", fontWeight: 700 }}>{r.phone}</a></p>}
       {r.notes.length > 0 && (

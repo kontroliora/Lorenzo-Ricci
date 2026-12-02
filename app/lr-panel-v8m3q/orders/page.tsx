@@ -31,7 +31,8 @@ import { adminDb } from "@/lib/supabase/admin-db";
 import type { CustomerRisk } from "@/lib/customer-risk-shared";
 
 export const dynamic = "force-dynamic";
-export const runtime = "nodejs";   // risk-actions use undici's ProxyAgent (lib/nekorekten.ts)
+export const runtime = "nodejs";
+export const maxDuration = 60;   // the server actions of this page (labels: Econt answers 1-2 s each) run under this limit   // risk-actions use undici's ProxyAgent (lib/nekorekten.ts)
 
 export default async function OrdersPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   // Status + filters live in the URL (?status=to_call&pay=card&flags=repeat&m=ro); the board parses them (FiltersButton.tsx).

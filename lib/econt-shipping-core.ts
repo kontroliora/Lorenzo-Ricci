@@ -219,8 +219,12 @@ export function codMismatch(
   const sum = parts.reduce((s, p) => s + cents(p.cod), 0);
   if (sum !== total) return bad(`пратките са общо ${eur(sum)}, а поръчката е ${eur(total)}`);
   if (cents(fresh.cod) !== cents(parcel.cod_amount)) return bad(`пратката е записана с ${eur(cents(parcel.cod_amount))}, а по поръчката сега е ${eur(cents(fresh.cod))}`);
-  if (inLabel !== cents(fresh.cod)) return bad(`в товарителницата е ${eur(inLabel)}, а трябва ${eur(cents(fresh.cod))}`);
-  if (!parcel.mixed && inLabel !== total) return bad(`в товарителницата е ${eur(inLabel)}, а поръчката е ${eur(total)}`);
+  // Lorenzo Ricci: the label collects the GOODS only (the receiver pays the delivery to Econt): the parcel's amount minus its fee
+  const lr = o.source_site !== "chronobg";
+  const want = lr ? cents(labelCodOf({ cod_amount: fresh.cod, shipping_amount: fresh.shipping })) : cents(fresh.cod);
+  if (inLabel !== want) return bad(`в товарителницата е ${eur(inLabel)}, а трябва ${eur(want)}${lr ? " (стоката, без доставката)" : ""}`);
+  const wantTotal = lr ? total - cents(Math.min(Number(o.total) || 0, Number(o.shipping_cost) || 0)) : total;
+  if (!parcel.mixed && inLabel !== wantTotal) return bad(`в товарителницата е ${eur(inLabel)}, а трябва ${eur(wantTotal)}${lr ? " (сумата на поръчката без доставката)" : ""}`);
   return null;
 }
 
@@ -228,6 +232,33 @@ export function codMismatch(
 
 /** The sender printed on every label of OUR Econt account (owner, 02.12.2026): always the company, never Коко / Деивид by name. */
 export const OUR_COMPANY = "Лоренцо Ричи ЕООД";
+
+/**
+ * Who pays Econt on a Lorenzo Ricci label (owner, 02.12.2026; the site and the checkout are unchanged):
+ *  - cash on delivery: the RECEIVER pays the delivery (and the COD fee) to Econt, explicitly (paymentReceiverMethod "cash"), and the
+ *    COD is the GOODS only (the parcel's amount minus its delivery fee, e.g. €104 instead of €109): the customer never pays it twice.
+ *  - paid by card: the card already took the €5, so the SENDER (our account) pays: no payer field (Econt's default is the sender:
+ *    tried on demo.econt.com, sender 5.21 / receiver 0; "credit" needs a contract client number), COD 0.
+ *  Both are checked on Econt's own answer to "validate" (no label made) before "create" (payerProblem). CHRONOBG: untouched.
+ */
+export const RECEIVER_PAYS_COD = "cash";
+
+/** The COD to put on a Lorenzo Ricci label: the goods of the parcel (its amount minus its delivery fee); 0 when paid by card. */
+export function labelCodOf(parcel: { cod_amount: number | string; shipping_amount?: number | string | null }): number {
+  const cod = Number(parcel.cod_amount) || 0;
+  if (cod <= 0) return 0;
+  return Math.max(0, Math.round((cod - (Number(parcel.shipping_amount) || 0)) * 100) / 100);
+}
+
+/** null when Econt's answer to "validate" matches the rule above; else why the label is not made. */
+export function payerProblem(answer: unknown, sourceSite: string | null | undefined, cod: number): string | null {
+  if (sourceSite === "chronobg") return null;
+  const l = ((answer ?? {}) as { label?: { receiverDueAmount?: unknown; senderDueAmount?: unknown } }).label ?? {};
+  const receiver = Number(l.receiverDueAmount ?? 0) || 0, sender = Number(l.senderDueAmount ?? 0) || 0;
+  if (cod > 0 && sender > 0.009) return `Еконт иска от нас €${sender.toFixed(2)} за доставката, а при наложен платеж я плаща получателят: товарителница не се прави. Кажи на Давид.`;
+  if (cod <= 0 && receiver > 0.009) return `Еконт иска от получателя €${receiver.toFixed(2)} за доставката, а поръчката е платена с карта (плащаме ние): товарителница не се прави. Кажи на Давид.`;
+  return null;
+}
 
 /**
  * A CHRONOBG label must carry NOTHING of Lorenzo Ricci (owner, 02.12.2026): not our company as sender, not one of our offices, not
@@ -298,6 +329,8 @@ export function buildLabel(o: LabelOrder, sender: Sender, categoryOf: CategoryOf
 
   const cod = codAmountOf(o);
   if (cod > 0) label.services = { cdAmount: cod, cdType: "get", cdCurrency: "EUR" };
+  // cash on delivery: the receiver pays the delivery + COD fee to Econt (card: no field = the sender pays). CHRONOBG: untouched.
+  if (cod > 0 && o.source_site !== "chronobg") label.paymentReceiverMethod = RECEIVER_PAYS_COD;
   return { label };
 }
 

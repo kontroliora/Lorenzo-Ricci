@@ -14,7 +14,7 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createShipmentLabel, labelMode, lookupWaybill, mergeLabelPdfs, readSender, saveManualWaybill, type LabelRow } from "./econt-shipping";
-import { labelBlockReason, isOfficeDelivery, NO_SENDER, type SenderGroup } from "./econt-shipping-core";
+import { labelBlockReason, labelCodOf, isOfficeDelivery, NO_SENDER, type SenderGroup } from "./econt-shipping-core";
 import { ensureShipmentsMany, readShipment, syncOrderFromShipments, type ShipmentRow } from "./shipments";
 import { MIXED_NOTE, type ShipGroupKey } from "./shipment-split";
 import { hasCardMoney } from "./payments";
@@ -33,7 +33,8 @@ export type ShipRow = {
   products: string[];       // this parcel's lines only
   place: string;            // "Офис: ..." or "Адрес: град, адрес"
   city: string | null;
-  cod: number;              // what this parcel collects (0 = paid by card)
+  cod: number;              // what the waybill collects: the goods only (0 = paid by card); the receiver pays the delivery to Econt
+  shipping: number;         // the delivery fee in this parcel's amount (paid by the receiver to Econt on a COD label)
   paidByCard: boolean;
   mixed: string | null;     // the note when the order has a second parcel
   state: "none" | "pending" | "created" | "error";
@@ -65,6 +66,7 @@ const TECH = /[A-Z][A-Z0-9]*_[A-Z0-9_]{3,}|достъп|акаунт|профи�
 export function plainError(raw: string | null | undefined): { text: string; officePick: boolean; manual: boolean } {
   const t = String(raw ?? "");
   const r = (text: string, officePick = false, manual = true) => ({ text, officePick, manual });
+  if (/иска от получателя/i.test(t)) return r("Еконт иска такса за доставката от клиента (трябва да плащаме ние). Кажи на Давид.", false, false);
   if (/друг куриер/i.test(t)) return r("Адресът е офис на Спиди (или друг куриер), не на Еконт. Обади се на клиента и избери офис на Еконт.", true);
   if (/може вече да е създадена/i.test(t)) return r("Еконт не отговори: товарителницата може вече да е създадена. Провери в приложението на Еконт, не прави нова.");
   if (/Офисът не е разпознат/i.test(t)) return r("Еконт не разпозна офиса на клиента. Избери го от списъка.", true);
@@ -112,14 +114,14 @@ async function myParcels(sb: SupabaseClient, group: ShipGroup): Promise<{ s: Shi
 export async function listShipToday(sb: SupabaseClient, group: ShipGroup): Promise<ShipRow[]> {
   return (await myParcels(sb, group)).map(({ s, o }) => {
     const st = (["pending", "created", "error"].includes(String(s.econt_label_status)) ? s.econt_label_status : "none") as ShipRow["state"];
-    const blocked = st === "none" ? labelBlockReason({ ...o, items: s.items as Row["items"], cod_override: s.cod_amount }) : null;
+    const blocked = st === "none" ? labelBlockReason({ ...o, items: s.items as Row["items"], cod_override: labelCodOf(s) }) : null;
     // Econt did not answer on "create": still 'pending', but the label may exist there -> red, with the manual number
     const stuck = st === "pending" && /може вече да е създадена/.test(String(s.econt_label_error ?? ""));
     const err = st === "error" || stuck ? plainError(s.econt_label_error) : blocked ? plainError(blocked) : null;
     const off = labelMode() === "off";
     return {
       id: s.id, ref: o.order_ref ?? `#${o.id}`, name: String(o.name ?? "—"), products: productLines(s), place: placeOf(o), city: o.city ?? null,
-      cod: s.cod_amount, paidByCard: hasCardMoney(o), mixed: s.mixed ? MIXED_NOTE : null,
+      cod: labelCodOf(s), shipping: s.cod_amount > 0 ? s.shipping_amount : 0, paidByCard: hasCardMoney(o), mixed: s.mixed ? MIXED_NOTE : null,
       state: blocked || stuck ? "error" : st, number: st === "created" ? s.econt_shipment_number ?? null : null,
       printed: !!s.printed_at, error: err?.text ?? null, officePick: !!err?.officePick && !stuck,
       manualOk: (!!err && err.manual) || (off && st === "none" && !blocked),
@@ -180,7 +182,7 @@ export async function shipManualWaybill(sb: SupabaseClient, group: ShipGroup, id
   if (s.econt_label_status === "created" && s.econt_shipment_number) return { ok: false, message: `Пратката вече има товарителница № ${s.econt_shipment_number}.` };
   // a label being made right now (not the "Econt did not answer" case): wait, or two numbers would race for this parcel
   if (s.econt_label_status === "pending" && !/може вече да е създадена/.test(String(s.econt_label_error ?? ""))) return { ok: false, message: "Товарителницата се създава в момента. Изчакай малко." };
-  const blocked = labelBlockReason({ ...o, items: s.items as Row["items"], cod_override: s.cod_amount });
+  const blocked = labelBlockReason({ ...o, items: s.items as Row["items"], cod_override: labelCodOf(s) });
   if (blocked && !plainError(blocked).manual) return { ok: false, message: plainError(blocked).text };
   const n = String(typed ?? "").replace(/\D/g, "");
   if (!/^\d{10,14}$/.test(n)) return { ok: false, message: "Номерът на товарителницата е от 10 до 14 цифри. Провери го." };
@@ -194,7 +196,8 @@ export async function shipManualWaybill(sb: SupabaseClient, group: ShipGroup, id
   if (!w.found) return { ok: false, message: w.message };
 
   const card = hasCardMoney(o);
-  const want = card ? 0 : s.cod_amount;
+  // the waybill collects the GOODS only (the receiver pays the delivery to Econt), as the panel's own labels (02.12.2026)
+  const want = card ? 0 : labelCodOf(s);
   const who2 = [w.receiverName, w.receiverPhone].filter(Boolean).join(", ") || "—";
   if (card && (w.cod === null || w.cod > 0.01)) {
     return { ok: false, message: w.cod === null
@@ -240,24 +243,40 @@ export async function shipOffices(city: string | null): Promise<{ c: string; n: 
 }
 
 /** One merged PDF of every created, not yet printed label of this person's parcels; each gets printed_at + a "печат" row. */
-export async function shipPrint(sb: SupabaseClient, group: ShipGroup, who: ShipActor): Promise<{ ok: boolean; message: string; pdfBase64?: string; links: { ref: string; url: string }[] }> {
-  const todo = (await myParcels(sb, group)).filter(({ s }) => s.econt_label_status === "created" && s.econt_label_pdf_url && !s.printed_at);
+/** The parcels "Принтирай" takes: this person's, with a label made by the panel (a PDF), not yet printed. */
+async function toPrint(sb: SupabaseClient, group: ShipGroup) {
+  return (await myParcels(sb, group)).filter(({ s }) => s.econt_label_status === "created" && s.econt_label_pdf_url && !s.printed_at);
+}
+
+/**
+ * "Принтирай" (02.12.2026, phones): the merged PDF is no longer sent through the server action as base64 into a pop-up tab (iPhone /
+ * Android blocked or could not show it, and merging inside the action ran out of time). The action marks the labels printed and
+ * returns a real link (route labels-pdf, same session + group checks); the screen opens it in the SAME tab.
+ */
+export async function shipPrint(sb: SupabaseClient, group: ShipGroup, who: ShipActor, base = "/lr-panel-v8m3q/orders/labels-pdf"): Promise<{ ok: boolean; message: string; url?: string; links: { ref: string; url: string }[] }> {
+  const todo = await toPrint(sb, group);
   if (!todo.length) return { ok: false, message: "Няма нови етикети за принтиране.", links: [] };
-  const rows = todo.map(({ s, o }) => ({ ...o, econt_label_pdf_url: s.econt_label_pdf_url, econt_shipment_number: s.econt_shipment_number }));
-  const { pdf, failed } = await mergeLabelPdfs(rows);
   const now = new Date().toISOString();
-  for (let i = 0; i < todo.length; i++) {
-    const { s, o } = todo[i];
+  await Promise.all(todo.map(async ({ s, o }) => {
     await sb.from("order_shipments").update({ printed_at: now }).eq("id", s.id).is("printed_at", null);
-    await log(sb, o.id, "печат", `${failed.includes(rows[i]) ? "етикет (отделен линк)" : "общ PDF"} № ${s.econt_shipment_number}${partTag(s)} (${who.name})`, who);
-  }
-  const links = failed.map((o) => ({ ref: o.order_ref ?? `#${o.id}`, url: o.econt_label_pdf_url ?? "" })).filter((l) => l.url);
+    await log(sb, o.id, "печат", `етикет № ${s.econt_shipment_number}${partTag(s)} (${who.name})`, who);
+  }));
+  const ids = todo.map(({ s }) => s.id).join(",");
   return {
-    ok: !!pdf || links.length > 0,
-    message: pdf ? `${todo.length - failed.length} етикета в един файл.` : "Етикетите не можаха да се съберат в един файл: отвори ги един по един.",
-    pdfBase64: pdf ? Buffer.from(pdf).toString("base64") : undefined,
-    links,
+    ok: true,
+    message: `${todo.length} ${todo.length === 1 ? "етикет" : "етикета"} в един файл.`,
+    url: `${base}?g=${group}&ids=${ids}`,
+    links: todo.map(({ s, o }) => ({ ref: o.order_ref ?? `#${o.id}`, url: String(s.econt_label_pdf_url) })),
   };
+}
+
+/** The merged PDF of these parcels (printed or not: "отвори отново"), only those of this person's group that have a panel label. */
+export async function shipLabelsPdf(sb: SupabaseClient, group: ShipGroup, ids: number[]): Promise<{ pdf: Uint8Array | null; missing: string[] }> {
+  const want = new Set(ids);
+  const mine = (await myParcels(sb, group)).filter(({ s }) => want.has(s.id) && s.econt_label_status === "created" && s.econt_label_pdf_url);
+  const rows = mine.map(({ s, o }) => ({ ...o, econt_label_pdf_url: s.econt_label_pdf_url, econt_shipment_number: s.econt_shipment_number }));
+  const { pdf, failed } = await mergeLabelPdfs(rows);
+  return { pdf, missing: failed.map((o) => String(o.econt_shipment_number ?? o.order_ref ?? o.id)) };
 }
 
 /** (no button calls it since 02.12.2026: Econt acceptance moves the parcel) "Пакетирано и предадено": every printed parcel of this person -> shipped (its waybill = tracking); the order follows when all are. */
