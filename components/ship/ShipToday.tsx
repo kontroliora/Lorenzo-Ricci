@@ -13,7 +13,12 @@ export type ShipApi = {
   /** "Въведи номер на товарителница ръчно": checked in Econt, saved on the parcel; confirm = differs, needs an explicit "yes". */
   manual?: (id: number, number: string, confirmed: boolean) => Promise<Msg & { confirm?: boolean }>;
   offices: (city: string | null) => Promise<{ c: string; n: string; a: string }[]>;
-  print: () => Promise<Msg & { url?: string; pdfBase64?: string; links: { ref: string; url: string }[] }>;
+  /** "Принтирай всички": the link to every not yet printed label (nothing is marked), or (old /partner) the PDF as base64. */
+  print: () => Promise<Msg & { url?: string; ids?: number[]; pdfBase64?: string; links?: { ref: string; url: string }[] }>;
+  /** "🖨 Принтирай пак": the link to ONE parcel's label. */
+  printOne?: (id: number) => Promise<Msg & { url?: string; ids?: number[] }>;
+  /** After the PDF came back: these parcels are printed. */
+  markPrinted?: (ids: number[]) => Promise<Msg>;
   handOver: (ids: number[]) => Promise<Msg & { done: number }>;
   saveSender: (name: string, phone: string) => Promise<Msg>;
 };
@@ -68,18 +73,51 @@ export function ShipToday({ api, initial, footer, afterSteps, owner = false, emb
     setNote({ ok: bad === 0, message: bad ? `Готово: ${ok} създадени, ${bad} с грешка (виж червените по-долу).` : `Готово: ${ok} създадени.` });
   });
 
-  // Phones (02.12.2026): no pop-up and no blob. The server marks the labels printed and gives a real link; it opens in THIS tab
-  // (iPhone shows the PDF, Android opens / saves it). The old base64 answer (partner page) still works as a link.
+  // Printing (02.12.2026): the PDF is fetched FIRST (same origin, the session goes with it); only the parcels whose labels are in it
+  // are marked printed; a label that did not come back is red on its parcel with the reason ("Етикетът не се отвори") and stays
+  // "за принтиране", so "Принтирай всички" takes it again. Then the same link opens in THIS tab (no pop-up: phones block those).
+  const [printErr, setPrintErr] = useState<Record<number, string>>({});
+  const openLabels = async (url: string, ids: number[]): Promise<boolean> => {
+    let res: Response;
+    try { res = await fetch(url, { cache: "no-store" }); } catch { res = new Response(null, { status: 599 }); }
+    const isPdf = res.ok && /pdf/i.test(res.headers.get("content-type") ?? "");
+    const failed: { id: number; reason: string }[] = (() => { try { return JSON.parse(decodeURIComponent(res.headers.get("X-Failed-Parcels") ?? "")); } catch { return []; } })();
+    const included = isPdf ? String(res.headers.get("X-Included-Parcels") ?? "").split(",").map(Number).filter(Boolean) : [];
+    let reason = "";
+    if (!isPdf) {
+      const t = res.status === 599 ? "" : await res.text().catch(() => "");
+      reason = t.replace(/<[^>]+>/g, " ").replace(/←[\s\S]*$/, "").replace(/\s+/g, " ").trim() || (res.status === 599 ? "няма връзка" : `грешка ${res.status}`);
+    }
+    setPrintErr((cur) => {
+      const next = { ...cur };
+      for (const id of included) delete next[id];
+      for (const f of failed) next[f.id] = f.reason;
+      if (!isPdf) for (const id of ids) if (!next[id]) next[id] = reason;
+      return next;
+    });
+    if (!isPdf) { setNote({ ok: false, message: `Етикетът не се отвори: ${reason}` }); return false; }
+    if (included.length && api.markPrinted) await api.markPrinted(included);
+    setPdf({ url, links: [] });
+    setNote({ ok: !failed.length, message: failed.length ? `Отварям ${included.length}. ${failed.length} не се отвориха (червено по-долу): натисни „Опитай пак“ на тях.` : "Отварям етикетите…" });
+    window.location.assign(url);
+    return true;
+  };
+
   const printAll = () => run("Събирам етикетите…", async () => {
     const r = await api.print();
-    let url = r.url ?? "";
-    if (!url && r.pdfBase64) {
+    if (r.url) { await openLabels(r.url, r.ids ?? []); return; }
+    if (r.pdfBase64) {   // the old /partner page: the PDF itself as base64
       const bytes = Uint8Array.from(atob(r.pdfBase64), (c) => c.charCodeAt(0));
-      url = URL.createObjectURL(new Blob([bytes], { type: "application/pdf" }));
+      setPdf({ url: URL.createObjectURL(new Blob([bytes], { type: "application/pdf" })), links: r.links ?? [] });
     }
-    setPdf(url || r.links.length ? { url, links: r.url ? [] : r.links } : null);
-    setNote({ ok: r.ok, message: r.ok && url ? `${r.message} Отваря се…` : r.message });
-    if (r.url) window.location.assign(r.url);
+    setNote({ ok: r.ok, message: r.message });
+  });
+
+  const printOne = (id: number) => run("Отварям етикета…", async () => {
+    if (!api.printOne) return;
+    const r = await api.printOne(id);
+    if (r.url) await openLabels(r.url, [id]);
+    else { setPrintErr((cur) => ({ ...cur, [id]: r.message })); setNote({ ok: false, message: r.message }); }
   });
 
   const createWhy = toCreate.length ? "" : rows.length ? "Всички пратки вече имат товарителница." : "Няма пратки за създаване.";
@@ -139,7 +177,7 @@ export function ShipToday({ api, initial, footer, afterSteps, owner = false, emb
       <section style={{ marginTop: 26, display: "flex", flexDirection: "column", gap: 12 }} data-testid="ship-list">
         {rows.length === 0 ? (
           <p data-testid="ship-empty" style={{ textAlign: "center", fontSize: 26, fontWeight: 800, color: "#27500a", padding: "40px 0" }}>Няма пратки за днес ✓</p>
-        ) : rows.map((r) => <Parcel key={r.id} r={r} api={api} disabled={!!busy} run={run} />)}
+        ) : rows.map((r) => <Parcel key={r.id} r={r} api={api} disabled={!!busy} run={run} printErr={printErr[r.id]} onPrint={api.printOne ? () => printOne(r.id) : undefined} />)}
       </section>
 
       {footer}
@@ -148,7 +186,7 @@ export function ShipToday({ api, initial, footer, afterSteps, owner = false, emb
   );
 }
 
-function Parcel({ r, api, disabled, run }: { r: ShipRow; api: ShipApi; disabled: boolean; run: (label: string, fn: () => Promise<void>) => Promise<void> }) {
+function Parcel({ r, api, disabled, run, printErr, onPrint }: { r: ShipRow; api: ShipApi; disabled: boolean; run: (label: string, fn: () => Promise<void>) => Promise<void>; printErr?: string; onPrint?: () => void }) {
   const [offices, setOffices] = useState<{ c: string; n: string; a: string }[] | null>(null);
   const [office, setOffice] = useState("");
   const [msg, setMsg] = useState("");
@@ -177,6 +215,12 @@ function Parcel({ r, api, disabled, run }: { r: ShipRow; api: ShipApi; disabled:
       {r.mixed && <p data-testid="parcel-mixed" style={{ margin: "6px 0 0", fontSize: 15, padding: "6px 10px", borderRadius: 8, background: "#fff4d6", border: "1px solid #e8c37a", color: "#6b4a00" }}>{r.mixed}</p>}
       <div style={{ marginTop: 10, fontSize: 16, fontWeight: 700 }}>
         {r.state === "created" && <span style={{ color: "#27500a" }}>Товарителница {r.number}{r.manual ? " · въведена ръчно (етикетът е от приложението на Еконт)" : r.printed ? " · принтирана" : " · за принтиране"}</span>}
+        {r.state === "created" && !r.manual && onPrint && !printErr && (
+          <button type="button" data-testid="parcel-reprint" disabled={disabled} onClick={onPrint}
+            style={{ marginLeft: 10, padding: "6px 12px", borderRadius: 10, border: "1px solid #0a0e1f", background: "#fff", color: "#0a0e1f", fontSize: 15, fontWeight: 700 }}>
+            🖨 Принтирай пак
+          </button>
+        )}
         {r.state === "created" && r.notHanded && <span data-testid="parcel-not-handed" style={{ display: "inline-block", marginLeft: 8, padding: "2px 10px", borderRadius: 20, background: "#fff4d6", border: "1px solid #e8c37a", color: "#6b4a00", fontSize: 14 }}>Не е предадена в Еконт</span>}
         {r.state === "none" && <span style={{ color: "#6b6456" }}>Няма товарителница</span>}
         {r.state === "pending" && <span style={{ color: "#8a5a00" }}>Създава се…</span>}
@@ -193,6 +237,17 @@ function Parcel({ r, api, disabled, run }: { r: ShipRow; api: ShipApi; disabled:
           {!r.noRetry && (
             <button type="button" disabled={disabled || (r.officePick && !office)} onClick={retry}
               style={{ minHeight: 52, borderRadius: 12, border: "none", fontSize: 17, fontWeight: 700, background: disabled || (r.officePick && !office) ? "#d9d4c8" : "#E24B4A", color: "#fff" }}>
+              Опитай пак
+            </button>
+          )}
+        </div>
+      )}
+      {r.state === "created" && printErr && (
+        <div data-testid="parcel-print-error" style={{ marginTop: 10, padding: "10px 12px", borderRadius: 10, background: "#fdecea", border: "2px solid #E24B4A" }}>
+          <p style={{ margin: 0, color: "#8a1c1c", fontWeight: 700, fontSize: 16 }}>Етикетът не се отвори{printErr ? `: ${printErr}` : ""}</p>
+          {onPrint && (
+            <button type="button" disabled={disabled} onClick={onPrint}
+              style={{ marginTop: 8, width: "100%", minHeight: 48, borderRadius: 12, border: "none", fontSize: 17, fontWeight: 700, background: disabled ? "#d9d4c8" : "#E24B4A", color: "#fff" }}>
               Опитай пак
             </button>
           )}

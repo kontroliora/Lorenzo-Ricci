@@ -21,15 +21,19 @@ export async function GET(req: NextRequest) {
     : s.role === "fulfillment" ? senderGroupOfStaff(staffGroupOf(s.shipGroup)) : "main";
   const ids = String(req.nextUrl.searchParams.get("ids") ?? "").split(",").map(Number).filter((n) => Number.isInteger(n) && n > 0).slice(0, 200);
   if (!ids.length) return text("Няма избрани етикети.", 400);
-  const { pdf, missing } = await shipLabelsPdf(await adminDb(), group, ids);
-  if (!pdf) return text(missing.length ? `Еконт не върна етикетите (${missing.join(", ")}). Опитай пак след минута.` : "Няма етикети за тези пратки.", 502);
+  const { pdf, failed, included } = await shipLabelsPdf(await adminDb(), group, ids);
+  // every label that did not come back goes to the Vercel log with its reason (Econt's status / not a PDF / time-out / unreadable)
+  for (const f of failed) console.error("[labels-pdf] label failed", JSON.stringify({ who: s.email, role: s.role, group, parcel: f.id, awb: f.number, reason: f.reason }));
+  if (!pdf) return text(failed.length ? `Етикетът не се отвори: ${failed.map((f) => `№ ${f.number}: ${f.reason}`).join("; ")}. Опитай пак след минута.` : "Няма етикети за тези пратки.", 502);
   const day = new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Sofia" });
   return new NextResponse(Buffer.from(pdf), {
     headers: {
       "Content-Type": "application/pdf",
       "Content-Disposition": `inline; filename="etiketi-${day}.pdf"`,
       "Cache-Control": "private, no-store",
-      ...(missing.length ? { "X-Missing-Labels": missing.join(",") } : {}),
+      // the screen marks printed only the parcels that are in the file, and shows the others red with the reason
+      "X-Included-Parcels": included.join(","),
+      ...(failed.length ? { "X-Failed-Parcels": encodeURIComponent(JSON.stringify(failed)) } : {}),
     },
   });
 }

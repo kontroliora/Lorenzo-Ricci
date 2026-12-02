@@ -243,40 +243,64 @@ export async function shipOffices(city: string | null): Promise<{ c: string; n: 
 }
 
 /** One merged PDF of every created, not yet printed label of this person's parcels; each gets printed_at + a "печат" row. */
-/** The parcels "Принтирай" takes: this person's, with a label made by the panel (a PDF), not yet printed. */
-async function toPrint(sb: SupabaseClient, group: ShipGroup) {
-  return (await myParcels(sb, group)).filter(({ s }) => s.econt_label_status === "created" && s.econt_label_pdf_url && !s.printed_at);
+/**
+ * Printing (owner, 02.12.2026, second round): a label counts as printed only AFTER its PDF came back. The screen asks for the link
+ * (shipPrintLink: nothing is marked), fetches the PDF, then marks the parcels whose labels were in it (shipMarkPrinted) and opens it
+ * in the same tab. A label that did not come back stays "за принтиране", red on its parcel with the reason, and "Принтирай всички"
+ * takes it again. "🖨 Принтирай пак" on one parcel = the same link with that parcel only, at any time.
+ */
+const PDF_ROUTE = "/lr-panel-v8m3q/orders/labels-pdf";
+export const labelsPdfUrl = (group: ShipGroup, ids: number[], base = PDF_ROUTE) => `${base}?g=${group}&ids=${ids.join(",")}`;
+
+/** "Принтирай всички": the link to every created, not yet printed panel label of this person (nothing is marked here). */
+export async function shipPrintLink(sb: SupabaseClient, group: ShipGroup): Promise<{ ok: boolean; message: string; url?: string; ids: number[] }> {
+  const todo = (await myParcels(sb, group)).filter(({ s }) => s.econt_label_status === "created" && s.econt_label_pdf_url && !s.printed_at);
+  if (!todo.length) return { ok: false, message: "Няма нови етикети за принтиране.", ids: [] };
+  const ids = todo.map(({ s }) => s.id);
+  return { ok: true, message: "", url: labelsPdfUrl(group, ids), ids };
 }
 
-/**
- * "Принтирай" (02.12.2026, phones): the merged PDF is no longer sent through the server action as base64 into a pop-up tab (iPhone /
- * Android blocked or could not show it, and merging inside the action ran out of time). The action marks the labels printed and
- * returns a real link (route labels-pdf, same session + group checks); the screen opens it in the SAME tab.
- */
-export async function shipPrint(sb: SupabaseClient, group: ShipGroup, who: ShipActor, base = "/lr-panel-v8m3q/orders/labels-pdf"): Promise<{ ok: boolean; message: string; url?: string; links: { ref: string; url: string }[] }> {
-  const todo = await toPrint(sb, group);
-  if (!todo.length) return { ok: false, message: "Няма нови етикети за принтиране.", links: [] };
+/** "🖨 Принтирай пак": the link to ONE parcel's label (printed or not). */
+export async function shipPrintOneLink(sb: SupabaseClient, group: ShipGroup, id: number): Promise<{ ok: boolean; message: string; url?: string; ids: number[] }> {
+  const m = (await myParcels(sb, group)).find(({ s }) => s.id === id && s.econt_label_status === "created" && s.econt_label_pdf_url);
+  if (!m) return { ok: false, message: "Тази пратка няма етикет от панела.", ids: [] };
+  return { ok: true, message: "", url: labelsPdfUrl(group, [id]), ids: [id] };
+}
+
+/** After the PDF came back: these parcels (this person's, with a label) are printed; a history row each (only the first time). */
+export async function shipMarkPrinted(sb: SupabaseClient, group: ShipGroup, ids: number[], who: ShipActor): Promise<{ ok: boolean; message: string }> {
+  const want = new Set(ids);
+  const todo = (await myParcels(sb, group)).filter(({ s }) => want.has(s.id) && s.econt_label_status === "created");
   const now = new Date().toISOString();
   await Promise.all(todo.map(async ({ s, o }) => {
-    await sb.from("order_shipments").update({ printed_at: now }).eq("id", s.id).is("printed_at", null);
-    await log(sb, o.id, "печат", `етикет № ${s.econt_shipment_number}${partTag(s)} (${who.name})`, who);
+    const { data } = await sb.from("order_shipments").update({ printed_at: now }).eq("id", s.id).is("printed_at", null).select("id");
+    await log(sb, o.id, "печат", `${data?.length ? "етикет" : "етикет отново"} № ${s.econt_shipment_number}${partTag(s)} (${who.name})`, who);
   }));
-  const ids = todo.map(({ s }) => s.id).join(",");
-  return {
-    ok: true,
-    message: `${todo.length} ${todo.length === 1 ? "етикет" : "етикета"} в един файл.`,
-    url: `${base}?g=${group}&ids=${ids}`,
-    links: todo.map(({ s, o }) => ({ ref: o.order_ref ?? `#${o.id}`, url: String(s.econt_label_pdf_url) })),
-  };
+  return { ok: true, message: "" };
 }
 
-/** The merged PDF of these parcels (printed or not: "отвори отново"), only those of this person's group that have a panel label. */
-export async function shipLabelsPdf(sb: SupabaseClient, group: ShipGroup, ids: number[]): Promise<{ pdf: Uint8Array | null; missing: string[] }> {
+/** Kept for the old /partner page (base64): marks printed only what came back in the merged PDF. */
+export async function shipPrint(sb: SupabaseClient, group: ShipGroup, who: ShipActor): Promise<{ ok: boolean; message: string; pdfBase64?: string; links: { ref: string; url: string }[] }> {
+  const todo = (await myParcels(sb, group)).filter(({ s }) => s.econt_label_status === "created" && s.econt_label_pdf_url && !s.printed_at);
+  if (!todo.length) return { ok: false, message: "Няма нови етикети за принтиране.", links: [] };
+  const rows = todo.map(({ s, o }) => ({ ...o, econt_label_pdf_url: s.econt_label_pdf_url, econt_shipment_number: s.econt_shipment_number }));
+  const { pdf, failed } = await mergeLabelPdfs(rows);
+  const failedSet = new Set<unknown>(failed);
+  const okIds = todo.filter((_, i) => !failedSet.has(rows[i])).map(({ s }) => s.id);
+  if (okIds.length) await shipMarkPrinted(sb, group, okIds, who);
+  return { ok: !!pdf, message: pdf ? `${okIds.length} етикета в един файл.${failed.length ? ` ${failed.length} не се отвориха: натисни пак.` : ""}` : "Етикетите не се отвориха. Опитай пак.", pdfBase64: pdf ? Buffer.from(pdf).toString("base64") : undefined, links: [] };
+}
+
+/** The merged PDF of these parcels (printed or not), only those of this person's group that have a panel label. failed: parcel ids
+ *  whose label did not come back, with the reason (the route sends them in a header and to the log). */
+export async function shipLabelsPdf(sb: SupabaseClient, group: ShipGroup, ids: number[]): Promise<{ pdf: Uint8Array | null; failed: { id: number; number: string; reason: string }[]; included: number[] }> {
   const want = new Set(ids);
   const mine = (await myParcels(sb, group)).filter(({ s }) => want.has(s.id) && s.econt_label_status === "created" && s.econt_label_pdf_url);
   const rows = mine.map(({ s, o }) => ({ ...o, econt_label_pdf_url: s.econt_label_pdf_url, econt_shipment_number: s.econt_shipment_number }));
-  const { pdf, failed } = await mergeLabelPdfs(rows);
-  return { pdf, missing: failed.map((o) => String(o.econt_shipment_number ?? o.order_ref ?? o.id)) };
+  const { pdf, failed, reasons } = await mergeLabelPdfs(rows);
+  const bad = failed.map((r, k) => ({ id: mine[(rows as unknown[]).indexOf(r)].s.id, number: String(r.econt_shipment_number ?? ""), reason: reasons[k] ?? "" }));
+  const badIds = new Set(bad.map((b) => b.id));
+  return { pdf, failed: bad, included: mine.map(({ s }) => s.id).filter((id) => !badIds.has(id)) };
 }
 
 /** (no button calls it since 02.12.2026: Econt acceptance moves the parcel) "Пакетирано и предадено": every printed parcel of this person -> shipped (its waybill = tracking); the order follows when all are. */

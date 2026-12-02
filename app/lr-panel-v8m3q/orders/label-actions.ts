@@ -105,11 +105,11 @@ export async function officeChoices(city: string | null): Promise<{ c: string; n
 export async function labelPdf(id: number): Promise<{ ok: boolean; url?: string; message?: string }> {
   { const denied = await scopeBlock([id]); if (denied) return { ok: false, message: denied }; }
   const sb = await adminDb();
-  const { data } = await sb.from("order_shipments").select("econt_shipment_number, econt_label_pdf_url, econt_label_status").eq("order_id", id).eq("econt_label_status", "created").limit(1).maybeSingle();
-  const row = data as { econt_shipment_number?: string; econt_label_pdf_url?: string; econt_label_status?: string } | null;
+  const { data } = await sb.from("order_shipments").select("id, ship_group, status, econt_shipment_number, econt_label_pdf_url, econt_label_status").eq("order_id", id).eq("econt_label_status", "created").limit(1).maybeSingle();
+  const row = data as { id: number; ship_group: string; status: string; econt_shipment_number?: string; econt_label_pdf_url?: string; econt_label_status?: string } | null;
   if (!row?.econt_label_pdf_url || row.econt_label_status !== "created") return { ok: false, message: "Няма PDF на товарителница." };
   await logAction(sb, id, "печат", `PDF на ${row.econt_shipment_number}`);
-  return { ok: true, url: row.econt_label_pdf_url };
+  return { ok: true, url: labelLink(row) };
 }
 
 // ── One PARCEL (a mixed order has two: Коко's and Деивид's, each with its own label) ──
@@ -141,7 +141,14 @@ export async function parcelPdf(shipmentId: number): Promise<{ ok: boolean; url?
   { const denied = await scopeBlock([s.order_id], s); if (denied) return { ok: false, message: denied }; }
   if (!s.econt_label_pdf_url || s.econt_label_status !== "created") return { ok: false, message: "Няма PDF на товарителница." };
   await logAction(sb, s.order_id, "печат", `PDF на ${s.econt_shipment_number}`);
-  return { ok: true, url: s.econt_label_pdf_url };
+  return { ok: true, url: labelLink(s) };
+}
+
+// Econt's own link is http:// and answers as a download: phones (Chrome) block an http download from our https page. A parcel still
+// to ship opens through our route (https, same session checks); one already out gets Econt's link over https.
+function labelLink(s: { id: number; ship_group: string; status: string; econt_label_pdf_url?: string | null }): string {
+  if (s.status === "pending") return `/lr-panel-v8m3q/orders/labels-pdf?g=${s.ship_group === "partner" ? "womens_jewelry" : "main"}&ids=${s.id}`;
+  return String(s.econt_label_pdf_url ?? "").replace(/^http:\/\//, "https://");
 }
 
 export async function setParcelOffice(shipmentId: number, code: string): Promise<{ ok: boolean; message: string }> {

@@ -498,35 +498,47 @@ export async function todaysLabels(sb: SupabaseClient): Promise<(LabelRow & { sh
 }
 
 /** Fetch each label PDF and merge them into one. Returns the merged bytes and the orders whose PDF could not be read. */
-export async function mergeLabelPdfs(rows: LabelRow[]): Promise<{ pdf: Uint8Array | null; failed: LabelRow[] }> {
+export async function mergeLabelPdfs(rows: LabelRow[]): Promise<{ pdf: Uint8Array | null; failed: LabelRow[]; reasons: string[] }> {
   const { PDFDocument } = await import("pdf-lib");
   const out = await PDFDocument.create();
   const failed: LabelRow[] = [];
+  const reasons: string[] = [];   // one per failed row: why (Econt's HTTP status, not a PDF, time-out, a PDF pdf-lib cannot read)
   // Econt answers ~1-2 s per label: fetched 6 at a time (02.12.2026: 7 labels one by one took ~9 s and "Принтирай" ran out of
   // time on Vercel), then added in the list's order.
-  const fetchOne = async (o: LabelRow): Promise<Uint8Array | null> => {
-    try {
-      if (!o.econt_label_pdf_url) return null;
-      const r = await fetch(o.econt_label_pdf_url, { cache: "no-store", signal: AbortSignal.timeout(20_000) });
-      const buf = new Uint8Array(await r.arrayBuffer());
-      return r.ok && String.fromCharCode(...buf.slice(0, 4)) === "%PDF" ? buf : null;
-    } catch { return null; }
+  const why: string[] = new Array(rows.length).fill("");
+  const fetchOne = async (o: LabelRow, i: number): Promise<Uint8Array | null> => {
+    if (!o.econt_label_pdf_url) { why[i] = "няма линк към етикета"; return null; }
+    // Econt's own link is http://; the same file over https (one retry after a short pause: Econt sometimes answers late)
+    const url = o.econt_label_pdf_url.replace(/^http:\/\//, "https://");
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const r = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(20_000) });
+        const buf = new Uint8Array(await r.arrayBuffer());
+        if (r.ok && String.fromCharCode(...buf.slice(0, 4)) === "%PDF") return buf;
+        why[i] = r.ok ? `Еконт не върна PDF (${(r.headers.get("content-type") ?? "?").split(";")[0]}, ${buf.length} B)` : `Еконт отговори HTTP ${r.status}`;
+      } catch (e) {
+        why[i] = e instanceof Error && /abort|timeout/i.test(e.name + e.message) ? "Еконт не отговори за 20 s" : `няма връзка с Еконт (${e instanceof Error ? e.message : e})`;
+      }
+      if (attempt === 0) await new Promise((res) => setTimeout(res, 800));
+    }
+    return null;
   };
   const bufs: (Uint8Array | null)[] = new Array(rows.length).fill(null);
   let next = 0;
   await Promise.all(Array.from({ length: Math.min(6, rows.length) }, async () => {
-    while (next < rows.length) { const i = next++; bufs[i] = await fetchOne(rows[i]); }
+    while (next < rows.length) { const i = next++; bufs[i] = await fetchOne(rows[i], i); }
   }));
   for (let i = 0; i < rows.length; i++) {
     try {
-      if (!bufs[i]) throw new Error("not a pdf");
-      const src = await PDFDocument.load(bufs[i]!);
+      if (!bufs[i]) throw new Error(why[i] || "не е PDF");
+      const src = await PDFDocument.load(bufs[i]!, { ignoreEncryption: true });
       for (const p of await out.copyPages(src, src.getPageIndices())) out.addPage(p);
-    } catch {
+    } catch (e) {
       failed.push(rows[i]);
+      reasons.push(why[i] || `PDF-ът не може да се прочете (${e instanceof Error ? e.message.slice(0, 120) : e})`);
     }
   }
-  return { pdf: out.getPageCount() ? await out.save() : null, failed };
+  return { pdf: out.getPageCount() ? await out.save() : null, failed, reasons };
 }
 
 // ── A waybill typed in by hand (owner, 02.12.2026) ──────────────────────────

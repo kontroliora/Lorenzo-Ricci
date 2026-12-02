@@ -5,7 +5,7 @@ import { adminDb, getAdminSession } from "@/lib/supabase/admin-db";
 import { whoName } from "@/lib/admin-names";
 import { senderGroupOfStaff, staffGroupOf } from "@/lib/staff-scope";
 import {
-  listShipToday, shipCreate, shipSetOffice, shipManualWaybill, shipOffices, shipPrint, shipHandOver, shipSender, shipSaveSender,
+  listShipToday, shipCreate, shipSetOffice, shipManualWaybill, shipPrintLink, shipPrintOneLink, shipMarkPrinted, shipOffices, shipHandOver, shipSender, shipSaveSender,
   type ShipActor, type ShipGroup,
 } from "@/lib/ship-today";
 import { callCartFor, callCartsFor } from "@/lib/call-carts-server";
@@ -46,8 +46,16 @@ export async function adminShipOffices(city: string | null) {
   return shipOffices(city);
 }
 export async function adminShipPrint(asked?: ShipGroup) {
-  const sc = await scope(asked); if (!sc) return { ...NO, links: [] };
-  return shipPrint(await adminDb(), sc.group, sc.who);
+  const sc = await scope(asked); if (!sc) return { ...NO, ids: [] as number[] };
+  return shipPrintLink(await adminDb(), sc.group);
+}
+export async function adminShipPrintOne(asked: ShipGroup | undefined, id: number) {
+  const sc = await scope(asked); if (!sc) return { ...NO, ids: [] as number[] };
+  return shipPrintOneLink(await adminDb(), sc.group, id);
+}
+export async function adminShipMarkPrinted(asked: ShipGroup | undefined, ids: number[]) {
+  const sc = await scope(asked); if (!sc) return NO;
+  return shipMarkPrinted(await adminDb(), sc.group, ids, sc.who);
 }
 export async function adminShipHandOver(asked: ShipGroup | undefined, ids: number[]) {
   const sc = await scope(asked); if (!sc) return { ...NO, done: 0 };
