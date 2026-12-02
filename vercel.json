@@ -37,7 +37,11 @@
     },
     {
       "path": "/api/cron/shipment-guard",
-      "schedule": "0 5-18 * * *"
+      "schedule": "0 5-21 * * *"
+    },
+    {
+      "path": "/api/cron/staff-tasks",
+      "schedule": "0,30 * * * *"
     }
   ]
 }

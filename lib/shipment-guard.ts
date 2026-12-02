@@ -69,6 +69,7 @@ export type GuardParcel = {
   tracking_number?: string | null; econt_shipment_number?: string | null; econt_label_status?: string | null;
   cod_amount: number | string; shipping_amount?: number | string | null; shipped_at?: string | null;
   econt_label_pdf_url?: string | null;   // set only on a label the panel made (a typed-in hand-made one has none)
+  econt_label_error?: string | null;     // why the panel's label failed (shown to staff in plain words)
 };
 export type GuardInput = {
   now: number;
@@ -90,7 +91,24 @@ export type Problem = {
   who: Who;
   text: string;           // one sentence
   awb: string | null;
+  /** A task for Коко / Деивид (owner, 03.12.2026): only what they can do themselves, in plain words. None = the owner's alone. */
+  task?: StaffTask;
 };
+export type StaffPerson = "Коко" | "Деивид";
+export type StaffTask = { person: StaffPerson; text: string; urgent: boolean };
+const staffOf = (w: Who): StaffPerson | null => (w === "Коко" || w === "Деивид" ? w : null);
+/** Office 8020 (Еконт Бургас Роял) is neither Коко's nor Деивид's: those waybills stay with the owner (03.12.2026). */
+const NOT_STAFF_OFFICE = new Set(["8020"]);
+/** DD.MM in Sofia. */
+export const dm = (at: number) => new Intl.DateTimeFormat("bg-BG", { timeZone: "Europe/Sofia", day: "2-digit", month: "2-digit" }).format(new Date(at)).replace(/[^\d.]/g, "").replace(/\.$/, "");
+const task = (w: Who, text: string, urgent: boolean): { task?: StaffTask } => { const person = staffOf(w); return person ? { task: { person, text, urgent } } : {}; };
+/** The label error in words staff understand. */
+export function labelErrorTask(err: string): string {
+  if (/друг куриер|спиди|speedy|box ?now/i.test(err)) return "Адресът е офис на друг куриер. Звънни на клиента, вземи офис на Еконт и натисни „Опитай пак“.";
+  if (/не е разпознат|офис/i.test(err)) return "Офисът на Еконт не е разпознат. Избери офиса от списъка и натисни „Опитай пак“.";
+  if (/телефон/i.test(err)) return "Липсва или е грешен телефонът. Звънни на клиента, поправи данните и натисни „Опитай пак“.";
+  return "Товарителницата не се създаде. Провери адреса и телефона и натисни „Опитай пак“.";
+}
 
 export const digits = (s: unknown) => String(s ?? "").replace(/\D/g, "");
 /** 9-digit core of a Bulgarian phone (drops +359 / 00359 / leading 0); other numbers stay as digits. */
@@ -186,7 +204,9 @@ export function findProblems(inp: GuardInput): Problem[] {
           }
           if (Math.min(...allowed.map((a) => Math.abs(w.cod - a))) > COD_TOLERANCE)
             add({ key: `1:${w.awb}`, check: 1, urgent: !finished, sig: `${w.cod}/${expected}`, ...keep,
-              text: `Товарителница ${w.awb} е с наложен платеж ${eur(w.cod)}, а трябва ${eur(expected)}${after}.` });
+              text: `Товарителница ${w.awb} е с наложен платеж ${eur(w.cod)}, а трябва ${eur(expected)}${after}.`,
+              // still with them (Econt has not taken it): they can redo the label; once it travels the money is the owner's call
+              ...(!accepted && !NOT_STAFF_OFFICE.has(st?.senderOffice ?? "") ? task(who, `Наложеният платеж на пратката е ${eur(w.cod)}, а трябва ${eur(expected)}. Направи товарителницата наново, преди да я дадеш в Еконт.`, true) : {}) });
         }
       }
       // 3: cancelled / fake but Econt took it
@@ -201,7 +221,8 @@ export function findProblems(inp: GuardInput): Problem[] {
       // 10: a linked waybill accepted while the order still waits for the call
       if (o.status === "new" && accepted)
         add({ key: `10:${o.id}`, check: 10, sig: w.awb, ...base(o), who: whoOfCaller(o), awb: w.awb,
-          text: `Поръчката е още в „За обаждане“, а Еконт вече е приел товарителница ${w.awb}.` });
+          text: `Поръчката е още в „За обаждане“, а Еконт вече е приел товарителница ${w.awb}.`,
+          ...task(whoOfCaller(o), `Поръчката още чака обаждане, а пратката вече е тръгнала. Потвърди поръчката в панела.`, false) });
       continue;
     }
     // not in the panel: find the customer's order by phone (made in the Econt app, number not typed in)
@@ -227,7 +248,8 @@ export function findProblems(inp: GuardInput): Problem[] {
     attribute(o, w);
     if (o.status === "new" && accepted && w.createdMs >= ms(o.created_at) - 12 * H)
       add({ key: `10:${o.id}`, check: 10, sig: w.awb, ...base(o), who: whoOfCaller(o), awb: w.awb,
-        text: `Поръчката е още в „За обаждане“, а Еконт вече е приел пратка към клиента (товарителница ${w.awb}, направена извън панела).` });
+        text: `Поръчката е още в „За обаждане“, а Еконт вече е приел пратка към клиента (товарителница ${w.awb}, направена извън панела).`,
+        ...task(whoOfCaller(o), `Поръчката още чака обаждане, а пратката вече е тръгнала. Потвърди поръчката и впиши товарителница ${w.awb}.`, false) });
   }
 
   // 1 for MIXED orders (owner, 02.12.2026): the SUM of the parcels' COD must match the order (total, or total − delivery, ±€2), never
@@ -270,8 +292,11 @@ export function findProblems(inp: GuardInput): Problem[] {
     const expected = orderGroups(o).length;
     if (uniq.length > expected) {
       const nums = uniq.map((w) => w.awb).sort();
+      // two parcels really travelling to the customer: they may pay twice -> a call (urgent); a label never handed over is the owner's
+      const live = uniq.filter((w) => { const x = inp.statuses.get(w.awb); return x?.accepted === true && !x.finished && !x.returned; }).map((w) => w.awb).sort();
       add({ key: `5:${id}`, check: 5, sig: nums.join(","), ...base(o), who: whoOfGroups(orderGroups(o)), awb: nums[0],
-        text: `${uniq.length} товарителници (${nums.join(", ")}) за поръчка с ${expected === 1 ? "една пратка" : "две пратки"}: вероятно дубликат от приложението на Еконт.` });
+        text: `${uniq.length} товарителници (${nums.join(", ")}) за поръчка с ${expected === 1 ? "една пратка" : "две пратки"}: вероятно дубликат от приложението на Еконт.`,
+        ...(live.length >= 2 && expected === 1 ? task(whoOfGroups(orderGroups(o)), `Звънни на клиента: към него пътуват две пратки (${live.join(" и ")}). Да вземе само едната, а другата да откаже.`, true) : {}) });
     }
   }
 
@@ -298,7 +323,8 @@ export function findProblems(inp: GuardInput): Problem[] {
       const at = Math.min(...[s.at, ms(o.shipped_at), made ?? NaN].filter(Number.isFinite));
       if (st && !st.accepted && Number.isFinite(at) && now - at >= 24 * H)
         add({ key: `7:${s.awb}`, check: 7, sig: "", ...base(o), who: whoOfGroup(s.group), awb: s.awb,
-          text: `Поръчката е „Изпратена“ (товарителница ${s.awb}, от преди ${Math.floor((now - at) / H)} ч), но Еконт още не я е приел.` });
+          text: `Поръчката е „Изпратена“ (товарителница ${s.awb}, от преди ${Math.floor((now - at) / H)} ч), но Еконт още не я е приел.`,
+          ...(!NOT_STAFF_OFFICE.has(st.senderOffice ?? "") ? task(whoOfGroup(s.group), `Занеси пратката в Еконт. Товарителницата е от ${dm(at)}.`, true) : {}) });
     }
 
     // a fake order is not to be sent (owner's mark): no "no waybill yet" for it; if one went out anyway, check 3 says so
@@ -313,9 +339,14 @@ export function findProblems(inp: GuardInput): Problem[] {
     const missing = gs.filter((g) => !has(g));
     if (!missing.length) continue;
     if (missing.length === gs.length) {
-      if (now - since >= 48 * H)
+      if (now - since >= 48 * H) {
+        const found = (attributed.get(o.id) ?? []).find((x) => !link.has(x.awb));
+        const err = ps.find((x) => missing.includes(x.ship_group) && x.econt_label_error)?.econt_label_error ?? null;
+        const todo = found ? `В Еконт вече има товарителница ${found.awb} към този клиент. Впиши номера в поръчката.`
+          : err ? labelErrorTask(err) : `Изпрати поръчката. Потвърдена е на ${dm(since)}, а още няма товарителница.`;
         add({ key: `8:${o.id}`, check: 8, sig: hint() ? "hint" : "", ...base(o), who: whoOfGroups(missing), awb: null,
-          text: `Потвърдена е преди ${Math.floor((now - since) / H)} ч, а още няма товарителница.${hint()}` });
+          text: `Потвърдена е преди ${Math.floor((now - since) / H)} ч, а още няма товарителница.${hint()}`, ...task(whoOfGroups(missing), todo, true) });
+      }
       continue;
     }
     // 9: mixed, one parcel out
@@ -323,7 +354,8 @@ export function findProblems(inp: GuardInput): Problem[] {
     const outAt = ms(out1?.shipped_at) || since;
     if (now - outAt >= 48 * H)
       add({ key: `9:${o.id}`, check: 9, sig: missing.join(","), ...base(o), who: whoOfGroups(missing), awb: out1 ? numOf(out1) : null,
-        text: `Смесена поръчка: пратката на ${whoOfGroups(gs.filter((g) => !missing.includes(g)))} е тръгнала, а тази на ${whoOfGroups(missing)} още няма товарителница (${Math.floor((now - outAt) / H)} ч).` });
+        text: `Смесена поръчка: пратката на ${whoOfGroups(gs.filter((g) => !missing.includes(g)))} е тръгнала, а тази на ${whoOfGroups(missing)} още няма товарителница (${Math.floor((now - outAt) / H)} ч).`,
+        ...task(whoOfGroups(missing), `Изпрати твоята част от поръчката. Другата част тръгна на ${dm(outAt)}.`, true) });
   }
 
   // one problem per key (a waybill can reach the same check twice through the phone and the link)

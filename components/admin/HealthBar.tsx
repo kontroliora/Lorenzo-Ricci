@@ -51,7 +51,7 @@ export function HealthBar() {
             </div>
           ))}
           {n === 0 && !waiting && (
-            <p className="text-[12px] opacity-80">Сайт, поръчки, Stripe webhook, Еконт, грешки при поръчка и рекламите са наред. Проблемите идват и в Telegram (най-много веднъж на час).</p>
+            <p className="text-[12px] opacity-80">Сайт, поръчки, Stripe webhook, Еконт, грешки при поръчка и рекламите са наред. Спешните проблеми идват в Telegram веднага, останалите в обобщението в 09:00 и 18:00.</p>
           )}
           {waiting && <p className="text-[12px]">Таблицата health_status е празна: проверките тръгват на всеки 15 мин (Vercel Cron).</p>}
           {h.unknown.length > 0 && (

@@ -1,0 +1,28 @@
+"use server";
+// "Задачи за теб" (owner, 03.12.2026): Коко / Деивид see their own open tasks on top of every tab and press "Направено".
+import { getAdminSession } from "@/lib/supabase/admin-db";
+import { supabaseAdmin } from "@/lib/supabase-admin";
+import { loadTasks, markTaskDone, personOfGroup } from "@/lib/staff-tasks-server";
+
+export type MyTask = { key: string; ref: string | null; customer: string | null; phone: string | null; text: string; urgent: boolean; reopened: boolean; since: number };
+
+/** The signed-in staff member's open tasks; null for the owner / anyone else (the block is not shown). */
+export async function getMyTasks(): Promise<MyTask[] | null> {
+  const me = await getAdminSession().catch(() => null);
+  const person = me?.role === "fulfillment" ? personOfGroup(me.shipGroup) : null;
+  if (!person) return null;
+  try {
+    const { tasks } = await loadTasks(supabaseAdmin());
+    return tasks.filter((t) => t.person === person && t.status !== "done")
+      .map((t) => ({ key: t.key, ref: t.ref, customer: t.customer, phone: t.phone, text: t.text, urgent: t.urgent, reopened: t.status === "reopened", since: t.firstSeenMs }));
+  } catch (e) {
+    console.error("[staff-tasks] load failed:", e instanceof Error ? e.message : e);
+    return [];
+  }
+}
+
+export async function doneTask(key: string): Promise<string | null> {
+  const me = await getAdminSession().catch(() => null);
+  if (!me) return "Не си влязъл.";
+  return markTaskDone(supabaseAdmin(), String(key).slice(0, 120), { person: me.role === "fulfillment" ? personOfGroup(me.shipGroup) : null, owner: me.role === "owner", email: me.email });
+}
