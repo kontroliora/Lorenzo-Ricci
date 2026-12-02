@@ -124,7 +124,7 @@ console.log("checks:");
   const o = order({ status: "shipped", tracking_number: "1000000000015", shipped_at: iso(30) });
   ok(has(run({ orders: [o], waybills: [wb("1000000000015", o)], statuses: { "1000000000015": acc(false) } }), 7), "7: shipped 30 h ago, not accepted -> flagged");
   const y = order({ status: "shipped", tracking_number: "1000000000016", shipped_at: iso(10) });
-  ok(!has(run({ orders: [y], waybills: [wb("1000000000016", y)], statuses: { "1000000000016": acc(false) } }), 7), "7: only 10 h -> wait");
+  ok(!has(run({ orders: [y], waybills: [wb("1000000000016", y, { createdMs: NOW - 10 * H })], statuses: { "1000000000016": acc(false) } }), 7), "7: only 10 h -> wait");
   ok(!has(run({ orders: [o], waybills: [wb("1000000000015", o)], statuses: {} }), 7), "7: Econt did not answer -> unknown, not flagged");
   const late = order({ status: "shipped", tracking_number: "1000000000022", shipped_at: null });
   const lp = [{ order_id: late.id, ship_group: "fulfillment", status: "shipped", tracking_number: "1000000000022", cod_amount: 79, shipping_amount: 5, shipped_at: iso(18) }];
