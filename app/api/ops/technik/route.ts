@@ -1,6 +1,6 @@
 // "Техник" (owner, 03.12.2026): the scheduled maintenance agent on the owner's Mac (3× a day) has no browser session, so it reaches
-// what only the server can do through here. Auth: "Authorization: Bearer <SUPABASE_SERVICE_ROLE_KEY>" - whoever holds that key can
-// already read and write the whole database, so this opens nothing new. POST {action, ...}:
+// what only the server can do through here. Auth: "Authorization: Bearer <a service key of our Supabase project>" - whoever holds
+// one can already read and write the whole database, so this opens nothing new. POST {action, ...}:
 //   st      {numbers}            Econt getShipmentStatuses, COD / status fields only               (read)
 //   scan    {day, phones}        every waybill of one day for the given phones (8-digit cores)    (read)
 //   dry     {}                   the shipment guard's problems right now, nothing written / sent  (read)
@@ -8,7 +8,7 @@
 //   annul   {numbers, confirm}   cancel NEVER-HANDED-OVER waybills that no order / parcel uses (Econt refuses nothing else here)
 //   report  {text}               one Telegram message to the owner's group ("Техник · HH:MM: …")
 import { NextRequest, NextResponse } from "next/server";
-import { timingSafeEqual } from "node:crypto";
+import { createHash, timingSafeEqual } from "node:crypto";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import { getEcontAuth, getRawStatuses } from "@/lib/econt";
 import { runShipmentGuard, scanDay } from "@/lib/shipment-guard-server";
@@ -18,11 +18,25 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
 
-function authorized(h: string | null): boolean {
-  const want = (process.env.SUPABASE_SERVICE_ROLE_KEY ?? "").replace(/\s/g, "");
+// The key on the owner's Mac and the one in Vercel may be different service keys of the same project (legacy JWT / new secret key),
+// so the key is not compared as text: it is ACCEPTED when the database itself lets it read admin_users (RLS hides that table from
+// the public anon key; only a service key sees the rows). Remembered per instance for 10 minutes.
+const okKeys = new Map<string, number>();
+async function authorized(h: string | null): Promise<boolean> {
   const got = (h ?? "").replace(/^Bearer\s+/i, "").replace(/\s/g, "");
-  if (!want || !got || want.length !== got.length) return false;
-  return timingSafeEqual(Buffer.from(want), Buffer.from(got));
+  if (got.length < 30) return false;
+  const want = (process.env.SUPABASE_SERVICE_ROLE_KEY ?? "").replace(/\s/g, "");
+  if (want && want.length === got.length && timingSafeEqual(Buffer.from(want), Buffer.from(got))) return true;
+  const hash = createHash("sha256").update(got).digest("hex");
+  if ((okKeys.get(hash) ?? 0) > Date.now()) return true;
+  const url = (process.env.SUPABASE_URL ?? process.env.NEXT_PUBLIC_SUPABASE_URL ?? "").replace(/\/$/, "");
+  if (!url) return false;
+  try {
+    const r = await fetch(`${url}/rest/v1/admin_users?select=role&role=eq.owner&limit=1`, { headers: { apikey: got, Authorization: `Bearer ${got}` }, cache: "no-store", signal: AbortSignal.timeout(8000) });
+    const rows = r.ok ? ((await r.json().catch(() => [])) as unknown[]) : [];
+    if (Array.isArray(rows) && rows.length > 0) { okKeys.set(hash, Date.now() + 10 * 60_000); return true; }
+  } catch { /* no answer = no */ }
+  return false;
 }
 
 const numsOf = (v: unknown) => [...new Set((Array.isArray(v) ? v : String(v ?? "").split(",")).map((x) => String(x).replace(/\D/g, "")).filter((x) => /^\d{10,14}$/.test(x)))].slice(0, 60);
@@ -59,7 +73,7 @@ async function annulCheck(nums: string[]) {
 }
 
 export async function POST(req: NextRequest) {
-  if (!authorized(req.headers.get("authorization"))) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+  if (!(await authorized(req.headers.get("authorization")))) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   const b = (await req.json().catch(() => ({}))) as { action?: string; numbers?: unknown; day?: string; phones?: unknown; confirm?: boolean; text?: string };
   const json = (x: unknown, status = 200) => NextResponse.json(x, { status, headers: { "Cache-Control": "no-store" } });
   try {
