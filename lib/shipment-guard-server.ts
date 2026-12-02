@@ -125,12 +125,23 @@ async function chunked<T>(ids: (number | string)[], size: number, q: (part: (num
 export async function loadGuardInput(sb: SupabaseClient, now = Date.now()) {
   const waybills = await econtWaybills(now);
   const since = new Date(now - 60 * D).toISOString();
-  const a = await sb.from("orders").select(ORDER_COLS).gte("created_at", since).limit(5000);
-  if (a.error) throw new Error(`orders: ${a.error.message}`);
-  const b = await sb.from("orders").select(ORDER_COLS).in("status", ["new", "confirmed", "shipped"]).lt("created_at", since).limit(5000);
-  if (b.error) throw new Error(`orders: ${b.error.message}`);
+  // PostgREST answers at most 1000 rows per request whatever .limit() says: read page by page (02.12.2026: the newest ~500 orders were
+  // missing, so their waybills showed as "no order" and their "confirmed, no waybill" never fired).
+  const paged = async (q: () => { range: (a: number, b: number) => PromiseLike<{ data: unknown; error: { message: string } | null }> }) => {
+    const out: GuardOrder[] = [];
+    for (let off = 0; off < 20_000; off += 1000) {
+      const { data, error } = await q().range(off, off + 999);
+      if (error) throw new Error(`orders: ${error.message}`);
+      const rows = (data ?? []) as GuardOrder[];
+      out.push(...rows);
+      if (rows.length < 1000) break;
+    }
+    return out;
+  };
+  const a = await paged(() => sb.from("orders").select(ORDER_COLS).gte("created_at", since).order("id"));
+  const b = await paged(() => sb.from("orders").select(ORDER_COLS).in("status", ["new", "confirmed", "shipped"]).lt("created_at", since).order("id"));
   const byId = new Map<number, GuardOrder>();
-  for (const o of [...(a.data ?? []), ...(b.data ?? [])] as unknown as GuardOrder[]) byId.set(o.id, o);
+  for (const o of [...a, ...b]) byId.set(o.id, o);
   // the parcels of those orders + any parcel / order carrying one of the waybills (an older order)
   const awbs = [...new Set(waybills.map((w) => w.awb))];
   const extraP = await chunked<GuardParcel & { order_id: number }>(awbs, 100, (p) => sb.from("order_shipments").select(PARCEL_COLS).or(`tracking_number.in.(${p.join(",")}),econt_shipment_number.in.(${p.join(",")})`));
