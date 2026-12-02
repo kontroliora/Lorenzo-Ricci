@@ -5,7 +5,9 @@
 // sent back is re-checked against it: nobody can act on the other person's parcel by sending its id.
 //
 // Flow of one parcel:  потвърдена поръчка, без товарителница -> "Създай" -> създадена -> "Принтирай" (printed_at + history "печат")
-//                      -> "Пакетирано и предадено" -> parcel 'shipped' with its waybill as tracking number -> off the list.
+//                      -> the person takes it to Econt; once Econt reports it ACCEPTED (promoteAcceptedLabels, crons) the parcel
+//                      is 'shipped' with its waybill as tracking number -> off the list ("Пакетирано и предадено" removed 02.12.2026).
+//                      Created 24 h+ ago and still not accepted: a yellow "Не е предадена в Еконт" (signal only).
 //                      The ORDER becomes 'shipped' when every parcel of it is (syncOrderFromShipments).
 // A DEMO label (ECONT_LABELS_MODE=demo) is never "shipped": the hand-over only notes it.
 // Every action leaves a history row (order_status_log) naming the person; sender changes go to shipping_senders_log.
@@ -41,6 +43,7 @@ export type ShipRow = {
   officePick: boolean;      // the customer's office was not recognised: offer the office list
   manualOk: boolean;        // red (or Econt did not answer): "Въведи номер на товарителница ръчно" is offered
   noRetry: boolean;         // Econt did not answer on "create": never "Опитай пак" / bulk create (it may exist: a second one)
+  notHanded: boolean;       // label created 24 h+ ago and Econt has still not accepted the parcel (yellow, signal only)
   manual: boolean;          // its waybill was typed in by hand (made in Econt's app: printed there)
   phone: string | null;     // the customer's phone (to call about the address / office)
   notes: string[];          // the order's note + call comments (delivery wishes ...), as on the order card
@@ -121,6 +124,7 @@ export async function listShipToday(sb: SupabaseClient, group: ShipGroup): Promi
       printed: !!s.printed_at, error: err?.text ?? null, officePick: !!err?.officePick && !stuck,
       manualOk: (!!err && err.manual) || (off && st === "none" && !blocked),
       noRetry: stuck,
+      notHanded: st === "created" && !!s.econt_label_created_at && Date.now() - new Date(s.econt_label_created_at).getTime() > 24 * 3_600_000,
       manual: st === "created" && !s.econt_label_pdf_url,
       phone: String(o.phone ?? "").trim() || null,
       notes: [String((o as { notes?: string | null }).notes ?? "").trim(), ...String((o as { call_notes?: string | null }).call_notes ?? "").split("\n").map((x) => x.trim())].filter(Boolean),
@@ -163,7 +167,7 @@ const eur = (v: number) => `€${v.toFixed(2)}`;
 
 /**
  * "Въведи номер на товарителница ръчно" (owner, 02.12.2026): the person made the waybill in Econt's app / site. The number is checked
- * in Econt (exists? cash on delivery? receiver?) and saved on THIS parcel, which then goes to "Пакетирано и предадено".
+ * in Econt (exists? cash on delivery? receiver?) and saved on THIS parcel; it moves to "Изпратени" once Econt accepts it.
  *  - paid by card: the waybill must collect 0, else it is refused outright (the customer would pay twice; no override).
  *  - amount differs / cannot be read, or another receiver's phone: NOT saved; the answer asks for an explicit "yes" (confirmed = true).
  *  - a number already on another parcel / order is refused.
@@ -206,7 +210,7 @@ export async function shipManualWaybill(sb: SupabaseClient, group: ShipGroup, id
   if (!(await saveManualWaybill(sb, s.id, w))) return { ok: false, message: "Пратката е променена междувременно. Презареди." };
   const amount = w.cod === null ? "неизвестен" : eur(w.cod);
   await log(sb, o.id, "товарителница", `ръчно въведена № ${n}${partTag(s)}: НП ${amount}, получател ${who2}${problems.length ? ` · ПОТВЪРДЕНО ВЪПРЕКИ: ${problems.join(" ")}` : ""} (${who.name})`, who);
-  return { ok: true, message: `Записана № ${n}: наложен платеж ${amount}, получател ${who2}. Натисни „Пакетирано и предадено“, когато я предадеш.` };
+  return { ok: true, message: `Записана № ${n}: наложен платеж ${amount}, получател ${who2}. Занеси пратката в Еконт.` };
 }
 
 /** Manual office pick (office not recognised) -> saved on the order (the receiver is one), then this parcel's label again. */
@@ -256,7 +260,7 @@ export async function shipPrint(sb: SupabaseClient, group: ShipGroup, who: ShipA
   };
 }
 
-/** "Пакетирано и предадено": every printed parcel of this person -> shipped (its waybill = tracking); the order follows when all are. */
+/** (no button calls it since 02.12.2026: Econt acceptance moves the parcel) "Пакетирано и предадено": every printed parcel of this person -> shipped (its waybill = tracking); the order follows when all are. */
 export async function shipHandOver(sb: SupabaseClient, group: ShipGroup, ids: number[], who: ShipActor): Promise<{ ok: boolean; message: string; done: number }> {
   const want = new Set(ids);
   const todo = (await myParcels(sb, group)).filter(({ s }) => want.has(s.id) && s.econt_label_status === "created" && s.econt_shipment_number && s.printed_at);

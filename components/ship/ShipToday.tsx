@@ -35,7 +35,6 @@ export function ShipToday({ api, initial, footer, afterSteps, owner = false, emb
   const [sender, setSender] = useState(initial.sender);
   const [busy, setBusy] = useState("");                 // the running action's text; every button is off while it is set
   const [note, setNote] = useState<Msg | null>(null);
-  const [ask, setAsk] = useState(false);                // "Сигурен ли си?"
   const [pdf, setPdf] = useState<{ url: string; links: { ref: string; url: string }[] } | null>(null);
   const lock = useRef(false);                           // double tap: the second one is ignored before React re-renders
 
@@ -58,7 +57,6 @@ export function ShipToday({ api, initial, footer, afterSteps, owner = false, emb
   const toCreate = rows.filter((r) => r.state === "none" || (r.state === "error" && !r.officePick && !r.noRetry));
   const created = rows.filter((r) => r.state === "created");
   const toPrint = created.filter((r) => !r.printed);
-  const toHand = created.filter((r) => r.printed);
 
   const createAll = () => run(`Създавам 1 от ${toCreate.length}…`, async () => {
     let ok = 0, bad = 0;
@@ -86,11 +84,8 @@ export function ShipToday({ api, initial, footer, afterSteps, owner = false, emb
     });
   };
 
-  const handOver = () => { setAsk(false); run("Отбелязвам…", async () => { const r = await api.handOver(toHand.map((x) => x.id)); setNote(r); setPdf(null); }); };
-
   const createWhy = toCreate.length ? "" : rows.length ? "Всички пратки вече имат товарителница." : "Няма пратки за създаване.";
-  const printWhy = toPrint.length ? "" : !created.length ? "Първо създай товарителниците." : "Всички етикети са принтирани.";
-  const handWhy = toHand.length ? "" : !created.length ? "Първо създай товарителниците." : "Първо принтирай етикетите.";
+  const printWhy = toPrint.length ? "" : !created.length ? "Първо създай товарителниците." : "Всички етикети са принтирани: занеси пратките в Еконт.";
 
   return (
     <main style={{ maxWidth: 640, margin: "0 auto", padding: "16px 16px 48px", color: "#0a0e1f", fontSize: 17 }}>
@@ -110,28 +105,26 @@ export function ShipToday({ api, initial, footer, afterSteps, owner = false, emb
       <div style={{ display: "flex", flexDirection: "column", gap: 14, marginTop: 18 }}>
         <div>
           <button type="button" data-testid="ship-create" disabled={!!busy || !toCreate.length} onClick={createAll} style={bigBtn(!busy && !!toCreate.length, "#0F6E56")}>
-            Създай товарителници ({toCreate.length})
+            1 · Създай товарителници ({toCreate.length})
           </button>
           {createWhy && <p style={why}>{createWhy}</p>}
         </div>
         <div>
           <button type="button" data-testid="ship-print" disabled={!!busy || !toPrint.length} onClick={printAll} style={bigBtn(!busy && !!toPrint.length, "#0a0e1f")}>
-            Принтирай всички етикети ({toPrint.length})
+            2 · Принтирай етикетите ({toPrint.length})
           </button>
           {printWhy && <p style={why}>{printWhy}</p>}
         </div>
-        <div>
-          <button type="button" data-testid="ship-hand" disabled={!!busy || !toHand.length} onClick={() => setAsk(true)} style={bigBtn(!busy && !!toHand.length, "#B5651D")}>
-            Пакетирано и предадено ({toHand.length})
-          </button>
-          {handWhy && <p style={why}>{handWhy}</p>}
-        </div>
       </div>
-      {rows.some((r) => r.state === "error") && (
-        <p data-testid="ship-red-hint" style={{ margin: "12px 2px 0", fontSize: 15, color: "#8a1c1c", fontWeight: 600 }}>
-          Ако на някоя пратка пише червено: направи товарителницата в приложението на Еконт и въведи номера ѝ в пратката.
-        </p>
-      )}
+      <details data-testid="ship-howto" style={{ margin: "12px 2px 0", fontSize: 15, color: "#3d382e" }} open={rows.some((r) => r.state === "error")}>
+        <summary style={{ cursor: "pointer", fontWeight: 700 }}>Как се работи</summary>
+        <ol style={{ margin: "6px 0 0", paddingLeft: 22 }}>
+          <li>Натискаш „Създай товарителници“.</li>
+          <li>Натискаш „Принтирай“, лепиш етикетите и носиш пратките в Еконт.</li>
+        </ol>
+        <p style={{ margin: "6px 0 0" }}>Останалото системата го отчита сама.</p>
+        <p style={{ margin: "6px 0 0", color: "#8a1c1c", fontWeight: 600 }}>Ако на някоя пратка пише червено, правиш товарителницата в приложението на Еконт и въвеждаш номера ѝ в панела.</p>
+      </details>
       {afterSteps && <div style={{ marginTop: 14 }}>{afterSteps}</div>}
 
       {busy && <p role="status" style={{ marginTop: 16, padding: "14px 16px", borderRadius: 12, background: "#fff7e6", border: "1px solid #e8c37a", fontSize: 18, fontWeight: 700, textAlign: "center" }}>{busy}</p>}
@@ -153,16 +146,6 @@ export function ShipToday({ api, initial, footer, afterSteps, owner = false, emb
 
       {footer}
 
-      {ask && (
-        <Modal>
-          <p style={{ fontSize: 22, fontWeight: 800, margin: "0 0 8px" }}>Сигурен ли си? {toHand.length} {toHand.length === 1 ? "пратка" : "пратки"}</p>
-          <p style={{ fontSize: 16, color: "#6b6456", margin: "0 0 18px" }}>Отбелязваш ги като пакетирани и предадени на Еконт. Те изчезват от списъка.</p>
-          <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-            <button type="button" data-testid="ship-hand-yes" onClick={handOver} style={bigBtn(true, "#B5651D")}>Да, предадени са</button>
-            <button type="button" onClick={() => setAsk(false)} style={{ ...bigBtn(true, "#fff"), color: "#0a0e1f", border: "1px solid #c9bda4" }}>Не, назад</button>
-          </div>
-        </Modal>
-      )}
     </main>
   );
 }
@@ -196,6 +179,7 @@ function Parcel({ r, api, disabled, run }: { r: ShipRow; api: ShipApi; disabled:
       {r.mixed && <p data-testid="parcel-mixed" style={{ margin: "6px 0 0", fontSize: 15, padding: "6px 10px", borderRadius: 8, background: "#fff4d6", border: "1px solid #e8c37a", color: "#6b4a00" }}>{r.mixed}</p>}
       <div style={{ marginTop: 10, fontSize: 16, fontWeight: 700 }}>
         {r.state === "created" && <span style={{ color: "#27500a" }}>Товарителница {r.number}{r.manual ? " · въведена ръчно (етикетът е от приложението на Еконт)" : r.printed ? " · принтирана" : " · за принтиране"}</span>}
+        {r.state === "created" && r.notHanded && <span data-testid="parcel-not-handed" style={{ display: "inline-block", marginLeft: 8, padding: "2px 10px", borderRadius: 20, background: "#fff4d6", border: "1px solid #e8c37a", color: "#6b4a00", fontSize: 14 }}>Не е предадена в Еконт</span>}
         {r.state === "none" && <span style={{ color: "#6b6456" }}>Няма товарителница</span>}
         {r.state === "pending" && <span style={{ color: "#8a5a00" }}>Създава се…</span>}
         {red && <span style={{ color: "#8a1c1c" }}>{msg || r.error}</span>}
@@ -276,10 +260,3 @@ function ManualWaybill({ r, api, disabled, run }: { r: ShipRow; api: ShipApi; di
   );
 }
 
-function Modal({ children }: { children: React.ReactNode }) {
-  return (
-    <div style={{ position: "fixed", inset: 0, zIndex: 60, background: "rgba(10,14,31,0.6)", display: "flex", alignItems: "flex-end", justifyContent: "center" }}>
-      <div role="dialog" aria-modal="true" style={{ background: "#f5f0e8", width: "100%", maxWidth: 520, borderRadius: "18px 18px 0 0", padding: "22px 18px calc(22px + env(safe-area-inset-bottom))", color: "#0a0e1f" }}>{children}</div>
-    </div>
-  );
-}

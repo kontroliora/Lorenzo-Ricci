@@ -13,6 +13,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { sendShipConfirmations, sendReminders, isWeekendSofia } from "@/lib/shipment-notify";
+import { promoteAcceptedLabels } from "@/lib/econt-shipping";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -39,6 +40,10 @@ export async function GET(req: NextRequest) {
   try {
     const sb = createClient(url, key, { auth: { persistSession: false } });
 
+    // Panel labels Econt has physically accepted -> parcel / order 'shipped' (no "Предадено" button since 02.12.2026: this is the
+    // move to "Изпратени"), so Email 1 below goes out in the same run. The econt-status cron does the same every 2 h.
+    const promoted = await promoteAcceptedLabels(sb).catch((e) => { console.error("[ShipCron] promote labels:", e); return 0; });
+
     // Email 1 — always (7 days a week).
     const ship = await sendShipConfirmations(sb);
 
@@ -46,8 +51,8 @@ export async function GET(req: NextRequest) {
     const weekend = isWeekendSofia();
     const rem = weekend ? { sent: 0, scanned: 0 } : await sendReminders(sb);
 
-    console.log("[ShipCron]", JSON.stringify({ shipped: ship.sent, reminders: rem.sent, weekend }));
-    return NextResponse.json({ ok: true, shipped: ship.sent, shipScanned: ship.scanned, reminders: rem.sent, remScanned: rem.scanned, weekend });
+    console.log("[ShipCron]", JSON.stringify({ promoted, shipped: ship.sent, reminders: rem.sent, weekend }));
+    return NextResponse.json({ ok: true, promoted, shipped: ship.sent, shipScanned: ship.scanned, reminders: rem.sent, remScanned: rem.scanned, weekend });
   } catch (e) {
     console.error("[ShipCron] error:", e);
     return NextResponse.json({ ok: false, error: String(e) }, { status: 500 });

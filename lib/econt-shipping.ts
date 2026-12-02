@@ -582,8 +582,8 @@ export async function lookupWaybill(sb: SupabaseClient, shipmentId: number, type
   return { found: false, message: reachable ? `Еконт не намира товарителница № ${n}. Провери цифрите.` : "Еконт не отговаря. Опитай пак след минута." };
 }
 
-/** Save a checked hand-made waybill on ONE parcel: it counts as created AND printed (its label is printed from Econt's app), so the
- *  parcel goes straight to "Пакетирано и предадено". Only while the parcel is still to ship and has no label of its own. */
+/** Save a checked hand-made waybill on ONE parcel: it counts as created AND printed (its label is printed from Econt's app), and it
+ *  moves to "Изпратени" by itself once Econt accepts it (promoteAcceptedLabels). Only while the parcel is still to ship and has no label of its own. */
 export async function saveManualWaybill(sb: SupabaseClient, shipmentId: number, w: Extract<WaybillLookup, { found: true }>): Promise<boolean> {
   const now = new Date().toISOString();
   const { data } = await sb.from("order_shipments")

@@ -6,8 +6,8 @@ import type { ShipRow, ShipSender } from "@/lib/ship-today";
 import type { CallCartApi, CallCartView } from "@/lib/call-carts";
 import { MatchPanel } from "./MatchPanel";
 
-// "За изпълнение" = the packing view (owner, 02.12.2026; was the separate "За пращане днес" page): create labels, print, "Пакетирано и
-// предадено", the parcels list. One block per sender group: Коко / Деивид get ONLY their own (the server actions take the group from
+// "За изпълнение" = the packing view (owner, 02.12.2026; was the separate "За пращане днес" page): create labels, print (no "Пакетирано и
+// предадено" since 02.12.2026: Econt acceptance moves it), the parcels list. One block per sender group: Коко / Деивид get ONLY their own (the server actions take the group from
 // the session); the owner switches between Коко (Княжево) and Деивид (Ракитово). Nothing here decides anything: lib/ship-today.ts does.
 export type ShipBlockData = {
   key: "main" | "womens_jewelry";
