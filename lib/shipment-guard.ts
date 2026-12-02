@@ -176,6 +176,13 @@ export function findProblems(inp: GuardInput): Problem[] {
           // (the new −€5 applied by hand) are accepted
           if (!(Number(o.shipping_cost) > 0)) allowed.push(full - 4, full - 5);
           const expected = w.createdMs < GOODS_ONLY_COD_SINCE && !!l.parcel?.econt_label_pdf_url ? full : goods;
+          // one parcel for several orders of the same customer (owner, 02.12.2026: LR-Q64RWSYN + LR-WKUXSLLE = €218): the sum of
+          // that phone's live orders placed in the 7 days before the waybill counts too
+          const same = (byPhone.get(phoneCore(o.phone)) ?? []).filter((x) => !isDead(x) && !hasCardMoney(x) && ms(x.created_at) <= w.createdMs + 24 * H && ms(x.created_at) >= w.createdMs - 7 * 24 * H);
+          if (same.length > 1) {
+            const sumTotal = same.reduce((a, x) => a + (Number(x.total) || 0), 0);
+            allowed.push(sumTotal, sumTotal - same.reduce((a, x) => a + (Number(x.shipping_cost) || 0), 0));
+          }
           if (Math.min(...allowed.map((a) => Math.abs(w.cod - a))) > COD_TOLERANCE)
             add({ key: `1:${w.awb}`, check: 1, urgent: !finished, sig: `${w.cod}/${expected}`, ...keep,
               text: `Товарителница ${w.awb} е с наложен платеж ${eur(w.cod)}, а трябва ${eur(expected)}${after}.` });
@@ -187,7 +194,7 @@ export function findProblems(inp: GuardInput): Problem[] {
           text: `Поръчката е ${deadWord(o)}, но Еконт е приел пратката по товарителница ${w.awb}${after}.` });
       // 4: someone else's phone
       const wp = phoneCore(w.phone), op = phoneCore(o.phone);
-      if (wp && op && wp !== op)
+      if (wp && op && wp !== op && !oneTypo(wp, op))
         add({ key: `4:${w.awb}`, check: 4, sig: `${wp}/${op}`, ...keep,
           text: `Товарителница ${w.awb} е към телефон ${w.phone}${w.name ? ` (${w.name})` : ""}, а поръчката е с ${o.phone}: вероятно е закачена към грешна поръчка.` });
       // 10: a linked waybill accepted while the order still waits for the call
@@ -319,6 +326,18 @@ export function findProblems(inp: GuardInput): Problem[] {
 
   // one problem per key (a waybill can reach the same check twice through the phone and the link)
   return [...new Map(out.map((p) => [p.key, p])).values()].sort((a, b) => Number(b.urgent) - Number(a.urgent) || a.check - b.check);
+}
+
+/** One digit typed extra / missing / wrong (LR-58UD2FK3: 08886745050 vs 0886745050): the same phone, not someone else's. */
+export function oneTypo(a: string, b: string): boolean {
+  if (Math.abs(a.length - b.length) > 1) return false;
+  let i = 0, j = 0, diff = 0;
+  while (i < a.length && j < b.length) {
+    if (a[i] === b[j]) { i++; j++; continue; }
+    if (++diff > 1) return false;
+    if (a.length > b.length) i++; else if (b.length > a.length) j++; else { i++; j++; }
+  }
+  return diff + (a.length - i) + (b.length - j) <= 1;
 }
 
 /** Who calls the order (lib/staff-scope.ts orderInScope, 02.12.2026): Деивид for any new-collection line, mixed included; else Коко. */

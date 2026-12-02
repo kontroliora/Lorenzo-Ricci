@@ -91,6 +91,14 @@ console.log("checks:");
   const dup = run({ orders: [two], waybills: [wb("1000000000072", two, { cod: 198 }), wb("1000000000073", two, { cod: 198 })], statuses: { "1000000000072": acc(), "1000000000073": acc() } });
   ok(has(dup, 5), "5: two waybills of the full €198 each -> still a duplicate");
 }
+// one parcel for two orders of the same customer; a one-digit phone typo
+{
+  const a = order({ status: "completed", tracking_number: "1000000000090", total: 109, items: jewel, created_at: iso(100) });
+  const b = order({ status: "completed", tracking_number: "1000000000090", total: 109, items: jewel, phone: a.phone, created_at: iso(99) });
+  ok(!has(run({ orders: [a, b], waybills: [wb("1000000000090", a, { cod: 218, createdMs: NOW - 90 * H })], statuses: { "1000000000090": acc(true, true) } }), 1), "1: €218 = two €109 orders of the same customer in one parcel -> fine");
+  const t = order({ status: "shipped", tracking_number: "1000000000091", phone: "08886745050", shipped_at: iso(3) });
+  ok(!has(run({ orders: [t], waybills: [wb("1000000000091", t, { phone: "0886745050" })], statuses: { "1000000000091": acc() } }), 4), "4: 08886745050 vs 0886745050 = typo, not someone else's phone");
+}
 // 2. card order with COD
 {
   const o = order({ payment_method: "card", payment_status: "paid", stripe_payment_intent: "pi_1", tracking_number: "1000000000005", status: "shipped", shipped_at: iso(3) });
