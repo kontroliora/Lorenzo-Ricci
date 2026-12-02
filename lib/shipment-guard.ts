@@ -28,6 +28,8 @@ export const URGENT_CHECKS = new Set([1, 2, 3]);
 export const GOODS_ONLY_COD_SINCE = Date.parse("2026-12-02T08:37:39Z");
 /** Made the old way on purpose (owner, 02.12.2026): never flagged for their COD. */
 export const COD_EXCEPTIONS = new Set(["1055318748365", "1055318750818", "1055318751532"]);
+/** Our own phones (owner, 02.12.2026: 0883300067 = Деивид): a waybill to them is a return / internal parcel, never a problem. */
+export const OWN_PHONES = new Set(["883300067"]);
 export const OFFICE_OWNER: Record<string, Who> = { "1164": "Коко", "4640": "Деивид" };
 
 export const CHECK_TITLE: Record<number, string> = {
@@ -53,7 +55,9 @@ export type GuardWaybill = {
   statusText: string;     // getMyAWB "status"
 };
 /** getShipmentStatuses, per waybill. accepted = Econt physically took the parcel (sendTime). Missing = Econt did not answer: unknown. */
-export type GuardStatus = { accepted: boolean; finished: boolean; senderOffice: string | null; text: string | null };
+/** returned = on its way back / back with us: Econt then sets the COD to 0 (services "CD:0", getMyAWB cdAmount 0), so the money
+ *  checks (1, 2) never read a returned waybill (first live run 02.12.2026: all 91 "€0 COD" alarms were returns). */
+export type GuardStatus = { accepted: boolean; finished: boolean; returned?: boolean; senderOffice: string | null; text: string | null };
 export type GuardOrder = SplitOrder & {
   id: number; order_ref: string | null; name: string | null; phone: string | null; status: string;
   created_at: string; tracking_number?: string | null; econt_shipment_number?: string | null; shipped_at?: string | null;
@@ -136,7 +140,7 @@ export function findProblems(inp: GuardInput): Problem[] {
   const add = (p: Omit<Problem, "urgent"> & { urgent?: boolean }) => out.push({ urgent: URGENT_CHECKS.has(p.check), ...p });
   const base = (o: GuardOrder | null) => ({ orderId: o?.id ?? null, ref: o?.order_ref ?? null, customer: o?.name ?? null });
 
-  const waybills = inp.waybills.filter((w) => w.awb && !annulled(w));
+  const waybills = inp.waybills.filter((w) => w.awb && !annulled(w) && !OWN_PHONES.has(phoneCore(w.phone)));
   const attributed = new Map<number, GuardWaybill[]>();   // order id -> every waybill that belongs to it (linked or by phone)
   const attribute = (o: GuardOrder, w: GuardWaybill) => attributed.set(o.id, [...(attributed.get(o.id) ?? []), w]);
 
@@ -144,6 +148,7 @@ export function findProblems(inp: GuardInput): Problem[] {
     const st = inp.statuses.get(w.awb);
     const accepted = st?.accepted === true;
     const finished = st?.finished === true;
+    const returned = st?.returned === true;
     const l = link.get(w.awb);
     if (l) {
       const o = l.order;
@@ -152,7 +157,8 @@ export function findProblems(inp: GuardInput): Problem[] {
       const keep = { ...base(o), who, awb: w.awb };
       const after = finished ? " (пратката вече е доставена/върната)" : "";
       // 2 / 1: the money on the waybill
-      if (hasCardMoney(o) || isCard(o)) {
+      if (returned) { /* COD zeroed by Econt on the return: nothing to compare */ }
+      else if (hasCardMoney(o) || isCard(o)) {
         if (w.cod > 0.01) add({ key: `2:${w.awb}`, check: 2, urgent: !finished, sig: String(w.cod), ...keep,
           text: `Поръчката е платена с карта, а товарителница ${w.awb} е с наложен платеж ${eur(w.cod)}${after}.` });
       } else if (!COD_EXCEPTIONS.has(w.awb) && orderGroups(o).length === 1) {   // mixed: the SUM is checked below
@@ -220,7 +226,7 @@ export function findProblems(inp: GuardInput): Problem[] {
     const o = byId.get(id)!;
     if (isDead(o) || orderGroups(o).length !== 2 || hasCardMoney(o) || isCard(o)) continue;
     const uniq = [...new Map(ws.map((w) => [w.awb, w])).values()];
-    if (uniq.length !== 2 || uniq.some((w) => COD_EXCEPTIONS.has(w.awb))) continue;
+    if (uniq.length !== 2 || uniq.some((w) => COD_EXCEPTIONS.has(w.awb) || inp.statuses.get(w.awb)?.returned === true)) continue;
     const sum = Math.round(uniq.reduce((a, w) => a + w.cod, 0) * 100) / 100;
     const total = Number(o.total) || 0, goods = Math.max(0, total - (Number(o.shipping_cost) || 0));
     if (Math.min(Math.abs(sum - total), Math.abs(sum - goods)) <= COD_TOLERANCE) continue;
@@ -243,6 +249,7 @@ export function findProblems(inp: GuardInput): Problem[] {
     }
   }
 
+  const waybillAt = new Map(inp.waybills.filter((w) => w.createdMs > 0).map((w) => [w.awb, w.createdMs]));
   // 7 / 8 / 9: orders and parcels that are stuck
   for (const o of orders) {
     const ps = (parcelsOf.get(o.id) ?? []).filter((p) => p.status !== "cancelled");
@@ -259,9 +266,13 @@ export function findProblems(inp: GuardInput): Problem[] {
     else if (o.status === "shipped" && digits(o.tracking_number)) shipped.push({ awb: digits(o.tracking_number), at: ms(o.shipped_at), group: gs.length === 1 ? gs[0] : null });
     for (const s of shipped) {
       const st = inp.statuses.get(s.awb);
-      if (st && !st.accepted && Number.isFinite(s.at) && now - s.at >= 24 * H)
+      // the earliest known moment: the parcel's / order's shipped_at (45 shipped orders have none; parcel rows were backfilled
+      // on 01.12) or when the waybill was made in Econt
+      const made = waybillAt.get(s.awb);
+      const at = Math.min(...[s.at, ms(o.shipped_at), made ?? NaN].filter(Number.isFinite));
+      if (st && !st.accepted && Number.isFinite(at) && now - at >= 24 * H)
         add({ key: `7:${s.awb}`, check: 7, sig: "", ...base(o), who: whoOfGroup(s.group), awb: s.awb,
-          text: `Маркирана е „Изпратена“ преди ${Math.floor((now - s.at) / H)} ч, но Еконт още не е приел товарителница ${s.awb}.` });
+          text: `Поръчката е „Изпратена“ (товарителница ${s.awb}, от преди ${Math.floor((now - at) / H)} ч), но Еконт още не я е приел.` });
     }
 
     if (o.status !== "confirmed") continue;

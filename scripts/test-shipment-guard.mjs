@@ -69,6 +69,13 @@ console.log("checks:");
   ok(!t("1000000000050", true, 79, before) && !t("1000000000050", true, 74, after) && !t("1000000000052", false, 74, after) && !t("1000000000052", false, 79, before), "1: €79 or €74 both fine (panel or hand-made, before or after 54521ea)");
   ok(t("1000000000052", false, 0, after) && t("1000000000052", false, 60, after) && t("1000000000050", true, 39, before), "1: €0 / €60 / €39 are wrong");
 }
+// 1/2: a returned parcel (Econt zeroes the COD) is never a money problem; a waybill to our own phone is never anything
+{
+  const o = order({ status: "returning", tracking_number: "1000000000060", shipped_at: iso(200) });
+  ok(!run({ orders: [o], waybills: [wb("1000000000060", o, { cod: 0 })], statuses: { "1000000000060": { ...acc(true, true), returned: true } } }).length, "1: returned parcel with COD €0 -> nothing");
+  ok(has(run({ orders: [o], waybills: [wb("1000000000060", o, { cod: 0 })], statuses: { "1000000000060": acc(true, false) } }), 1), "1: same €0 on a parcel still going to the customer -> flagged");
+  ok(!run({ orders: [], waybills: [{ awb: "1000000000061", phone: "+359 883 300 067", name: "Деивид", cod: 0, createdMs: NOW - 5 * H, statusText: "" }], statuses: {} }).length, "6: waybill to Деивид's own phone 0883300067 -> nothing");
+}
 // 2. card order with COD
 {
   const o = order({ payment_method: "card", payment_status: "paid", stripe_payment_intent: "pi_1", tracking_number: "1000000000005", status: "shipped", shipped_at: iso(3) });
@@ -119,6 +126,9 @@ console.log("checks:");
   const y = order({ status: "shipped", tracking_number: "1000000000016", shipped_at: iso(10) });
   ok(!has(run({ orders: [y], waybills: [wb("1000000000016", y)], statuses: { "1000000000016": acc(false) } }), 7), "7: only 10 h -> wait");
   ok(!has(run({ orders: [o], waybills: [wb("1000000000015", o)], statuses: {} }), 7), "7: Econt did not answer -> unknown, not flagged");
+  const late = order({ status: "shipped", tracking_number: "1000000000022", shipped_at: null });
+  const lp = [{ order_id: late.id, ship_group: "fulfillment", status: "shipped", tracking_number: "1000000000022", cod_amount: 79, shipping_amount: 5, shipped_at: iso(18) }];
+  ok(has(run({ orders: [late], parcels: lp, waybills: [wb("1000000000022", late, { createdMs: NOW - 200 * H })], statuses: { "1000000000022": acc(false) } }), 7), "7: parcel row backfilled 18 h ago but the waybill is 200 h old -> flagged");
 }
 // 8. confirmed, no waybill after 48 h
 {

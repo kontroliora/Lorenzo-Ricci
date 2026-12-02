@@ -77,8 +77,11 @@ export async function rawSample(day: string, awb?: string | null): Promise<unkno
 
 const toStatus = (raw: RawStatus): GuardStatus => {
   const a = analyzeShipment(raw);
-  const r = raw as RawStatus & { senderOfficeCode?: unknown };
-  return { accepted: raw.sendTime != null, finished: a.delivered || a.returning, senderOffice: r.senderOfficeCode == null ? null : String(r.senderOfficeCode), text: raw.shortDeliveryStatus ?? null };
+  const r = raw as RawStatus & { senderOfficeCode?: unknown; shortDeliveryStatusEn?: unknown; nextShipments?: { reason?: string }[] | null; shipmentDescription?: unknown };
+  // Econt answers in English for this account ("Returning to sender"), analyzeShipment's text check is Bulgarian: both are read,
+  // plus the return waybill Econt chains to it (nextShipments reason "return").
+  const returned = a.returning || /return|върн/i.test(`${raw.shortDeliveryStatus ?? ""} ${r.shortDeliveryStatusEn ?? ""}`) || (r.nextShipments ?? []).some((n) => n?.reason === "return");
+  return { accepted: raw.sendTime != null, finished: a.delivered || returned, returned, senderOffice: r.senderOfficeCode == null ? null : String(r.senderOfficeCode), text: raw.shortDeliveryStatus ?? null };
 };
 
 async function chunked<T>(ids: (number | string)[], size: number, q: (part: (number | string)[]) => PromiseLike<{ data: unknown; error: { message: string } | null }>): Promise<T[]> {
