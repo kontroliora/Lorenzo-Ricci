@@ -6,6 +6,9 @@
 //                         he calls and confirms the whole mixed order (the order is one call).
 //     'womens_jewelry' -> Деивид, Еконт Ракитово 4640: the orders that are ONLY the new women's collection. A mixed order's jewellery
 //                         parcel reaches him in "За пращане днес" once Коко confirmed the order; he never calls a mixed order.
+//   SEEING (owner, 02.12.2026, LR-8PVNBJX5): every order with a parcel of his group, MIXED included, is on his board and in his search
+//   (orderVisible), cut to HIS parcel and HIS cash on delivery (lib/staff-order-view.ts). Acting on the whole order (call result,
+//   confirm, cancel, notes) stays orderInScope: a mixed order is Коко's call, Деивид sees it read-only and works only his parcel.
 //   No ship_group (a fulfillment row from before 02.12.2026) = 'koko'.
 // So the two lists never overlap and together they hold every order (CHRONOBG and manual orders without lines are Коко's).
 
@@ -19,6 +22,11 @@ export const staffGroupOf = (raw: unknown): StaffGroup => (raw === "womens_jewel
 /** May this staff group open / act on this ORDER (the Поръчки board)? */
 export function orderInScope(group: StaffGroup, o: SplitOrder): boolean {
   return group === "womens_jewelry" ? hasPartnerPart(o) && !hasFulfillmentPart(o) : hasFulfillmentPart(o);
+}
+
+/** May this staff group SEE this order (board, tabs, search)? Any order with a parcel of his group, MIXED included. */
+export function orderVisible(group: StaffGroup, o: SplitOrder): boolean {
+  return group === "womens_jewelry" ? hasPartnerPart(o) : hasFulfillmentPart(o);
 }
 
 /** The parcel group (order_shipments.ship_group) this staff group ships. */

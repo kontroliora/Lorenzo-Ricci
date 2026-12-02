@@ -13,7 +13,9 @@ import type { StuckSummary } from "@/lib/checkout-events";
 import { ShipBlock, CartsBlock, type ShipBlockData } from "./ShipBlock";
 import { FiltersButton, StatusBar, ActiveChips, FilteredEmpty, activeChips, NO_FILTERS, parseBoardQuery, writeBoardQuery, type BoardFilters, type Tab, type View, type StatusItem } from "./FiltersButton";
 import { checkEcontStatuses } from "./actions";
+import { searchOlderOrders } from "./search-actions";
 import type { AdminOrder, CustomerHistory, StatusLogRow } from "@/lib/orders";
+import { orderMatches, phoneCore } from "@/lib/order-search";
 import { boardStatus, isReturn, isPendingPayment, isUnpaidCardAttempt, matchesPayment, hasComplaint, complaintAmountOf, isOpenComplaint } from "@/lib/order-status";
 import { isCard } from "@/lib/payments";
 import { isRoOrder, marketOf, type Market } from "@/lib/market";
@@ -33,6 +35,8 @@ const TABS: { key: Tab; label: string; accent: string; fg: string; bg: string }[
 
 function inTab(o: AdminOrder, tab: Tab | "all"): boolean {
   if (tab === "all") return true;
+  // Деивид + a mixed order still to be called: Коко's call - not in his "За обаждане" (it stays in Всички and in the search)
+  if (tab === "new" && o.staff_part?.viewOnly) return false;
   // The "Върнати" tab holds both return sub-statuses (returning / restocked) +
   // the legacy value, so returns never vanish after the split.
   if (tab === "returned") return isReturn(o.status);
@@ -43,50 +47,7 @@ function inTab(o: AdminOrder, tab: Tab | "all"): boolean {
   return o.status === tab;
 }
 
-// --- Search (client-side; runs over every loaded order, all statuses) ---
-// Phone match is format-tolerant: strips spaces/+/dashes, drops 359 / leading 0,
-// so "0888 123 456", "+359888123456", "888123456" all resolve to one core and
-// one phone surfaces the client's whole order history.
-function phoneCore(p: string): string {
-  let d = (p || "").replace(/\D/g, "");
-  if (d.startsWith("359")) d = d.slice(3);
-  else if (d.startsWith("40") && d.length >= 11) d = d.slice(2); // +40 7xx xxx xxx (Romania)
-  return d.replace(/^0+/, "");
-}
-// Latin letters + digits only, lowercased — for order ref / tracking, so a dash
-// or spaces don't matter ("LR-4B2K9" ↔ "lr4b2k9" ↔ "4b2k9").
-function alnum(s: string): string {
-  return (s || "").toLowerCase().replace(/[^a-z0-9]/g, "");
-}
-function orderMatches(o: AdminOrder, rawQuery: string): boolean {
-  const q = rawQuery.trim().toLowerCase();
-  if (!q) return false;
-  // name (keeps Cyrillic)
-  if ((o.name ?? "").toLowerCase().includes(q)) return true;
-  // e-mail (full or partial, case-insensitive)
-  if ((o.email ?? "").toLowerCase().includes(q)) return true;
-  // address / city (office name, street, Econt code - whatever the customer was found by)
-  if ((o.address ?? "").toLowerCase().includes(q)) return true;
-  if ((o.city ?? "").toLowerCase().includes(q)) return true;
-  // product name / slug
-  if ((o.items ?? []).some((it) =>
-    (it.name ?? "").toLowerCase().includes(q) || (it.slug ?? "").toLowerCase().includes(q)
-  )) return true;
-  // order ref / tracking number (punctuation-tolerant)
-  const qa = alnum(q);
-  if (qa) {
-    if (alnum(o.order_ref ?? "").includes(qa)) return true;
-    if (alnum(o.tracking_number ?? "").includes(qa)) return true;
-  }
-  // phone (format-tolerant) — only once the query has enough digits to be a phone
-  const qDigits = q.replace(/\D/g, "");
-  if (qDigits.length >= 3) {
-    const pc = phoneCore(o.phone ?? "");
-    const qc = phoneCore(q);
-    if (pc && qc && pc.includes(qc)) return true;
-  }
-  return false;
-}
+// --- Search: lib/order-search.ts (client-side; every loaded order, all statuses) ---
 
 // --- Group same-customer NEW orders (visual only; DB rows stay separate) ---
 // Same normalized phone, and each order within 24h of the previous → one cluster.
@@ -99,7 +60,7 @@ function groupByCustomer(orders: AdminOrder[]): AdminOrder[][] {
     const key = core ? `${marketOf(o)}:${core}` : ""; // a Bulgarian and a Romanian order are never merged into one card
     // A card order is never merged either: its courier-collects amount differs from a cash-on-delivery one. Romanian orders (card only)
     // are never merged: each shows its own paid / НЕПЛАТЕНА state.
-    if (!key || isCard(o) || isRoOrder(o)) { noPhone.push([o]); continue; }
+    if (!key || isCard(o) || isRoOrder(o) || o.staff_part?.viewOnly) { noPhone.push([o]); continue; }
     const b = buckets.get(key);
     if (b) b.push(o); else buckets.set(key, [o]);
   }
@@ -131,13 +92,14 @@ function sameAddress(g: AdminOrder[]): boolean {
 type MarketFilter = "all" | Market;
 
 export function OrdersBoard({
-  orders: ordersRaw, histories, log, nowMs, query: urlQuery = {}, carts = [], stuck = null, stripeKey = "none", role = "employee", staffGroup = null, ship = [], labelsMode = "off", risk = {}, extConfigured = false, initialQuery = "",
+  orders: ordersRaw, histories, log, nowMs, query: urlQuery = {}, carts = [], stuck = null, stripeKey = "none", role = "employee", staffGroup = null, ship = [], labelsMode = "off", risk = {}, extConfigured = false, initialQuery = "", loadedSince = null,
 }: {
   orders: AdminOrder[];
   histories: Record<string, CustomerHistory>;
   log: Record<number, StatusLogRow[]>;
   nowMs: number;
   query?: Record<string, string | undefined>;   // the page's search params: status + filters survive a refresh / shared link
+  loadedSince?: string | null;   // the board holds only orders since this time (newest 1000): an older one is searched on the server
   initialQuery?: string;   // ?order=LR-XXXX (the "Отвори в панела" button of Коко's e-mail): the search starts with that order
   carts?: AbandonedCart[];   // saved carts with a phone and no order (Bulgaria): the "Изоставени колички" view
   stuck?: StuckSummary | null;            // where customers got stuck in the checkout in the last 24 h (table checkout_events), shown with the carts
@@ -153,7 +115,7 @@ export function OrdersBoard({
   const orders = ordersRaw.map(boardStatus);
   // Where the board opens (owner 02.12.2026; a ?status= in the URL wins): Коко -> "За изпълнение"; Деивид -> "За обаждане" when he has
   // new orders to call, else "За изпълнение"; everyone else -> "За обаждане".
-  const hasNewToCall = ordersRaw.some((o) => o.status === "new" && !o.excluded_from_stock);
+  const hasNewToCall = ordersRaw.some((o) => o.status === "new" && !o.excluded_from_stock && !o.staff_part?.viewOnly);
   const defaultView: View = staffGroup === "koko" ? "confirmed" : staffGroup === "womens_jewelry" ? (hasNewToCall ? "new" : "confirmed") : "new";
   const [initial] = useState(() => parseBoardQuery(urlQuery, defaultView));
   const [view, setView] = useState<View>(initial.view);
@@ -172,6 +134,15 @@ export function OrdersBoard({
   const [notice, setNotice] = useState(""); // an action's warning (e.g. the Romanian e-mail did not go out) must outlive the card that raised it
   const [showCreate, setShowCreate] = useState(false);
   const [query, setQuery] = useState(initialQuery);
+  // Older than the loaded orders (search-actions.ts): asked 400 ms after the typing stops; same rules, same scope (Коко / Деивид).
+  const [older, setOlder] = useState<{ q: string; rows: AdminOrder[] } | null>(null);
+  useEffect(() => {
+    const q = query.trim();
+    if (!loadedSince || q.length < 3) { setOlder(null); return; }
+    let live = true;
+    const t = setTimeout(() => { searchOlderOrders(q, loadedSince).then((rows) => { if (live) setOlder({ q, rows: rows.map(boardStatus) }); }).catch(() => { if (live) setOlder({ q, rows: [] }); }); }, 400);
+    return () => { live = false; clearTimeout(t); };
+  }, [query, loadedSince]);
   const [splitGroups, setSplitGroups] = useState<Set<string>>(new Set());
 
   // Live clock — ticks so the call-window banner + per-order timers update
@@ -237,11 +208,11 @@ export function OrdersBoard({
 
   // Tab counters always show the full number, whatever the filters (owner, 01.12.2026).
   const count = (t: Tab | "all") => salesOrders.filter((o) => inTab(o, t)).length;
-  const stuckCount = salesOrders.filter((o) => o.status === "new" && ageH(o) > 24).length;
+  const stuckCount = salesOrders.filter((o) => inTab(o, "new") && ageH(o) > 24).length;
 
   // Orders due for a call in the currently-active window — drives the banner count.
   const dueNow = (o: AdminOrder) =>
-    o.status === "new" &&
+    inTab(o, "new") &&
     callTimer(o.call_attempts ?? 0, o.last_attempt_at ? Date.parse(o.last_attempt_at) : null, now).status === "due";
   const dueCount = salesOrders.filter(dueNow).length;
 
@@ -259,6 +230,9 @@ export function OrdersBoard({
   const searching = query.trim().length > 0;
   const allMatches = searching ? orders.filter((o) => orderMatches(o, query)) : [];
   const matches = allMatches.filter(pickedByFilters);
+  const loadedIds = new Set(orders.map((o) => o.id));
+  const olderRows = searching && older?.q === query.trim() ? older.rows.filter((o) => !loadedIds.has(o.id) && pickedByFilters(o)) : [];
+  const olderPending = searching && !!loadedSince && query.trim().length >= 3 && older?.q !== query.trim();
 
   const cartsShown = cartsRecent + cartsMissed;
   const shownNow = searching ? matches.length
@@ -368,7 +342,7 @@ export function OrdersBoard({
       {/* Row 1: search · Филтри · + Създай поръчка. Row 2: status bar (hidden while searching). Row 3: active filters as chips. */}
       <div className="max-w-5xl mx-auto px-4 sm:px-6 pt-4">
         <div style={{ display: "flex", gap: 8, alignItems: "stretch" }}>
-          <div style={{ flex: 1, minWidth: 0 }}><SearchBox value={query} onChange={setQuery} count={matches.length} searching={searching} /></div>
+          <div style={{ flex: 1, minWidth: 0 }}><SearchBox value={query} onChange={setQuery} count={matches.length + olderRows.length} searching={searching} /></div>
           <FiltersButton value={filters} onChange={setFilters} showSource={hasChronobg}
             counts={{ partner: markedCount, dup: dupCount, risk: badCount }} />
           <button type="button" onClick={() => setShowCreate(true)} aria-label="Създай поръчка" data-testid="create-order"
@@ -389,14 +363,18 @@ export function OrdersBoard({
         {searching ? (
           <>
             <div style={{ color: "rgba(255,255,255,0.5)", fontSize: 12 }}>
-              {matches.length} {matches.length === 1 ? "резултат" : "резултата"} за „{query.trim()}"
+              {matches.length + olderRows.length} {matches.length + olderRows.length === 1 ? "резултат" : "резултата"} за „{query.trim()}"
               {" · "}<span style={{ color: "rgba(255,255,255,0.35)" }}>всички статуси</span>
             </div>
             {filteredOut
               ? <FilteredEmpty unfiltered={allMatches.length} where="за това търсене" onClear={clearFilters} />
-              : matches.length === 0
-              ? <Empty text="Няма поръчки за това търсене. Пробвай друго име, телефон, номер или продукт." />
+              : matches.length === 0 && !olderRows.length
+              ? <Empty text={olderPending ? "Търся и в по-старите поръчки…" : "Няма поръчки за това търсене. Пробвай друго име, телефон, номер или продукт."} />
               : matches.map(card)}
+            {!filteredOut && olderRows.length > 0 && (<>
+              <SectionHeader label={`По-стари поръчки · ${olderRows.length}`} color="rgba(255,255,255,0.55)" />
+              {olderRows.map(card)}
+            </>)}
           </>
         ) : (
           <>

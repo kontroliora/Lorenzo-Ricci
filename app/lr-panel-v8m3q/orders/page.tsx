@@ -12,7 +12,8 @@ import { hasCardMoney } from "@/lib/payments";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import { reconcileBeforePanel } from "@/lib/stripe-reconcile";
 import { getAdminSession } from "@/lib/supabase/admin-db";
-import { STAFF_GROUP_LABEL, cartInScope, orderInScope, type StaffGroup } from "@/lib/staff-scope";
+import { STAFF_GROUP_LABEL, cartInScope, orderVisible, type StaffGroup } from "@/lib/staff-scope";
+import { staffViewOfOrder } from "@/lib/staff-order-view";
 import { StaffBell } from "./StaffBell";
 import type { ShipBlockData } from "./ShipBlock";
 import type { ShipGroup } from "@/lib/ship-today";
@@ -52,9 +53,11 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
   const staff: StaffGroup | null = role === "fulfillment" ? session?.shipGroup ?? "koko" : null;
   if ((process.env.STRIPE_SECRET_KEY ?? "").trim()) await reconcileBeforePanel(supabaseAdmin());
   const ordersRaw = await getOrders(1000);
-  // Fulfillment role: hide orders that contain ONLY women's-collection jewelry.
-  // Same classification as the partner view — lib/fulfillment-filter.ts uses isCollectionLine from lib/partner/orders.ts.
-  const orders = staff ? ordersRaw.filter((o) => orderInScope(staff, o as never)) : ordersRaw;
+  // the board holds the newest 1000: the search asks the server for anything older (search-actions.ts)
+  const loadedSince = ordersRaw.length >= 1000 ? String(ordersRaw[ordersRaw.length - 1].created_at) : null;
+  // Коко / Деивид: every order with a parcel of HIS group, mixed included (lib/staff-scope.ts orderVisible); a mixed one is cut to his
+  // parcel below, once the parcels are read (lib/staff-order-view.ts).
+  const orders = staff ? ordersRaw.filter((o) => orderVisible(staff, o as never)) : ordersRaw;
   const histories = await getCustomerHistories(orders.map((o) => o.phone ?? "").filter(Boolean));
   // Некоректни клиенти: ONE database call for every phone on the page (lib/customer-risk.ts); never takes the page down.
   let risk: Record<string, CustomerRisk> = {};
@@ -82,6 +85,8 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
       }
     }
   } catch (e) { console.error("[orders] parcels unavailable:", e instanceof Error ? e.message : e); }
+  // Mixed order + Коко / Деивид: only HIS parcel's lines and money leave the server (the other man's part is never in the page).
+  if (staff) for (let i = 0; i < orders.length; i++) orders[i] = staffViewOfOrder(staff, orders[i]);
   const nowMs = Date.now();
   // "Непотърсени" (owner, 02.12.2026; was in the old /partner panel): shipped parcels waiting at the customer's Econt office since day 3+,
   // so the one who ships it phones the customer to collect it. Коко / Деивид: only HIS parcels. Econt is asked once an hour per parcel.
@@ -156,7 +161,7 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
       <AdminNav role={role} />
 
       {/* Summary counters + filterable list */}
-      <OrdersBoard orders={orders} histories={histories} log={log} nowMs={nowMs} query={query} carts={carts} stuck={stuck} stripeKey={stripeKey} role={role} staffGroup={staff} ship={ship} labelsMode={labelMode()} risk={risk} extConfigured={nekorektenConfigured()} initialQuery={initialQuery} />
+      <OrdersBoard orders={orders} histories={histories} log={log} nowMs={nowMs} query={query} carts={carts} stuck={stuck} stripeKey={stripeKey} role={role} staffGroup={staff} ship={ship} labelsMode={labelMode()} risk={risk} extConfigured={nekorektenConfigured()} initialQuery={initialQuery} loadedSince={loadedSince} />
     </div>
   );
 }

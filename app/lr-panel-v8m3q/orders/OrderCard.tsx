@@ -138,7 +138,7 @@ export function OrderCard({
   const lastAttemptMs = order.last_attempt_at
     ? Date.parse(order.last_attempt_at)
     : (attemptTimes.length ? Date.parse(attemptTimes[attemptTimes.length - 1]) : null);
-  const timer = order.status === "new" && !order.excluded_from_stock
+  const timer = order.status === "new" && !order.excluded_from_stock && !order.staff_part?.viewOnly   // Деивид on a mixed order: Коко calls
     ? callTimer(order.call_attempts ?? 0, lastAttemptMs, now)
     : null;
   const isDue = timer?.status === "due";
@@ -168,7 +168,10 @@ export function OrderCard({
   // Card payments: an open card payment (pending_payment) is NOT an order yet - read-only card, no actions.
   const pendingPay = isPendingPayment(order);
   const deadAttempt = isDeadCardAttempt(order);   // card checkout that expired / failed unpaid
-  const readOnly = pendingPay || deadAttempt;
+  // Деивид on a MIXED order (owner, 02.12.2026): he sees it (his parcel only) but Коко calls and confirms it - no order-level actions.
+  const staffPart = order.staff_part;
+  const viewOnly = !!staffPart?.viewOnly;
+  const readOnly = pendingPay || deadAttempt || viewOnly;
   const paidCard = isPaidCard(order);           // refund / cancel logic (server side uses the same predicate)
   const cardMoney = hasCardMoney(order);        // display: Stripe has the money, the courier collects 0
   const cardMissing = cardMoneyMissing(order);
@@ -323,6 +326,11 @@ export function OrderCard({
 
       {/* Details */}
       <div style={{ fontSize: 13, color: "rgba(255,255,255,0.75)", lineHeight: 1.7 }}>
+        {staffPart && (
+          <div data-testid="staff-mixed-note" style={{ margin: "0 0 6px", padding: "6px 10px", borderRadius: 8, background: "rgba(201,167,245,0.10)", border: "0.5px solid rgba(201,167,245,0.4)", color: "#E9D5FF", fontSize: 12 }}>
+            Смесена поръчка: тук е само твоята пратка и твоят наложен платеж. Другата пратка е на {staffPart.other} и се праща отделно.
+          </div>
+        )}
         <OrderItemsList items={order.items ?? []} />
         <div style={{ color: "#fff" }}>{ro ? (isRoOfficeMethod(order.shipping_method) ? "Locker / офис на Speedy (Румъния)" : "Куриер до адрес (Румъния)") : (order.shipping_method || (order.courier === "home" ? "Еконт до адрес" : "Еконт до офис"))} — {order.address || "—"}{order.city ? `, ${order.city}` : ""}{ro && order.post_code ? `, ${order.post_code}` : ""}</div>
         {showBreakdown && (
@@ -473,8 +481,10 @@ export function OrderCard({
       {/* Controls — single flow, one action set per stage */}
       {readOnly ? (
         <div style={{ borderTop: "0.5px solid rgba(255,255,255,0.08)", marginTop: 14, paddingTop: 12 }}>
-          <span style={{ color: pendingPay ? "#FAC775" : "rgba(255,255,255,0.45)", fontSize: 12 }}>
-            {pendingPay
+          <span style={{ color: pendingPay || viewOnly ? "#FAC775" : "rgba(255,255,255,0.45)", fontSize: 12 }}>
+            {viewOnly
+              ? `Смесена поръчка: обажда се и потвърждава ${staffPart?.other ?? "Коко"}. Твоята пратка идва в „За изпълнение“, щом поръчката е потвърдена.`
+              : pendingPay
               ? "Клиентът още не е платил - резервирана наличност, изтича автоматично"
               : "Плащането с карта не е завършено - не е поръчка, наличността е върната"}
           </span>

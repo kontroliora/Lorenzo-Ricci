@@ -16,7 +16,7 @@ import {
 } from "@/lib/econt-shipping";
 import { readShipment } from "@/lib/shipments";
 import type { OrderItem } from "@/lib/orders";
-import { orderInScope, parcelGroupOf, staffGroupOf } from "@/lib/staff-scope";
+import { orderVisible, parcelGroupOf, staffGroupOf } from "@/lib/staff-scope";
 import { orderGroups } from "@/lib/shipment-split";
 import { SENDER_GROUPS, type SenderGroup, type SenderRow, type DbAccount } from "@/lib/econt-shipping-core";
 
@@ -35,7 +35,8 @@ async function scopeBlock(ids: number[], parcel?: { ship_group: string } | null)
   const { data, error } = await (await adminDb()).from("orders").select("id, items, source_site").in("id", want);
   if (error) return "Поръчката не е намерена.";
   const rows = (data ?? []) as { items: OrderItem[] | null; source_site: string | null }[];
-  if (rows.length !== want.length || !rows.every((r) => orderInScope(g, r as never))) return "Поръчката не е намерена.";
+  // orderVisible: a mixed order is his too (his parcel only - checked right below; the whole order's label is refused further down)
+  if (rows.length !== want.length || !rows.every((r) => orderVisible(g, r as never))) return "Поръчката не е намерена.";
   if (parcel) return parcel.ship_group === parcelGroupOf(g) ? null : "Пратката не е намерена.";
   if (rows.some((r) => orderGroups(r as never).length > 1)) return "Смесена поръчка: товарителницата е по пратки - ползвай бутоните на своята пратка или „За пращане днес“.";
   return null;
