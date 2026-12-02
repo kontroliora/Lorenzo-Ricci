@@ -89,7 +89,7 @@ export type AdminOrder = {
   pickups?: { group: "partner" | "fulfillment"; info: { day: number; office: string; since: string; returnsInDays: number } }[];
   econt_shipment_number?: string | null;
   /** Коко / Деивид on a MIXED order: the page cut it to his parcel (lib/staff-order-view.ts). viewOnly = no order-level actions. */
-  staff_part?: { other: string; viewOnly: boolean };
+  staff_part?: { other: string; viewOnly: boolean; parts?: { who: string; mine: boolean; items: string; amount: number }[] };
   econt_label_pdf_url?: string | null;
   econt_label_status?: "none" | "pending" | "created" | "error" | "cancelled" | null;
   econt_label_error?: string | null;

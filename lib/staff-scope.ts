@@ -2,15 +2,14 @@
 // to his group. Pure (no server imports): the panel pages, the server actions, the middleware and the tests all use it.
 //
 //   admin_users.role = 'fulfillment' + admin_users.ship_group:
-//     'koko'           -> Коко,   Еконт Княжево 1164: every order with a parcel of his (lib/shipment-split.ts), MIXED orders included:
-//                         he calls and confirms the whole mixed order (the order is one call).
-//     'womens_jewelry' -> Деивид, Еконт Ракитово 4640: the orders that are ONLY the new women's collection. A mixed order's jewellery
-//                         parcel reaches him in "За пращане днес" once Коко confirmed the order; he never calls a mixed order.
-//   SEEING (owner, 02.12.2026, LR-8PVNBJX5): every order with a parcel of his group, MIXED included, is on his board and in his search
-//   (orderVisible), cut to HIS parcel and HIS cash on delivery (lib/staff-order-view.ts). Acting on the whole order (call result,
-//   confirm, cancel, notes) stays orderInScope: a mixed order is Коко's call, Деивид sees it read-only and works only his parcel.
+//     'koko'           -> Коко,   Еконт Княжево 1164: the orders with a parcel of his and NO new-collection line (he calls and confirms
+//                         them); a MIXED order is on his board read-only, cut to his parcel ("Деивид звъни").
+//     'womens_jewelry' -> Деивид, Еконт Ракитово 4640: every order with a new-collection line, MIXED included (owner, 02.12.2026:
+//                         Деивид calls and confirms the whole mixed order and sees all of it, Коко's part too, while calling).
+//   After the confirmation each one gets only HIS parcel in "За изпълнение" (lib/ship-today.ts, per parcel).
 //   No ship_group (a fulfillment row from before 02.12.2026) = 'koko'.
-// So the two lists never overlap and together they hold every order (CHRONOBG and manual orders without lines are Коко's).
+// ACT (orderInScope): the two never overlap and together hold every order (CHRONOBG and manual orders without lines are Коко's).
+// SEE (orderVisible): any order with a parcel of his; a mixed one is on both boards (lib/staff-order-view.ts).
 
 import { hasFulfillmentPart, hasPartnerPart, lineGroup, type ShipGroupKey, type SplitLine, type SplitOrder } from "./shipment-split";
 
@@ -19,9 +18,9 @@ export const STAFF_GROUP_LABEL: Record<StaffGroup, string> = { koko: "Коко (
 
 export const staffGroupOf = (raw: unknown): StaffGroup => (raw === "womens_jewelry" ? "womens_jewelry" : "koko");
 
-/** May this staff group open / act on this ORDER (the Поръчки board)? */
+/** May this staff group act on this whole ORDER (call result, confirm, cancel, notes)? A mixed order: Деивид. */
 export function orderInScope(group: StaffGroup, o: SplitOrder): boolean {
-  return group === "womens_jewelry" ? hasPartnerPart(o) && !hasFulfillmentPart(o) : hasFulfillmentPart(o);
+  return group === "womens_jewelry" ? hasPartnerPart(o) : hasFulfillmentPart(o) && !hasPartnerPart(o);
 }
 
 /** May this staff group SEE this order (board, tabs, search)? Any order with a parcel of his group, MIXED included. */

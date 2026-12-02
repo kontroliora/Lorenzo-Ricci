@@ -1,6 +1,6 @@
 // npm run test:staff - Коко and Деивид in the owner's panel (lib/staff-scope.ts, lib/staff-paths.ts). Pure rules, no database.
-//   ACT: Деивид = only-new-collection orders; Коко = every other order, MIXED included; the two never overlap and miss nothing.
-//   SEE (02.12.2026): each one sees every order with a parcel of his, MIXED included, cut to his parcel and his cash on delivery.
+//   ACT: Деивид = every order with a new-collection line, MIXED included (he calls it); Коко = every other order; never overlap, miss nothing.
+//   SEE (02.12.2026): each one sees every order with a parcel of his. Mixed: Деивид the whole order, Коко only his parcel, read-only.
 //   Pages: only Поръчки + За пращане днес. Carts and "Създай поръчка" follow the same split.
 import assert from "node:assert/strict";
 import { orderInScope, orderVisible, cartInScope, productAllowed, parcelGroupOf, senderGroupOfStaff, staffGroupOf } from "../lib/staff-scope.ts";
@@ -22,8 +22,8 @@ const cases = [
   ["jewellery + its gift",     o([jewel, jewelGift]),       { koko: false, deivid: true }],
   ["watch only",               o([watch]),                  { koko: true,  deivid: false }],
   ["old jewellery line",       o([oldJewel]),               { koko: true,  deivid: false }],
-  ["MIXED watch + jewellery",  o([watch, jewel]),           { koko: true,  deivid: false }],   // Коко calls it; Деивид ships his parcel
-  ["watch + new-coll. gift",   o([watch, jewelGift]),       { koko: true,  deivid: false }],
+  ["MIXED watch + jewellery",  o([watch, jewel]),           { koko: false, deivid: true }],    // Деивид calls it; each ships his parcel
+  ["watch + new-coll. gift",   o([watch, jewelGift]),       { koko: false, deivid: true }],    // two parcels = mixed (none sold since 15.11)
   ["CHRONOBG",                 o([jewel], { source_site: "chronobg" }), { koko: true, deivid: false }],
   ["manual, no lines",         o([]),                       { koko: true,  deivid: false }],
 ];
@@ -80,46 +80,47 @@ const mixed = {
     { id: 1792, ship_group: "partner", items: [{ slug: "bracelet-lumen-gold", name: "Гривна Lumen Gold", price: 104, quantity: 2 }], cod_amount: 104, goods_amount: 104, shipping_amount: 0, mixed: true, status: "pending", tracking_number: null, paid: false },
   ],
 };
-t("SEE: a mixed order is on BOTH boards; acting on the whole order stays Коко's", () => {
+t("SEE: a mixed order is on BOTH boards; acting on the whole order is Деивид's", () => {
   assert.equal(orderVisible("womens_jewelry", mixed), true);
   assert.equal(orderVisible("koko", mixed), true);
-  assert.equal(orderInScope("womens_jewelry", mixed), false);
-  assert.equal(orderInScope("koko", mixed), true);
+  assert.equal(orderInScope("womens_jewelry", mixed), true);
+  assert.equal(orderInScope("koko", mixed), false);
   for (const [name, order, want] of cases) {   // not mixed: seeing = acting, exactly as before
     const both = name.startsWith("MIXED") || name.startsWith("watch + new-coll");   // two parcels (the gift ships from Деивид): seen by both
     assert.equal(orderVisible("koko", order), both || want.koko, name);
     assert.equal(orderVisible("womens_jewelry", order), both || want.deivid, name);
   }
 });
-t("Деивид sees only his parcel of LR-8PVNBJX5: Lumen, НП €104, read-only", () => {
+t("Деивид (he calls) sees ALL of LR-8PVNBJX5: both parts with their amounts; parcel buttons only on his", () => {
   const v = staffViewOfOrder("womens_jewelry", mixed);
-  assert.deepEqual(v.items.map((i) => i.slug), ["bracelet-lumen-gold"]);
-  assert.equal(v.total, 104); assert.equal(v.subtotal, 104); assert.equal(v.shipping_cost, 0);
+  assert.deepEqual(v.items.map((i) => i.slug), ["bracelet-lumen-gold", "bracelet-signature"]);
+  assert.equal(v.total, 133);
   assert.deepEqual(v.shipments.map((p) => p.id), [1792]);
-  assert.equal(v.staff_part.viewOnly, true); assert.match(v.staff_part.other, /Коко/);
-  assert.equal(JSON.stringify(v).includes("bracelet-signature"), false);   // Коко's part never reaches his page
+  assert.equal(v.staff_part.viewOnly, false);
+  assert.deepEqual(v.staff_part.parts.map((p) => [p.who, p.mine, p.amount]), [["Деивид", true, 104], ["Коко", false, 29]]);
+  assert.match(v.staff_part.parts[1].items, /Signature × 1/);
 });
-t("Коко sees only his parcel of it: Signature, НП €29, and he still acts on the order", () => {
+t("Коко sees only his parcel of it, read-only (Деивид звъни): Signature, НП €29", () => {
   const v = staffViewOfOrder("koko", mixed);
   assert.deepEqual(v.items.map((i) => i.slug), ["bracelet-signature"]);
   assert.equal(v.total, 29); assert.equal(v.subtotal, 24); assert.equal(v.shipping_cost, 5);
   assert.deepEqual(v.shipments.map((p) => p.id), [1791]);
-  assert.equal(v.staff_part.viewOnly, false); assert.match(v.staff_part.other, /Деивид/);
-  assert.equal(JSON.stringify(v).includes("bracelet-lumen-gold"), false);
+  assert.equal(v.staff_part.viewOnly, true); assert.equal(v.staff_part.other, "Деивид");
+  assert.equal(JSON.stringify(v).includes("bracelet-lumen-gold"), false);   // Деивид's part never reaches Коко's page
 });
 t("not mixed: the order is untouched; no parcel rows yet: the split is computed", () => {
   const only = o([jewel], { shipments: undefined });
   assert.equal(staffViewOfOrder("womens_jewelry", only), only);
-  const noRows = staffViewOfOrder("womens_jewelry", { ...mixed, shipments: undefined });
-  assert.deepEqual(noRows.items.map((i) => i.slug), ["bracelet-lumen-gold"]);
+  const noRows = staffViewOfOrder("koko", { ...mixed, shipments: undefined });
+  assert.deepEqual(noRows.items.map((i) => i.slug), ["bracelet-signature"]);
   assert.equal(noRows.total > 0 && noRows.total < 133, true);
 });
-t("search: phone in any format, name, order ref - on Деивид's view of LR-8PVNBJX5", () => {
-  const v = staffViewOfOrder("womens_jewelry", mixed);
+t("search: phone in any format, name, order ref - on Коко's (cut) view of LR-8PVNBJX5", () => {
+  const v = staffViewOfOrder("koko", mixed);
   for (const q of ["0888806571", "+359888806571", "359888806571", "00359888806571", "0888 806 571", "+359 888 806 571", "088-880-6571", "888806571", "806571",
-    "Гергана", "гергана дончева", "LR-8PVNBJX5", "8pvnbjx5", "lr 8pvnbjx5", "Lumen"])
+    "Гергана", "гергана дончева", "LR-8PVNBJX5", "8pvnbjx5", "lr 8pvnbjx5", "Signature"])
     assert.equal(orderMatches(v, q), true, q);
-  for (const q of ["0888806572", "Signature", "LR-XXXXXXX"]) assert.equal(orderMatches(v, q), false, q);
+  for (const q of ["0888806572", "Lumen", "LR-XXXXXXX"]) assert.equal(orderMatches(v, q), false, q);
   assert.equal(phoneCore("+359 888 806 571"), phoneCore("0888806571"));
 });
 console.log(`\nok: ${n} checks`);

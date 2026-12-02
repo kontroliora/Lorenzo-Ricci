@@ -34,7 +34,7 @@ import { onePlusOneOfOrder } from "@/lib/one-plus-one";
 import type { DupGroup } from "@/lib/duplicate-orders";
 import { DuplicateStrip, DUP_BG, DUP_BORDER } from "./DuplicateStrip";
 import { hasJewelleryLines } from "@/lib/fulfillment-filter";
-import { hasFulfillmentPart } from "@/lib/shipment-split";
+import { hasPartnerPart } from "@/lib/shipment-split";
 import { actionText, actionLine, whoName, shortWhen, isEmailConfirm, EMAIL_CONFIRM_TEXT } from "@/lib/admin-names";
 import { LabelBox } from "./LabelBox";
 import { CallButton, useDialReturn, sofiaHM } from "./CallUi";
@@ -138,7 +138,7 @@ export function OrderCard({
   const lastAttemptMs = order.last_attempt_at
     ? Date.parse(order.last_attempt_at)
     : (attemptTimes.length ? Date.parse(attemptTimes[attemptTimes.length - 1]) : null);
-  const timer = order.status === "new" && !order.excluded_from_stock && !order.staff_part?.viewOnly   // Деивид on a mixed order: Коко calls
+  const timer = order.status === "new" && !order.excluded_from_stock && !order.staff_part?.viewOnly   // Коко on a mixed order: Деивид calls
     ? callTimer(order.call_attempts ?? 0, lastAttemptMs, now)
     : null;
   const isDue = timer?.status === "due";
@@ -168,7 +168,7 @@ export function OrderCard({
   // Card payments: an open card payment (pending_payment) is NOT an order yet - read-only card, no actions.
   const pendingPay = isPendingPayment(order);
   const deadAttempt = isDeadCardAttempt(order);   // card checkout that expired / failed unpaid
-  // Деивид on a MIXED order (owner, 02.12.2026): he sees it (his parcel only) but Коко calls and confirms it - no order-level actions.
+  // Коко on a MIXED order (owner, 02.12.2026): he sees his parcel only; Деивид calls and confirms it - no order-level actions here.
   const staffPart = order.staff_part;
   const viewOnly = !!staffPart?.viewOnly;
   const readOnly = pendingPay || deadAttempt || viewOnly;
@@ -287,8 +287,8 @@ export function OrderCard({
         </div>
       </div>
       {/* Portal: the card's own opacity (a fake order) must not dim the form. */}
-      {/* Деивид (fulfillment, his orders are all new collection): "Създай подобна" offers only the new collection too */}
-      {similarOpen && createPortal(<CreateOrderForm from={order} onClose={() => setSimilarOpen(false)} onlyNewCollection={role === "fulfillment" && !hasFulfillmentPart(order as never)} />, document.body)}
+      {/* Деивид (fulfillment; every order on his board that he works has a new-collection line, a mixed one shown whole): only the new collection */}
+      {similarOpen && createPortal(<CreateOrderForm from={order} onClose={() => setSimilarOpen(false)} onlyNewCollection={role === "fulfillment" && hasPartnerPart(order as never)} />, document.body)}
 
       {/* Некоректен клиент: the red band with the full history + external reports, manual mark, re-check, report */}
       {!excluded && !readOnly && <RiskPanel order={order} risk={risk} role={role} extConfigured={extConfigured} onFocusOrder={onFocusOrder} onNotice={onNotice} />}
@@ -328,7 +328,14 @@ export function OrderCard({
       <div style={{ fontSize: 13, color: "rgba(255,255,255,0.75)", lineHeight: 1.7 }}>
         {staffPart && (
           <div data-testid="staff-mixed-note" style={{ margin: "0 0 6px", padding: "6px 10px", borderRadius: 8, background: "rgba(201,167,245,0.10)", border: "0.5px solid rgba(201,167,245,0.4)", color: "#E9D5FF", fontSize: 12 }}>
-            Смесена поръчка: тук е само твоята пратка и твоят наложен платеж. Другата пратка е на {staffPart.other} и се праща отделно.
+            {staffPart.parts ? (<>
+              <b>Смесена поръчка: потвърди с клиента цялата поръчка.</b> Тръгва в две пратки; в „За изпълнение“ получаваш само своята.
+              {staffPart.parts.map((p) => (
+                <div key={p.who} style={{ marginTop: 3, color: p.mine ? "#E9D5FF" : "rgba(233,213,255,0.7)" }}>
+                  {p.mine ? "Твоята пратка" : `Пратка ${p.who}`}: {p.items} · €{p.amount.toFixed(2)}
+                </div>
+              ))}
+            </>) : <>Смесена поръчка: тук е само твоята пратка и твоят наложен платеж. Другата пратка е на {staffPart.other} и се праща отделно.</>}
           </div>
         )}
         <OrderItemsList items={order.items ?? []} />
@@ -483,7 +490,7 @@ export function OrderCard({
         <div style={{ borderTop: "0.5px solid rgba(255,255,255,0.08)", marginTop: 14, paddingTop: 12 }}>
           <span style={{ color: pendingPay || viewOnly ? "#FAC775" : "rgba(255,255,255,0.45)", fontSize: 12 }}>
             {viewOnly
-              ? `Смесена поръчка: обажда се и потвърждава ${staffPart?.other ?? "Коко"}. Твоята пратка идва в „За изпълнение“, щом поръчката е потвърдена.`
+              ? `${staffPart?.other ?? "Деивид"} звъни: смесената поръчка я потвърждава той. Твоята пратка идва в „За изпълнение“, щом поръчката е потвърдена.`
               : pendingPay
               ? "Клиентът още не е платил - резервирана наличност, изтича автоматично"
               : "Плащането с карта не е завършено - не е поръчка, наличността е върната"}

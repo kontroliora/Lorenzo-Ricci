@@ -35,7 +35,7 @@ const TABS: { key: Tab; label: string; accent: string; fg: string; bg: string }[
 
 function inTab(o: AdminOrder, tab: Tab | "all"): boolean {
   if (tab === "all") return true;
-  // Деивид + a mixed order still to be called: Коко's call - not in his "За обаждане" (it stays in Всички and in the search)
+  // Коко + a mixed order still to be called: Деивид's call - not in his "За обаждане" (it stays in Всички and in the search)
   if (tab === "new" && o.staff_part?.viewOnly) return false;
   // The "Върнати" tab holds both return sub-statuses (returning / restocked) +
   // the legacy value, so returns never vanish after the split.
