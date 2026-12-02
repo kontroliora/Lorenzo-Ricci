@@ -1,3 +1,5 @@
+// mail-policy: internal
+// (internal: e-mails go to Коко / Деивид only, in Bulgarian; no customer ever gets one.)
 // "Задачи за теб" - the server part (owner, 03.12.2026). Reads the shipment guard's stored problems (health_status "_sg:*") and its
 // own memory (health_status "_st:<problem key>", "_stm:<person>" = the Sofia day of his last e-mail), and:
 //   - gives each staff member his open tasks (the red block on top of every panel tab) and the owner all of them;
