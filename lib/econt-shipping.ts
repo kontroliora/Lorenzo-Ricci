@@ -195,7 +195,13 @@ export type LabelResult =
  * one conditional UPDATE of the parcel (none|error|cancelled -> pending while the ORDER is 'confirmed').
  * retryStale: "Създай отново" may take over a 'pending' that has been stuck for > 5 minutes.
  */
+// STOP (owner, 02.12.2026): labels made after 54521ea were still "sender pays" with the full COD. No new label from the panel
+// until the cause is fixed. Lookups, cancels, printing and acceptance keep working.
+const LABELS_STOP_ON: boolean = true;
+export const LABELS_STOPPED = "Създаването на товарителници от панела е спряно временно (проверка на платеца). Направи я в приложението на Еконт: доставката за сметка на получателя, наложен платеж = само стоката (без €5).";
+
 export async function createShipmentLabel(sb: SupabaseClient, shipmentId: number, opts: { retryStale?: boolean } = {}): Promise<LabelResult> {
+  if (LABELS_STOP_ON) return { ok: false, error: LABELS_STOPPED, skipped: true };
   const before = await readShipment(sb, shipmentId).catch(() => null);
   const r = await createShipmentLabelInner(sb, shipmentId, opts);
   // A real failure (not "already has one" / "being made" / "order not confirmed") -> Telegram to the owner, LIVE only (a demo test
@@ -341,6 +347,7 @@ async function createShipmentLabelInner(sb: SupabaseClient, shipmentId: number, 
 
 /** Every parcel of the order (the auto-label on "потвърдена", the bulk button). ok = every parcel has its label. */
 export async function createEcontLabel(sb: SupabaseClient, orderId: number, opts: { retryStale?: boolean } = {}): Promise<LabelResult> {
+  if (LABELS_STOP_ON) return { ok: false, error: LABELS_STOPPED, skipped: true };
   if (labelMode() === "off") return { ok: false, error: "Товарителниците от панела са изключени.", skipped: true };
   const o = await readOrder(sb, orderId);
   if (!o) return { ok: false, error: "Поръчката не е намерена." };
