@@ -67,6 +67,7 @@ const TECH = /[A-Z][A-Z0-9]*_[A-Z0-9_]{3,}|достъп|акаунт|профи�
 export function plainError(raw: string | null | undefined): { text: string; officePick: boolean; manual: boolean } {
   const t = String(raw ?? "");
   const r = (text: string, officePick = false, manual = true) => ({ text, officePick, manual });
+  if (/панелът се обнови/i.test(t)) return r("Товарителницата не излезе: панелът се обнови точно тогава. Натисни „Опитай пак“.", false, false);
   if (/иска от получателя/i.test(t)) return r("Еконт иска такса за доставката от клиента (трябва да плащаме ние). Кажи на Давид.", false, false);
   if (/друг куриер/i.test(t)) return r("Адресът е офис на Спиди (или друг куриер), не на Еконт. Обади се на клиента и избери офис на Еконт.", true);
   if (/може вече да е създадена/i.test(t)) return r("Еконт не отговори: товарителницата може вече да е създадена. Провери в приложението на Еконт, не прави нова.");

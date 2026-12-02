@@ -198,11 +198,21 @@ export type LabelResult =
  * one conditional UPDATE of the parcel (none|error|cancelled -> pending while the ORDER is 'confirmed').
  * retryStale: "Създай отново" may take over a 'pending' that has been stuck for > 5 minutes.
  */
+const AUTO_LABEL_STALE = "Товарителницата не излезе автоматично: панелът се обнови точно тогава. Натисни „Опитай пак“.";
+
 // A label is made only by the NEWEST build (owner, 02.12.2026): an old tab kept making labels with old code (we paid the delivery).
 // opts.clientBuild = the build the browser page was loaded from (lib/build-version.ts); it must be this one too.
 export async function createShipmentLabel(sb: SupabaseClient, shipmentId: number, opts: { retryStale?: boolean; clientBuild?: string | null } = {}): Promise<LabelResult> {
   const stale = await staleBuildBlock(opts.clientBuild);
-  if (stale) return { ok: false, error: stale, skipped: true };
+  if (stale) {
+    // made by the server itself (on "Потвърди", a paid card, the e-mail link) from an old deployment: nobody sees the answer, so the
+    // parcel says it in red with "Опитай пак" (the page reloads onto the new build by itself). A button press shows the message instead.
+    if (opts.clientBuild == null) {
+      await sb.from("order_shipments").update({ econt_label_status: "error", econt_label_error: AUTO_LABEL_STALE })
+        .eq("id", shipmentId).eq("status", "pending").in("econt_label_status", ["none", "error", "cancelled"]);
+    }
+    return { ok: false, error: stale, skipped: true };
+  }
   const before = await readShipment(sb, shipmentId).catch(() => null);
   const r = await createShipmentLabelInner(sb, shipmentId, opts);
   // A real failure (not "already has one" / "being made" / "order not confirmed") -> Telegram to the owner, LIVE only (a demo test
