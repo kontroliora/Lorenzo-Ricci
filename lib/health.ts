@@ -5,14 +5,14 @@ import { RO_STORE_ENABLED } from "@/lib/ro-store";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { getStripe } from "@/lib/stripe";
 import { products } from "@/lib/products";
-import { computeAdPerformance, fetchAdMeta, fetchOrders, RULE_DAYS } from "@/lib/ad-performance";
+import { computeAdPerformance, fetchAdMeta, fetchOrders } from "@/lib/ad-performance";
 import { periodRange, sofiaHour, sofiaDay } from "@/lib/sofia-time";
 import { imageUrl } from "@/lib/image-loader";
 import IMAGE_WIDTHS from "@/lib/image-widths.json";
 import { findSchemaProblems } from "@/lib/schema-check";
+import { DIGEST_QUEUE_PREFIX } from "@/lib/notify-digest";
 
 const SITE = "https://www.lorenzo-ricci.com";
-export const ALERT_EVERY_MS = 60 * 60_000;      // one Telegram message per problem per hour at most
 
 export type Check = { key: string; ok: boolean; title: string; detail?: string; unknown?: boolean };
 /** A check that did not run this time (it runs less often than every 15 min): its last stored state is kept as it is. */
@@ -133,6 +133,38 @@ function sixDayHoursAgo(now = new Date()): Date {
   return new Date(t);
 }
 
+
+const STOP_ZERO_X = 2, STOP_CPA_X = 1.3, STOP_MIN_SPEND7 = 50, AOV_SHARE = 0.22, MIN_ORDERS_FOR_AOV = 10;
+async function adStopRule(sb: SupabaseClient): Promise<Check[]> {
+  const today = periodRange("today");
+  const perfOf = (k: "7d" | "30d") => { const r = periodRange(k); return computeAdPerformance(sb, { since: r.sinceDay, until: r.untilDay, startISO: r.startISO, endISO: r.endISO, today: r.untilDay, todayStartISO: today.startISO, market: "all" }); };
+  const [p30, p7] = await Promise.all([perfOf("30d"), perfOf("7d")]);
+  const camp = new Map<string, { name: string; value: number; buys: number }>();
+  for (const a of p30.ads) {
+    const c = camp.get(a.campaign_id) ?? { name: a.campaign_name, value: 0, buys: 0 };
+    c.value += a.metaValue; c.buys += a.metaPurchases; camp.set(a.campaign_id, c);
+  }
+  const targetOf = (cid: string) => {
+    const c = camp.get(cid);
+    if (c && c.buys >= MIN_ORDERS_FOR_AOV && c.value > 0) return Math.round((c.value / c.buys) * AOV_SHARE * 100) / 100;
+    return /часовн|watch|chrono/i.test(c?.name ?? "") ? 20 : 25;
+  };
+  const by7 = new Map(p7.ads.map((a) => [a.ad_id, a]));
+  const out: Check[] = [];
+  for (const a of p30.ads) {
+    if (a.status !== "ACTIVE") continue;
+    const t = targetOf(a.campaign_id);
+    const a7 = by7.get(a.ad_id);
+    const sp7 = a7?.spend ?? 0, o7 = a7?.metaPurchases ?? 0;
+    const cpa7 = o7 > 0 ? sp7 / o7 : Infinity;
+    let why: string | null = null;
+    if (a.metaPurchases === 0 && a.spend >= STOP_ZERO_X * t) why = `€${a.spend.toFixed(2)} за 30 дни без покупка (праг €${(STOP_ZERO_X * t).toFixed(2)} = 2× цел €${t.toFixed(2)})`;
+    else if (sp7 >= STOP_MIN_SPEND7 && cpa7 > STOP_CPA_X * t) why = `7 дни: €${sp7.toFixed(2)} за ${o7} ${o7 === 1 ? "покупка" : "покупки"}${o7 ? ` = €${cpa7.toFixed(2)} на покупка` : ""} (праг €${(STOP_CPA_X * t).toFixed(2)} = 1,3× цел €${t.toFixed(2)})`;
+    if (why) out.push({ key: `ad_rule:${a.ad_id}`, ok: false, title: `Спри рекламата „${a.ad_name}"`, detail: `${a.campaign_name} · ${why}` });
+  }
+  return out;
+}
+
 async function checkAds(sb: SupabaseClient): Promise<Check[]> {
   const out: Check[] = [];
   const metas = await fetchAdMeta(sb);
@@ -146,12 +178,11 @@ async function checkAds(sb: SupabaseClient): Promise<Check[]> {
   const ageH = perf.lastSync ? (Date.now() - Date.parse(perf.lastSync)) / 3_600_000 : null;
   out.push({ key: "meta_sync", ok: ageH == null || ageH < 3, title: "Meta данните не се обновяват", detail: ageH == null ? undefined : `последно преди ${ageH.toFixed(1)} ч` });
 
-  // The playbook rule (lib/ad-performance.ts, 3-day view): an active ad, 3+ days old, with €50+ and 0 orders or > €35 per order
-  // over the last 3 days - one problem per ad. The ROAS tab paints the same ads red.
-  for (const ad of perf.ads) {
-    if (ad.red.length && ad.status === "ACTIVE")
-      out.push({ key: `ad_rule:${ad.ad_id}`, ok: false, title: `Реклама „${ad.ad_name}": ${ad.red.join(" · ")}`, detail: `${ad.campaign_name} · ${ad.market.toUpperCase()} · €${ad.spend3.toFixed(2)} / ${ad.orders3} поръчки за ${RULE_DAYS} дни${ad.basis === "meta" ? " · поръчки по Meta (рекламата няма UTM)" : ""}` });
-  }
+  // The owner's stop rule (03.12.2026, same as ads-audit/analyze.py): target per campaign = 0.22 × its average order over 30 days
+  // (Meta purchases; under 10 purchases: €25 jewellery / €20 watches). An ACTIVE ad is "stop" when it spent 2× target in 30 days
+  // with 0 purchases, OR €50+ in 7 days at more than 1.3× target per purchase (0 purchases = infinite). One problem per ad; it is
+  // sent once a day, in the 18:00 summary. (The ROAS tab's red cells keep the 3-day view.)
+  for (const s of await adStopRule(sb)) out.push(s);
 
   // Sold-out product with an active ad.
   const soldOut = new Set(products.filter((p) => !p.inStock).map((p) => p.slug));
@@ -360,7 +391,17 @@ export { sendTelegram };
 
 type Row = { key: string; ok: boolean; title: string; detail: string | null; since: string | null; checked_at: string; last_alerted_at: string | null };
 
-/** Run the checks, store them, send Telegram for problems not alerted in the last hour (+ one "решено" when a problem clears). */
+// Owner's notification plan (03.12.2026). AT ONCE (Telegram): the shop, checkout, payments, Econt, e-mail sending and the database
+// cannot work - once when it starts, again only if still broken 24 h later (no hourly repeats). Everything else (ads, sold-out
+// product with an ad, no orders for 6 h, JS errors, bounced e-mails, Meta data, images, label errors, repeat orders) goes into ONE
+// summary at 09:00 and 18:00 Sofia; the ads only at 18:00 (once a day per ad). No "Решено" messages: a fixed problem just stops.
+const NOW_KEYS = new Set(["site", "checkout", "price_409", "failed_orders", "server_errors", "stripe_webhook", "econt", "synthetic", "resend_api", "db_schema"]);
+export const isImmediate = (key: string) => NOW_KEYS.has(key) || key.startsWith("cerr_co:");
+export const REPEAT_NOW_MS = 24 * 60 * 60_000;
+const DIGEST_HOURS = [9, 18];
+const DIGEST_MARK = "_health_digest";
+
+/** Run the checks, store them; Telegram: the urgent ones at once, the rest in the 09:00 / 18:00 summary. */
 export async function runHealth(sb: SupabaseClient, opts: { extra?: Check[]; source?: string } = {}) {
   const ran = await runChecks(sb);
   const checks = [...ran.checks, ...(opts.extra ?? [])];
@@ -371,15 +412,13 @@ export async function runHealth(sb: SupabaseClient, opts: { extra?: Check[]; sou
 
   const rows: Row[] = [];
   const due: Check[] = [];
-  const resolved: Row[] = [];
   const seen = new Set<string>();
   for (const c of checks) {
     seen.add(c.key);
     const b = before.get(c.key);
     const wasBad = b && !b.ok;
-    const alertDue = !c.ok && (!b?.last_alerted_at || Date.now() - Date.parse(b.last_alerted_at) >= ALERT_EVERY_MS - 60_000);
+    const alertDue = !c.ok && !c.unknown && isImmediate(c.key) && (!b?.last_alerted_at || Date.now() - Date.parse(b.last_alerted_at) >= REPEAT_NOW_MS - 60_000);
     if (alertDue) due.push(c);
-    if (c.ok && wasBad && b.last_alerted_at) resolved.push(b);
     rows.push({
       key: c.key, ok: c.ok, title: c.title, detail: c.unknown ? `не е проверено: ${c.detail ?? ""}` : c.detail ?? null,
       since: c.ok ? null : (wasBad ? b!.since : nowISO), checked_at: nowISO,
@@ -390,7 +429,6 @@ export async function runHealth(sb: SupabaseClient, opts: { extra?: Check[]; sou
   for (const b of before.values()) {
     // Skipped this run (runs less often) or an internal marker ('_run', '_img_check', '_meta_backfill'): left exactly as stored.
     if (seen.has(b.key) || ran.keep.has(b.key) || b.key.startsWith("_")) continue;
-    if (!b.ok && b.last_alerted_at) resolved.push(b);
     rows.push({ ...b, ok: true, since: null, checked_at: nowISO, last_alerted_at: null });
   }
   // Run history: this run in '_run', the one before in '_run_prev' (detail = short JSON summary), so "the last 2 runs" can be shown.
@@ -400,20 +438,38 @@ export async function runHealth(sb: SupabaseClient, opts: { extra?: Check[]; sou
   rows.push({ key: "_run", ok: true, title: "last run", detail: summary, since: null, checked_at: nowISO, last_alerted_at: null });
 
   let telegram: { ok: boolean; error?: string } | null = null;
-  if (due.length || resolved.length) {
-    const lines: string[] = [];
-    if (due.length) {
-      lines.push(`🔴 <b>Lorenzo Ricci: ${due.length} ${due.length === 1 ? "проблем" : "проблема"}</b>`);
-      for (const c of due) lines.push(`• ${esc(c.title)}${c.detail ? `\n   <i>${esc(c.detail)}</i>` : ""}`);
-    }
-    if (resolved.length) {
-      if (lines.length) lines.push("");
-      lines.push(`✅ <b>Решено</b>`);
-      for (const r of resolved) lines.push(`• ${esc(r.title)}`);
-    }
+  if (due.length) {
+    const lines: string[] = [`🔴 <b>Lorenzo Ricci: ${due.length} ${due.length === 1 ? "спешен проблем" : "спешни проблема"}</b>`];
+    for (const c of due) lines.push(`• ${esc(c.title)}${c.detail ? `\n   <i>${esc(c.detail)}</i>` : ""}`);
     lines.push(`\n${SITE}/lr-panel-v8m3q/orders`);
     telegram = await sendTelegram(lines.join("\n"));
     if (!telegram.ok) for (const r of rows) if (due.some((d) => d.key === r.key)) r.last_alerted_at = before.get(r.key)?.last_alerted_at ?? null; // retry next run
+  }
+
+  // The 09:00 / 18:00 summary, once per slot (marker row: "<day> <hour>"), on the first run inside that hour.
+  let digest: { sent: number; ok: boolean } | null = null;
+  const hour = sofiaHour();
+  const slot = `${sofiaDay()} ${hour}`;
+  if (DIGEST_HOURS.includes(hour) && before.get(DIGEST_MARK)?.detail !== slot) {
+    const queued = [...before.values()].filter((r) => r.key.startsWith(DIGEST_QUEUE_PREFIX));
+    const open = checks.filter((c) => !c.ok && !c.unknown && !isImmediate(c.key) && (hour === 18 || !c.key.startsWith("ad_rule:")));
+    const lines: string[] = [];
+    for (const c of open) lines.push(`• ${esc(c.title)}${c.detail ? `\n   <i>${esc(c.detail)}</i>` : ""}`);
+    for (const q of queued as { key: string; detail: string | null }[]) if (q.detail) lines.push(`• ${q.detail}`);
+    let ok = true;
+    if (lines.length) {
+      const head = `📋 <b>Lorenzo Ricci: обобщение ${hour === 9 ? "09:00" : "18:00"}</b> (${lines.length})`;
+      const parts: string[] = []; let cur = head;
+      for (const l of lines) { if ((cur + "\n" + l).length > 3800) { parts.push(cur); cur = "(продължение)"; } cur += "\n" + l; }
+      parts.push(`${cur}\n\n${SITE}/lr-panel-v8m3q/orders`);
+      for (const m of parts.slice(0, 4)) { const r = await sendTelegram(m); ok = ok && r.ok; }
+    }
+    if (ok) {
+      rows.push({ key: DIGEST_MARK, ok: true, title: "last summary", detail: slot, since: null, checked_at: nowISO, last_alerted_at: null });
+      const done = (queued as { key: string }[]).map((q) => q.key);
+      if (done.length) await sb.from("health_status").delete().in("key", done);
+    }
+    digest = { sent: lines.length, ok };
   }
 
   const up = await sb.from("health_status").upsert(rows, { onConflict: "key" });
@@ -421,5 +477,5 @@ export async function runHealth(sb: SupabaseClient, opts: { extra?: Check[]; sou
   // Cleared per-ad rows are dropped so the table stays small.
   await sb.from("health_status").delete().eq("ok", true).or("key.like.ad_zero:*,key.like.ad_rule:*,key.like.cerr:*,key.like.cerr_co:*,key.like.soldout:*,key.like.check:*,key.like.test:*");
 
-  return { checks: checks.length, problems: checks.filter((c) => !c.ok).map((c) => c.key), alerted: due.map((c) => c.key), resolved: resolved.map((r) => r.key), telegram, day: sofiaDay() };
+  return { checks: checks.length, problems: checks.filter((c) => !c.ok).map((c) => c.key), alerted: due.map((c) => c.key), digest, telegram, day: sofiaDay() };
 }

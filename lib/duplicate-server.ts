@@ -1,7 +1,6 @@
 // Server side of the repeat-order feature: the checkout guard and the alert to the team. Pure logic lives in lib/duplicate-orders.ts.
 import { supabaseAdmin } from "@/lib/supabase-admin";
-import { sendTelegram } from "@/lib/telegram";
-import { sendAdminEmail } from "@/lib/order-notify";
+import { queueDigest } from "@/lib/notify-digest";
 import { SITE_URL } from "@/lib/site";
 import { buildDuplicateGroups, findRecentSameProduct, DUP_WINDOW_HOURS, DUP_WINDOW_MS, type DupOrder } from "@/lib/duplicate-orders";
 
@@ -54,14 +53,9 @@ export async function notifyDuplicateOrder(orderRef: string): Promise<"telegram"
       `⚠ <b>Повторна поръчка #${esc(String(me.order_ref ?? me.id))}</b> от ${esc(String(me.name ?? "—"))} (${esc(String(me.phone ?? "—"))}).\n` +
       `Има още ${others.length} ${others.length === 1 ? "поръчка" : "поръчки"} за ${DUP_WINDOW_HOURS}ч: ${esc(refs)}.` +
       `${group.sameProducts ? "\nЕДНАКВИ ПРОДУКТИ." : ""}\n${PANEL_URL}`;
-    const tg = await sendTelegram(text);
-    if (tg.ok) return "telegram";
-    console.warn("[duplicate] Telegram not sent, using e-mail:", tg.error);
-    await sendAdminEmail(
-      `⚠ Повторна поръчка #${me.order_ref ?? me.id} - ${me.name ?? ""}`,
-      `<p style="font-family:Arial,sans-serif;font-size:15px;line-height:1.5">${text.replace(/\n/g, "<br>").replace(PANEL_URL, `<a href="${PANEL_URL}">${PANEL_URL}</a>`)}</p>`,
-    );
-    return "email";
+    // owner 03.12.2026: repeat orders go into the 09:00 / 18:00 summary (lib/notify-digest.ts), not one Telegram each
+    await queueDigest(supabaseAdmin(), `dup:${me.order_ref ?? me.id}`, text);
+    return "telegram";
   } catch (e) {
     console.error("[duplicate] alert failed:", e instanceof Error ? e.message : e);
     return "failed";

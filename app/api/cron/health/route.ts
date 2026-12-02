@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase-admin";
-import { runHealth, sendTelegram } from "@/lib/health";
+import { runHealth } from "@/lib/health";
 import { syncMeta } from "@/lib/meta-ads";
 import { cronAuthorized, opsAuthorized } from "@/lib/cron-auth";
 
@@ -43,16 +43,12 @@ export async function GET(req: NextRequest) {
     catch (e) { meta = { error: e instanceof Error ? e.message : String(e) }; }
     if (backfill && !("error" in meta)) {
       await sb.from("health_status").upsert({ key: "_meta_backfill", ok: true, title: "meta backfill 30d", detail: JSON.stringify(meta).slice(0, 300), checked_at: new Date().toISOString() }, { onConflict: "key" });
-      if (!first) await sendTelegram(`📊 <b>Lorenzo Ricci</b>: Meta историята е изтеглена: ${meta.ads} реклами, ${meta.rows} реда за ${meta.since} – ${meta.until}, €${meta.spend.toFixed(2)} разход.`);
     }
     // A failing Meta pull is a problem of its own (bar + Telegram), with Meta's error message.
     const metaCheck = { key: "meta_api", ok: !("error" in meta), title: "Meta синхронизацията не работи", detail: "error" in meta ? meta.error.slice(0, 200) : undefined };
     const r = await runHealth(sb, { extra: [metaCheck], source: req.headers.get("user-agent")?.includes("vercel-cron") ? "vercel-cron" : "manual" });
     console.log("[health]", JSON.stringify({ meta, ...r }));
-    if (first) {
-      const m = "error" in meta ? `Meta: грешка (${meta.error.slice(0, 120)})` : `Meta: ${meta.ads} реклами, ${meta.rows} реда за ${meta.since} – ${meta.until}, €${meta.spend.toFixed(2)} разход`;
-      await sendTelegram(`📊 <b>Lorenzo Ricci</b>: първата проверка мина, данните са в панела.\n${m}\nПроверки: ${r.checks}, проблеми: ${r.problems.length}${r.problems.length ? ` (${r.problems.join(", ")})` : ""}`);
-    }
+    // owner 03.12.2026: no "first check" / "Meta history pulled" messages any more (only problems reach Telegram)
     return NextResponse.json({ ok: true, meta, ...r });
   } catch (e) {
     console.error("[health] failed:", e);

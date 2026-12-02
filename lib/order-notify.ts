@@ -329,12 +329,16 @@ function adminRecipients(): string[] {
   return ADMIN_RECIPIENTS;
 }
 
-export async function sendAdminEmail(subject: string, html: string): Promise<void> {
+// The e-mail for EVERY new order (owner 03.12.2026): not to the owner (sodolos3) any more - info@ and pavelserbezov03 only.
+// Every other team e-mail (failed save, card paid, payment problems) still goes to all three.
+export const NEW_ORDER_RECIPIENTS = ADMIN_RECIPIENTS.filter((r) => r !== "sodolos3@gmail.com");
+
+export async function sendAdminEmail(subject: string, html: string, to: string[] = adminRecipients()): Promise<void> {
   const resend = getResend();
   if (!resend) return;
   const { error } = await resend.emails.send({
     from:    "Lorenzo Ricci Orders <orders@lorenzo-ricci.com>",
-    to:      adminRecipients(),
+    to,
     subject,
     html,
   });

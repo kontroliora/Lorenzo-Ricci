@@ -6,7 +6,7 @@ import { insertOrderResilient } from "@/lib/order-insert";
 import { checkCustomer } from "@/lib/nekorekten";
 import { langOf, mayEmail } from "@/lib/mail-policy";
 import { supabase } from "@/lib/supabase";
-import { buildAdminEmail, buildCustomerEmail, customerSubjects, sendAdminEmail, sendCustomerEmail, sendCapiPurchase, type CapiContext } from "@/lib/order-notify";
+import { buildAdminEmail, buildCustomerEmail, customerSubjects, sendAdminEmail, NEW_ORDER_RECIPIENTS, sendCustomerEmail, sendCapiPurchase, type CapiContext } from "@/lib/order-notify";
 import { notifyPartnerOnce } from "@/lib/partner/email";
 import { notifyKoko } from "@/lib/koko/email";
 import { checkCheckoutDuplicate, notifyDuplicateOrder } from "@/lib/duplicate-server";
@@ -516,7 +516,7 @@ export async function POST(req: NextRequest) {
     // (which made the browser retry and, before the same-reference guard, could create a second order).
     const subject = `✅ Нова поръчка - ${customerName}`;
     after(() => Promise.allSettled([
-      sendAdminEmail(subject, buildAdminEmail(savedOrder)),
+      sendAdminEmail(subject, buildAdminEmail(savedOrder), NEW_ORDER_RECIPIENTS),
       // The customer's confirmation is the BULGARIAN template: it only goes to a Bulgarian recipient (a Romanian order has its own
       // route, /api/order-ro, with a Romanian e-mail). Never a Bulgarian text to a Romanian.
       ...(customerAddress && mayEmail("order_confirmation", langOf({ order_ref: String(order.orderRef ?? "") }), "bg")

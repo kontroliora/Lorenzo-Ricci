@@ -23,6 +23,7 @@
 //    A confirmed order that cannot get a label (no phone, card money missing...) gets the reason on its parcel, not a silent skip.
 //    LIVE only: a new label error, or a cancelled order whose parcel Econt already took, is a Telegram line to the owner.
 
+import { queueDigest } from "./notify-digest";
 import { staleBuildBlock } from "./latest-build";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { getEcontAuth, getRawStatuses } from "./econt";
@@ -226,13 +227,16 @@ export async function createShipmentLabel(sb: SupabaseClient, shipmentId: number
 const escHtml = (t: string) => t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
 /** One Telegram line about a parcel's label (owner only; never throws, never blocks). */
-async function alertLabelProblem(sb: SupabaseClient, shipmentId: number, title: string, reason: string): Promise<void> {
+async function alertLabelProblem(sb: SupabaseClient, shipmentId: number, title: string, reason: string, now = false): Promise<void> {
   try {
     const s = await readShipment(sb, shipmentId);
     const o = s ? await readOrder(sb, s.order_id) : null;
     const ref = o?.order_ref ?? (s ? `#${s.order_id}` : `пратка ${shipmentId}`);
     const part = s?.mixed ? (s.ship_group === "partner" ? " (пратка Деивид)" : " (пратка Коко)") : "";
-    const r = await sendTelegram(`⚠️ <b>${escHtml(title)}</b> · ${escHtml(ref)}${part}\n${escHtml(reason)}`);
+    const text = `⚠️ <b>${escHtml(title)}</b> · ${escHtml(ref)}${part}\n${escHtml(reason)}`;
+    // owner 03.12.2026: a label that could not be made waits for the 09:00 / 18:00 summary; money / shipped-by-mistake goes at once
+    if (!now) { await queueDigest(sb, `label:${shipmentId}`, text); return; }
+    const r = await sendTelegram(text);
     if (!r.ok) console.warn("[econt-shipping] telegram:", r.error);
   } catch (e) { console.warn("[econt-shipping] telegram failed:", e instanceof Error ? e.message : e); }
 }
@@ -298,7 +302,7 @@ async function createShipmentLabelInner(sb: SupabaseClient, shipmentId: number, 
     const payer = payerProblem(checked, ord.source_site, codAmountOf(parcel), parcel.receiver_pays !== false);
     if (payer) {
       await setShipError(sb, shipmentId, payer);
-      if (labelMode() === "live") await alertLabelProblem(sb, shipmentId, "Еконт: грешен платец на доставката", payer).catch(() => null);
+      if (labelMode() === "live") await alertLabelProblem(sb, shipmentId, "Еконт: грешен платец на доставката", payer, true).catch(() => null);
       return { ok: false, error: payer };
     }
     let made: LabelAnswer;
@@ -514,7 +518,7 @@ export async function cancelShipmentLabel(sb: SupabaseClient, shipmentId: number
     if (accepted) {
       const t = `Пратката е тръгнала (${num} вече е приета от Еконт): не може да се анулира оттук. Обади се на Еконт да я спрат.`;
       await sb.from("order_shipments").update({ econt_label_error: t }).eq("id", shipmentId);
-      if (labelMode() === "live") await alertLabelProblem(sb, shipmentId, "Отказана поръчка, но пратката е тръгнала", t);
+      if (labelMode() === "live") await alertLabelProblem(sb, shipmentId, "Отказана поръчка, но пратката е тръгнала", t, true);
       return { ok: false, message: t, state: "accepted" };
     }
     const del = await deleteInEcont(account, num);
