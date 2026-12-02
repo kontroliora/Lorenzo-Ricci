@@ -233,6 +233,8 @@ export function findProblems(inp: GuardInput): Problem[] {
     const sum = Math.round(uniq.reduce((a, w) => a + w.cod, 0) * 100) / 100;
     const total = Number(o.total) || 0, goods = Math.max(0, total - (Number(o.shipping_cost) || 0));
     if (Math.min(Math.abs(sum - total), Math.abs(sum - goods)) <= COD_TOLERANCE) continue;
+    // free-delivery order (no fee, up to 01.12): each part €4-5 under is accepted (owner, 02.12.2026) -> the sum €8-10 under
+    if (!(Number(o.shipping_cost) > 0) && total - sum >= 7 && total - sum <= 11) continue;
     const finished = uniq.every((w) => inp.statuses.get(w.awb)?.finished === true);
     const nums = uniq.map((w) => w.awb).sort();
     add({ key: `1:o:${id}`, check: 1, urgent: !finished, sig: `${nums.join(",")}/${sum}`, ...base(o), who: "Коко и Деивид", awb: nums[0],

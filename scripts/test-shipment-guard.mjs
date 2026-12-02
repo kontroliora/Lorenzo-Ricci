@@ -53,6 +53,8 @@ console.log("checks:");
   const st = { "1000000000003": acc(), "1000000000004": acc() };
   ok(run({ orders: [o], parcels, waybills: [wb("1000000000003", o, { cod: 74 }), wb("1000000000004", o, { cod: 104 })], statuses: st }).length === 0, "1: mixed: 74 + 104 = 178 = total − €5 -> fine");
   ok(run({ orders: [o], parcels, waybills: [wb("1000000000003", o, { cod: 79 }), wb("1000000000004", o, { cod: 104 })], statuses: st }).length === 0, "1: mixed: 79 + 104 = 183 = total -> fine");
+  const free = order({ items: [...watch, ...jewel], total: 133, shipping_cost: 0, status: "shipped" });
+  ok(!run({ orders: [free], waybills: [wb("1000000000080", free, { cod: 19 }), wb("1000000000081", free, { cod: 105 })], statuses: { "1000000000080": acc(), "1000000000081": acc() } }).some((p) => p.check === 1), "1: free-delivery mixed order, both parts €4-5 under (124 of 133) -> accepted");
   const bad = run({ orders: [o], parcels, waybills: [wb("1000000000003", o, { cod: 74 }), wb("1000000000004", o, { cod: 150 })], statuses: st });
   ok(bad.length === 1 && bad[0].check === 1 && bad[0].urgent && bad[0].who === "Коко и Деивид", "1: mixed: 74 + 150 ≠ 178/183 -> urgent");
   // pre-split order: ONE fulfillment parcel holding the whole total, Коко's waybill = his part only -> not an error by itself
