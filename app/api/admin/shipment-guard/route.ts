@@ -7,7 +7,7 @@ import { runShipmentGuard } from "@/lib/shipment-guard-server";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-export const maxDuration = 120;
+export const maxDuration = 300;
 
 export async function GET(req: NextRequest) {
   const me = await getAdminSession().catch(() => null);

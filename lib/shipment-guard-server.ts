@@ -21,26 +21,44 @@ async function econtWaybills(now: number): Promise<GuardWaybill[]> {
   const auth = getEcontAuth("lorenzo-ricci");
   if (!auth.available) throw new Error("ECONT_USER / ECONT_PASS не са зададени");
   const day = (ms: number) => new Date(ms).toISOString().slice(0, 10);
-  const out: GuardWaybill[] = [];
-  for (let page = 1; page <= 40; page++) {
-    const r = await fetch(`${BASE}.getMyAWB.json`, {
-      method: "POST", headers: { "Content-Type": "application/json", Authorization: auth.header },
-      body: JSON.stringify({ dateFrom: day(now - GUARD_DAYS * D), dateTo: day(now + D), page, side: "sender" }),
-      cache: "no-store", signal: AbortSignal.timeout(25_000),
-    });
-    const d = (await r.json().catch(() => null)) as { results?: Record<string, unknown>[]; totalPages?: number; type?: string; message?: string } | null;
-    if (!r.ok || !d || (typeof d.type === "string" && /^Ex/.test(d.type))) throw new Error(`Еконт getMyAWB стр. ${page}: ${r.status} ${String(d?.message ?? d?.type ?? "").slice(0, 160)}`);
-    for (const x of d.results ?? []) {
-      const awb = digits(x.shipmentNumber);
-      if (!awb) continue;
-      out.push({
-        awb, phone: String(x.receiverPhone ?? ""), name: x.receiverName == null ? null : String(x.receiverName),
-        cod: Number(x.cdAmount ?? 0) || 0, createdMs: Number(x.createdDate ?? 0) || 0, statusText: String(x.status ?? ""),
-      });
+  // 14 days in one call timed out (25 s, 02.12.2026): asked one day at a time (dateFrom = that day, dateTo = the next; the overlap is
+  // removed by number), 4 days at once, each call tried twice.
+  const page1 = async (from: string, to: string, page: number) => {
+    let last = "";
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const r = await fetch(`${BASE}.getMyAWB.json`, {
+          method: "POST", headers: { "Content-Type": "application/json", Authorization: auth.header },
+          body: JSON.stringify({ dateFrom: from, dateTo: to, page, side: "sender" }), cache: "no-store", signal: AbortSignal.timeout(40_000),
+        });
+        const d = (await r.json().catch(() => null)) as { results?: Record<string, unknown>[]; totalPages?: number; type?: string; message?: string } | null;
+        if (r.ok && d && !(typeof d.type === "string" && /^Ex/.test(d.type))) return d;
+        last = `${r.status} ${String(d?.message ?? d?.type ?? "").slice(0, 160)}`;
+      } catch (e) { last = e instanceof Error ? e.message : String(e); }
     }
-    if (page >= (Number(d.totalPages) || 1)) break;
+    throw new Error(`Еконт getMyAWB ${from} стр. ${page}: ${last}`);
+  };
+  const days: string[] = [];
+  for (let t = now - GUARD_DAYS * D; t <= now; t += D) days.push(day(t));
+  const byAwb = new Map<string, GuardWaybill>();
+  for (let i = 0; i < days.length; i += 4) {
+    await Promise.all(days.slice(i, i + 4).map(async (from) => {
+      const to = day(Date.parse(`${from}T12:00:00Z`) + D);
+      for (let page = 1; page <= 40; page++) {
+        const d = await page1(from, to, page);
+        for (const x of d.results ?? []) {
+          const awb = digits(x.shipmentNumber);
+          if (!awb) continue;
+          byAwb.set(awb, {
+            awb, phone: String(x.receiverPhone ?? ""), name: x.receiverName == null ? null : String(x.receiverName),
+            cod: Number(x.cdAmount ?? 0) || 0, createdMs: Number(x.createdDate ?? 0) || 0, statusText: String(x.status ?? ""),
+          });
+        }
+        if (page >= (Number(d.totalPages) || 1)) break;
+      }
+    }));
   }
-  return out;
+  return [...byAwb.values()];
 }
 
 const toStatus = (raw: RawStatus): GuardStatus => {

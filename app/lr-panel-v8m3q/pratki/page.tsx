@@ -9,7 +9,7 @@ import { GuardList, type GuardItem } from "./GuardList";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
-export const maxDuration = 120;   // "Провери сега" asks Econt
+export const maxDuration = 300;   // "Провери сега" asks Econt
 
 // "Пазач на пратките" (owner, 02.12.2026): the same list the owner gets on Telegram. Owner only (Коко / Деивид never reach this page:
 // the middleware keeps fulfillment on Поръчки, and this check is the second lock).
