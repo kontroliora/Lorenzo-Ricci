@@ -29,9 +29,9 @@ export async function adminShipList(asked?: ShipGroup) {
   const sb = await adminDb();
   return { rows: await listShipToday(sb, sc.group), sender: await shipSender(sb, sc.group) };
 }
-export async function adminShipCreate(asked: ShipGroup | undefined, id: number, retry: boolean) {
+export async function adminShipCreate(asked: ShipGroup | undefined, id: number, retry: boolean, clientBuild?: string) {
   const sc = await scope(asked); if (!sc) return NO;
-  return shipCreate(await adminDb(), sc.group, id, sc.who, retry);
+  return shipCreate(await adminDb(), sc.group, id, sc.who, retry, clientBuild);
 }
 export async function adminShipSetOffice(asked: ShipGroup | undefined, id: number, code: string) {
   const sc = await scope(asked); if (!sc) return NO;

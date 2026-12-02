@@ -26,9 +26,9 @@ export async function partnerShipList() {
   const sb = supabaseAdmin();
   return { rows: await listShipToday(sb, GROUP), sender: await shipSender(sb, GROUP) };
 }
-export async function partnerShipCreate(id: number, retry: boolean) {
+export async function partnerShipCreate(id: number, retry: boolean, clientBuild?: string) {
   const w = await who(); if (!w) return NO;
-  return shipCreate(supabaseAdmin(), GROUP, id, w, retry);
+  return shipCreate(supabaseAdmin(), GROUP, id, w, retry, clientBuild);
 }
 export async function partnerShipSetOffice(id: number, code: string) {
   const w = await who(); if (!w) return NO;

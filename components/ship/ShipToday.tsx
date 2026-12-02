@@ -2,13 +2,14 @@
 // "За пращане днес" (owner, 01.12.2026): the whole working screen of Коко and Деивид, phone first. Three big buttons, one under
 // the other, then the parcels (oldest first). It knows nothing of groups or roles: the page hands it server actions that are
 // already scoped to the signed-in person (lib/ship-today.ts). Nothing is stored in the browser.
+import { BUILD_ID } from "@/lib/build-version";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ShipRow, ShipSender } from "@/lib/ship-today";
 
 type Msg = { ok: boolean; message: string };
 export type ShipApi = {
   list: () => Promise<{ rows: ShipRow[]; sender: ShipSender }>;
-  create: (id: number, retry: boolean) => Promise<Msg>;
+  create: (id: number, retry: boolean, clientBuild?: string) => Promise<Msg>;
   setOffice: (id: number, code: string) => Promise<Msg>;
   /** "Въведи номер на товарителница ръчно": checked in Econt, saved on the parcel; confirm = differs, needs an explicit "yes". */
   manual?: (id: number, number: string, confirmed: boolean) => Promise<Msg & { confirm?: boolean }>;
@@ -67,7 +68,7 @@ export function ShipToday({ api, initial, footer, afterSteps, owner = false, emb
     let ok = 0, bad = 0;
     for (let i = 0; i < toCreate.length; i++) {
       setBusy(`Създавам ${i + 1} от ${toCreate.length}…`);
-      const r = await api.create(toCreate[i].id, toCreate[i].state === "error");
+      const r = await api.create(toCreate[i].id, toCreate[i].state === "error", BUILD_ID);
       if (r.ok) ok++; else bad++;
     }
     setNote({ ok: bad === 0, message: bad ? `Готово: ${ok} създадени, ${bad} с грешка (виж червените по-долу).` : `Готово: ${ok} създадени.` });
@@ -193,7 +194,7 @@ function Parcel({ r, api, disabled, run, printErr, onPrint }: { r: ShipRow; api:
   useEffect(() => { if (r.officePick && !offices) api.offices(r.city).then(setOffices).catch(() => setOffices([])); }, [r.officePick, r.city, offices, api]);
   const red = r.state === "error";
   const retry = () => run("Опитвам пак…", async () => {
-    const res = r.officePick ? await api.setOffice(r.id, office) : await api.create(r.id, true);
+    const res = r.officePick ? await api.setOffice(r.id, office) : await api.create(r.id, true, BUILD_ID);
     setMsg(res.ok ? "" : res.message);
   });
 

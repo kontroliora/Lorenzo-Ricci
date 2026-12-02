@@ -2,6 +2,10 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  // The build every panel page and server action knows (lib/build-version.ts): the commit on Vercel, a timestamp locally.
+  env: {
+    NEXT_PUBLIC_BUILD_ID: (process.env.VERCEL_GIT_COMMIT_SHA || "").slice(0, 12) || `local-${Date.now()}`,
+  },
   images: {
     // No Vercel image optimiser (its quota ran out on 05.10.2026: /_next/image answered 402 and photos stayed blank). Instead
     // every photo has pre-made resized copies (scripts/make-image-variants.mjs, run before each build) and this loader points

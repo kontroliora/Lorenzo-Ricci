@@ -154,11 +154,11 @@ const NOT_YOURS = "Тази пратка не е в твоя списък.";
 const partTag = (s: ShipmentRow) => (s.mixed ? (s.ship_group === "partner" ? " (пратка Деивид)" : " (пратка Коко)") : "");
 
 /** Create the label of ONE parcel (the screen calls it one by one, to show "7 от 12…"). */
-export async function shipCreate(sb: SupabaseClient, group: ShipGroup, id: number, who: ShipActor, retry = false): Promise<{ ok: boolean; message: string }> {
+export async function shipCreate(sb: SupabaseClient, group: ShipGroup, id: number, who: ShipActor, retry = false, clientBuild?: string): Promise<{ ok: boolean; message: string }> {
   const m = await mineOrNull(sb, id, group);
   if (!m) return { ok: false, message: NOT_YOURS };
   if (labelMode() === "off") return { ok: false, message: plainError("изключени").text };
-  const r = await createShipmentLabel(sb, id, { retryStale: retry });
+  const r = await createShipmentLabel(sb, id, { retryStale: retry, clientBuild });
   // the label trigger names an admin by uid; the partner has none, so his action gets its own row
   if (!who.uid) await log(sb, m.o.id, "товарителница", `${r.ok ? `създадена № ${r.shipmentNumber}` : "опит за създаване"}${partTag(m.s)} (${who.name})`, who);
   return r.ok ? { ok: true, message: `Създадена № ${r.shipmentNumber}` } : { ok: false, message: plainError(r.error).text };

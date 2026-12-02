@@ -1,6 +1,7 @@
 "use client";
 // Econt label of one order on the board (owner, 27.11.2026): status badge, number + "Печат PDF", the error with "Създай отново",
 // a manual office pick when a CHRONOBG office text was not recognised, and a loud "АНУЛИРАНА" so nobody packs a cancelled order.
+import { BUILD_ID } from "@/lib/build-version";
 import { useState, useTransition } from "react";
 import type { AdminOrder } from "@/lib/orders";
 import { createLabel, cancelLabel, labelPdf, setLabelOffice, officeChoices } from "./label-actions";
@@ -66,12 +67,12 @@ export function LabelBox({ order, mode, onNotice, role }: { order: AdminOrder; m
           <button disabled={pending} onClick={() => act(() => labelPdf(order.id), true)} style={btn("#3B6D11", "#97C459")}>🖨 Печат PDF</button>
         )}
         {canCreate && !officeUnknown && (
-          <button disabled={pending} onClick={() => act(() => createLabel(order.id, st === "error"))} style={btn("rgba(255,255,255,0.3)", "#fff")}>
+          <button disabled={pending} onClick={() => act(() => createLabel(order.id, st === "error", BUILD_ID))} style={btn("rgba(255,255,255,0.3)", "#fff")}>
             {st === "none" ? "Създай товарителница" : "Създай отново"}
           </button>
         )}
         {st === "pending" && (
-          <button disabled={pending} title="Само ако виси повече от 5 минути: първо провери в Еконт дали не е създадена" onClick={() => act(() => createLabel(order.id, true))} style={btn("rgba(255,255,255,0.2)", "rgba(255,255,255,0.6)")}>Създай отново</button>
+          <button disabled={pending} title="Само ако виси повече от 5 минути: първо провери в Еконт дали не е създадена" onClick={() => act(() => createLabel(order.id, true, BUILD_ID))} style={btn("rgba(255,255,255,0.2)", "rgba(255,255,255,0.6)")}>Създай отново</button>
         )}
         {st === "created" && order.status === "confirmed" && (
           <button disabled={pending} onClick={() => { if (confirm(`Анулирай товарителница ${num} в Еконт?`)) act(() => cancelLabel(order.id)); }} style={btn("rgba(255,255,255,0.15)", "rgba(255,255,255,0.5)")}>Анулирай</button>

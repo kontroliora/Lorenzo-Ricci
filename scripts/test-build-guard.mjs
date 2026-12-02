@@ -1,0 +1,24 @@
+// npm run test:build-guard — a label is made only by the newest build, from a page of that build (lib/latest-build.ts).
+import assert from "node:assert/strict";
+process.env.NEXT_PUBLIC_BUILD_ID = "aaa111";
+const { staleBuildBlock, latestBuild } = await import("../lib/latest-build.ts");
+const { STALE_BUILD_MESSAGE } = await import("../lib/build-version.ts");
+let n = 0; const ok = (c, m) => { assert.ok(c, m); n++; };
+const served = { build: "aaa111", status: 200, throws: false };
+globalThis.fetch = async (url) => { ok(/^https:\/\/www\.lorenzo-ricci\.com\/api\/version\?t=\d+$/.test(String(url)), "asks production, unpinned"); if (served.throws) throw new Error("down"); return new Response(JSON.stringify({ build: served.build }), { status: served.status }); };
+delete process.env.VERCEL_ENV;
+ok((await latestBuild()) === "aaa111", "dev/preview: compares with itself");
+ok((await staleBuildBlock()) === null, "dev: allowed");
+ok((await staleBuildBlock("zzz")) === STALE_BUILD_MESSAGE, "dev: old browser refused");
+process.env.VERCEL_ENV = "production";
+ok((await staleBuildBlock()) === null, "same build: allowed");
+ok((await staleBuildBlock("aaa111")) === null, "same browser build: allowed");
+ok((await staleBuildBlock("old999")) === STALE_BUILD_MESSAGE, "old browser: refused");
+served.build = "bbb222";
+ok((await staleBuildBlock()) === STALE_BUILD_MESSAGE, "this deployment is old: refused");
+ok((await staleBuildBlock("aaa111")) === STALE_BUILD_MESSAGE, "old deployment + its own page: refused");
+served.status = 500;
+ok(/Не мога да проверя/.test(await staleBuildBlock()), "version unknown: refused (fail closed)");
+served.status = 200; served.throws = true;
+ok(/Не мога да проверя/.test(await staleBuildBlock()), "network error: refused");
+console.log(`ok: ${n} checks`);

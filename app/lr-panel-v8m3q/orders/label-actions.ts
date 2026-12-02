@@ -5,6 +5,7 @@
 // Each action leaves a history row with WHO did it: label status changes through the DB trigger (supabase/econt_labels.sql),
 // prints through logAction below.
 
+import { staleBuildBlock } from "@/lib/latest-build";
 import { revalidatePath } from "next/cache";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { adminDb, getAdminSession } from "@/lib/supabase/admin-db";
@@ -57,10 +58,10 @@ const offMsg = "Товарителниците от панела са изклю
 // ── One order ────────────────────────────────────────────────────────────────
 
 /** "Създай товарителница" / "Създай отново". retry: may take over a label stuck in 'pending' for > 5 minutes. */
-export async function createLabel(id: number, retry = false): Promise<{ ok: boolean; message: string }> {
+export async function createLabel(id: number, retry = false, clientBuild?: string): Promise<{ ok: boolean; message: string }> {
   if (labelMode() === "off") return { ok: false, message: offMsg };
   { const denied = await scopeBlock([id]); if (denied) return { ok: false, message: denied }; }
-  const r = await createEcontLabel(await adminDb(), id, { retryStale: retry });
+  const r = await createEcontLabel(await adminDb(), id, { retryStale: retry, clientBuild });
   revalidatePath(ORDERS_PATH);
   return r.ok ? { ok: true, message: r.already ? `Вече има товарителница ${r.shipmentNumber}.` : `Създадена товарителница ${r.shipmentNumber}.` } : { ok: false, message: r.error };
 }
@@ -116,12 +117,12 @@ export async function labelPdf(id: number): Promise<{ ok: boolean; url?: string;
 // ── One PARCEL (a mixed order has two: Коко's and Деивид's, each with its own label) ──
 
 
-export async function createParcelLabel(shipmentId: number, retry = false): Promise<{ ok: boolean; message: string }> {
+export async function createParcelLabel(shipmentId: number, retry = false, clientBuild?: string): Promise<{ ok: boolean; message: string }> {
   if (labelMode() === "off") return { ok: false, message: offMsg };
   const ps = await readShipment(await adminDb(), shipmentId);
   if (!ps) return { ok: false, message: "Пратката не е намерена." };
   { const denied = await scopeBlock([ps.order_id], ps); if (denied) return { ok: false, message: denied }; }
-  const r = await createShipmentLabel(await adminDb(), shipmentId, { retryStale: retry });
+  const r = await createShipmentLabel(await adminDb(), shipmentId, { retryStale: retry, clientBuild });
   revalidatePath(ORDERS_PATH);
   return r.ok ? { ok: true, message: r.already ? `Вече има товарителница ${r.shipmentNumber}.` : `Създадена товарителница ${r.shipmentNumber}.` } : { ok: false, message: r.error };
 }
@@ -164,7 +165,8 @@ export async function setParcelOffice(shipmentId: number, code: string): Promise
 // ── All of them ──────────────────────────────────────────────────────────────
 
 /** "Създай товарителници за всички потвърдени": only those without one, one after another, X ok / Y errors. */
-export async function createLabelsForConfirmed(): Promise<{ ok: boolean; message: string; errors: { ref: string; error: string }[] }> {
+export async function createLabelsForConfirmed(clientBuild?: string): Promise<{ ok: boolean; message: string; errors: { ref: string; error: string }[] }> {
+  { const stale = await staleBuildBlock(clientBuild); if (stale) return { ok: false, message: stale, errors: [] }; }
   if (labelMode() === "off") return { ok: false, message: offMsg, errors: [] };
   const session = await getAdminSession();
   if (!session) return { ok: false, message: "Нямате достъп.", errors: [] };
@@ -178,7 +180,7 @@ export async function createLabelsForConfirmed(): Promise<{ ok: boolean; message
   let ok = 0;
   const errors: { ref: string; error: string }[] = [];
   for (const o of rows) {
-    const r = await createEcontLabel(sb, o.id);
+    const r = await createEcontLabel(sb, o.id, { clientBuild });
     if (!r.ok && r.skipped && /Няма пратка за създаване/.test(r.error)) continue;   // every parcel already has its label
     if (r.ok) ok++;
     else errors.push({ ref: o.order_ref ?? `#${o.id}`, error: r.error });

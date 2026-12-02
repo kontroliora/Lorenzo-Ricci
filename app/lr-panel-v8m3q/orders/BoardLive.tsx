@@ -4,6 +4,7 @@
 //  partner mark) the server page is re-rendered with router.refresh(): no manual reload, every role, each in its own scope.
 //  (Supabase Realtime cannot be used: since rls_lockdown.sql a browser login may not read `orders` at all, and postgres_changes
 //  obeys RLS. The server, with its own scope checks, stays the only reader.)
+import { BUILD_ID } from "@/lib/build-version";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { boardVersion, createLabelsForConfirmed, todaysLabelsPdf } from "./label-actions";
@@ -52,7 +53,7 @@ export function LabelToolbar({ mode }: { mode: "demo" | "live" }) {
 
   const createAll = () => start(async () => {
     setReport(null);
-    const r = await createLabelsForConfirmed().catch((e) => ({ ok: false, message: String(e), errors: [] }));
+    const r = await createLabelsForConfirmed(BUILD_ID).catch((e) => ({ ok: false, message: String(e), errors: [] }));
     setReport({ message: r.message, errors: r.errors, links: [] });
     router.refresh();
   });

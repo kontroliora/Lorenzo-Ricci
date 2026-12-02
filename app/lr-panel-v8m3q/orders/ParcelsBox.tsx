@@ -2,6 +2,7 @@
 // "Пратки" on the owner's order card (01.12.2026): every parcel of the order (lib/shipments.ts) with whose it is (Коко / Деивид), its
 // lines, its cash-on-delivery amount, its status and number, and the actions of ONE parcel: its Econt label (create / print / cancel),
 // a typed waybill, cancel this parcel only, returned, received back. One-parcel orders show the same box with one row.
+import { BUILD_ID } from "@/lib/build-version";
 import { useState, useTransition } from "react";
 import type { AdminOrder, ParcelView } from "@/lib/orders";
 import { createParcelLabel, cancelParcelLabel, parcelPdf, setParcelOffice, officeChoices } from "./label-actions";
@@ -59,8 +60,8 @@ function Parcel({ p, order, mode, onNotice, owner, showWho }: { p: ParcelView; o
       <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", fontSize: 12 }}>
         {p.tracking_number ? <span style={{ fontFamily: "monospace" }}>№ {p.tracking_number}</span> : mode !== "off" ? <span style={{ color: ls === "error" || ls === "cancelled" ? "#F09595" : "rgba(255,255,255,0.5)" }}>{LABEL[ls]}{p.econt_shipment_number && ls === "created" ? ` ${p.econt_shipment_number}` : ""}{owner && p.econt_label_account === "demo" ? " (DEMO)" : ""}</span> : null}
         {mode !== "off" && ls === "created" && <button disabled={pending} onClick={() => run(() => parcelPdf(p.id), true)} style={btn("#97C459")}>Печат PDF</button>}
-        {mode !== "off" && confirmed && p.status === "pending" && (ls === "none" || ls === "error" || ls === "cancelled") && !officePick && <button disabled={pending} onClick={() => run(() => createParcelLabel(p.id, ls === "error"))} style={btn("#fff")}>{ls === "none" ? "Създай товарителница" : ls === "error" ? "Опитай пак" : "Създай отново"}</button>}
-        {mode !== "off" && confirmed && p.status === "pending" && unsure && <button disabled={pending} title="Само след като провериш в Еконт, че я няма" onClick={() => { if (confirm("Провери ли в Еконт, че товарителницата НЕ е създадена? Иначе ще има две.")) run(() => createParcelLabel(p.id, true)); }} style={btn("rgba(255,255,255,0.5)")}>Създай отново</button>}
+        {mode !== "off" && confirmed && p.status === "pending" && (ls === "none" || ls === "error" || ls === "cancelled") && !officePick && <button disabled={pending} onClick={() => run(() => createParcelLabel(p.id, ls === "error", BUILD_ID))} style={btn("#fff")}>{ls === "none" ? "Създай товарителница" : ls === "error" ? "Опитай пак" : "Създай отново"}</button>}
+        {mode !== "off" && confirmed && p.status === "pending" && unsure && <button disabled={pending} title="Само след като провериш в Еконт, че я няма" onClick={() => { if (confirm("Провери ли в Еконт, че товарителницата НЕ е създадена? Иначе ще има две.")) run(() => createParcelLabel(p.id, true, BUILD_ID)); }} style={btn("rgba(255,255,255,0.5)")}>Създай отново</button>}
         {mode !== "off" && confirmed && p.status === "pending" && ls === "created" && <button disabled={pending} onClick={() => { if (confirm(`Анулирай товарителница ${p.econt_shipment_number}?`)) run(() => cancelParcelLabel(p.id)); }} style={btn("rgba(255,255,255,0.5)")}>Анулирай</button>}
       </div>
       {err && (ls === "error" || unsure) && <div data-testid="parcel-label-error" style={{ fontSize: 12, color: "#F09595", fontWeight: 600 }}>Товарителницата не е създадена: {errFor(err, owner)}</div>}
