@@ -62,15 +62,17 @@ async function econtWaybills(now: number): Promise<GuardWaybill[]> {
 }
 
 /** Owner debug (dry route ?raw=1): one raw getMyAWB record of `day` + its raw getShipmentStatuses answer, to read Econt's field names. */
-export async function rawSample(day: string): Promise<unknown> {
+export async function rawSample(day: string, awb?: string | null): Promise<unknown> {
   const auth = getEcontAuth("lorenzo-ricci");
   const to = new Date(Date.parse(`${day}T12:00:00Z`) + D).toISOString().slice(0, 10);
   const r = await fetch(`${BASE}.getMyAWB.json`, { method: "POST", headers: { "Content-Type": "application/json", Authorization: auth.header }, body: JSON.stringify({ dateFrom: day, dateTo: to, page: 1, side: "sender" }), cache: "no-store", signal: AbortSignal.timeout(40_000) });
   const d = (await r.json().catch(() => null)) as { results?: Record<string, unknown>[]; totalPages?: number } | null;
-  const first = d?.results?.[0] ?? null;
+  const all = d?.results ?? [];
+  const first = (awb ? all.find((x) => digits(x.shipmentNumber) === digits(awb)) : all[0]) ?? null;
+  const zero = all.filter((x) => !(Number(x.cdAmount) > 0)).map((x) => ({ n: x.shipmentNumber, cd: x.cdAmount, keys: Object.keys(x).join(",") })).slice(0, 10);
   const num = first ? digits(first.shipmentNumber) : "";
   const st = num ? await fetch(`${BASE}.getShipmentStatuses.json`, { method: "POST", headers: { "Content-Type": "application/json", Authorization: auth.header }, body: JSON.stringify({ shipmentNumbers: [num] }), cache: "no-store", signal: AbortSignal.timeout(25_000) }).then((x) => x.json()).catch((e) => String(e)) : null;
-  return { totalPages: d?.totalPages, count: d?.results?.length, first, status: st };
+  return { totalPages: d?.totalPages, count: all.length, zero, first, status: st };
 }
 
 const toStatus = (raw: RawStatus): GuardStatus => {
