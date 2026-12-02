@@ -61,6 +61,33 @@ async function econtWaybills(now: number): Promise<GuardWaybill[]> {
   return [...byAwb.values()];
 }
 
+/** Owner debug (dry route ?scan=day&p=...): READ-ONLY, all waybills of one day (every page) whose receiver phone ends in one of `cores`. */
+export async function scanDay(day: string, cores: string[]): Promise<unknown> {
+  const auth = getEcontAuth("lorenzo-ricci");
+  const to = new Date(Date.parse(`${day}T12:00:00Z`) + D).toISOString().slice(0, 10);
+  const want = new Set(cores);
+  const hits: Record<string, unknown>[] = [];
+  let total = 0, pages = 1;
+  for (let page = 1; page <= pages && page <= 40; page++) {
+    let d: { results?: Record<string, unknown>[]; totalPages?: number } | null = null;
+    for (let attempt = 0; attempt < 2 && !d?.results; attempt++) {
+      const r = await fetch(`${BASE}.getMyAWB.json`, { method: "POST", headers: { "Content-Type": "application/json", Authorization: auth.header }, body: JSON.stringify({ dateFrom: day, dateTo: to, page, side: "sender" }), cache: "no-store", signal: AbortSignal.timeout(40_000) }).catch(() => null);
+      d = r ? ((await r.json().catch(() => null)) as typeof d) : null;
+    }
+    if (!d?.results) return { day, error: `page ${page} failed` };
+    pages = Number(d.totalPages) || 1;
+    for (const x of d.results) {
+      total++;
+      const core = digits(x.receiverPhone).slice(-8);
+      if (!cores.length || want.has(core)) {
+        const { receiverAddress: _a, senderAddress: _s, ...rest } = x as Record<string, unknown>;
+        hits.push(rest);
+      }
+    }
+  }
+  return { day, total, pages, hits };
+}
+
 /** Owner debug (dry route ?raw=1): one raw getMyAWB record of `day` + its raw getShipmentStatuses answer, to read Econt's field names. */
 export async function rawSample(day: string, awb?: string | null): Promise<unknown> {
   const auth = getEcontAuth("lorenzo-ricci");
