@@ -27,7 +27,8 @@ export const URGENT_CHECKS = new Set([1, 2, 3]);
  *  a panel label after it = amount − delivery; a waybill made by hand in the Econt app = either one (±€2). */
 export const GOODS_ONLY_COD_SINCE = Date.parse("2026-12-02T08:37:39Z");
 /** Made the old way on purpose (owner, 02.12.2026): never flagged for their COD. */
-export const COD_EXCEPTIONS = new Set(["1055318748365", "1055318750818", "1055318751532"]);
+// 1051075256600 = LR-RVXAWYJJ €19 instead of €24: accepted by the owner 02.12.2026.
+export const COD_EXCEPTIONS = new Set(["1055318748365", "1055318750818", "1055318751532", "1051075256600"]);
 /** Our own phones (owner, 02.12.2026: 0883300067 = Деивид): a waybill to them is a return / internal parcel, never a problem. */
 export const OWN_PHONES = new Set(["883300067"]);
 export const OFFICE_OWNER: Record<string, Who> = { "1164": "Коко", "4640": "Деивид" };
@@ -300,7 +301,8 @@ export function findProblems(inp: GuardInput): Problem[] {
           text: `Поръчката е „Изпратена“ (товарителница ${s.awb}, от преди ${Math.floor((now - at) / H)} ч), но Еконт още не я е приел.` });
     }
 
-    if (o.status !== "confirmed") continue;
+    // a fake order is not to be sent (owner's mark): no "no waybill yet" for it; if one went out anyway, check 3 says so
+    if (o.status !== "confirmed" || isDead(o)) continue;
     const since = inp.confirmedAt.get(o.id) ?? (ms(o.paid_at) || ms(o.created_at));
     // which groups still have no waybill
     const has = (g: ShipGroupKey) => {

@@ -158,6 +158,7 @@ console.log("checks:");
   const o = order({ status: "confirmed" });
   ok(has(run({ orders: [o], confirmedAt: { [o.id]: NOW - 50 * H } }), 8), "8: confirmed 50 h ago, no waybill");
   ok(!has(run({ orders: [o], confirmedAt: { [o.id]: NOW - 20 * H } }), 8), "8: confirmed 20 h ago -> wait");
+  ok(!has(run({ orders: [{ ...o, excluded_from_stock: true }], confirmedAt: { [o.id]: NOW - 50 * H } }), 8), "8: a fake order is not expected to ship");
   const ps = run({ orders: [o], confirmedAt: { [o.id]: NOW - 50 * H }, waybills: [wb("1000000000017", o)] });
   ok(has(ps, 8) && /не е въведена в панела/.test(ps.find((p) => p.check === 8).text), "8: a waybill exists by phone -> says it is not typed in");
   const l = order({ status: "confirmed" });
