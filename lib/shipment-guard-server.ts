@@ -69,10 +69,11 @@ export async function scanDay(day: string, cores: string[]): Promise<unknown> {
   const hits: Record<string, unknown>[] = [];
   let total = 0, pages = 1;
   for (let page = 1; page <= pages && page <= 40; page++) {
-    let d: { results?: Record<string, unknown>[]; totalPages?: number } | null = null;
+    type Page = { results?: Record<string, unknown>[]; totalPages?: number };
+    let d = null as Page | null;
     for (let attempt = 0; attempt < 2 && !d?.results; attempt++) {
       const r = await fetch(`${BASE}.getMyAWB.json`, { method: "POST", headers: { "Content-Type": "application/json", Authorization: auth.header }, body: JSON.stringify({ dateFrom: day, dateTo: to, page, side: "sender" }), cache: "no-store", signal: AbortSignal.timeout(40_000) }).catch(() => null);
-      d = r ? ((await r.json().catch(() => null)) as typeof d) : null;
+      d = r ? ((await r.json().catch(() => null)) as Page | null) : null;
     }
     if (!d?.results) return { day, error: `page ${page} failed` };
     pages = Number(d.totalPages) || 1;
