@@ -145,6 +145,10 @@ export function OrderCard({
     ? callTimer(order.call_attempts ?? 0, lastAttemptMs, now)
     : null;
   const isDue = timer?.status === "due";
+  // "Не вдига" (owner 03.12.2026): the order stays in "За обаждане" with a clear "Не вдига (N)" label; until its next call time it is
+  // shown paler (the buttons still work: an earlier call is fine).
+  const noAnswerN = order.status === "new" && !order.staff_part?.viewOnly ? (order.call_attempts ?? 0) : 0;
+  const waitingRecall = noAnswerN > 0 && (timer?.status === "called_this_window" || timer?.status === "outside");
 
   // Never let an action error bubble to React's error boundary (which shows the
   // "client-side exception" full-page crash). Always surface it as inline text.
@@ -254,11 +258,12 @@ export function OrderCard({
 
   const dupHere = !!dup && !excluded && !readOnly;
   return (
-    <div data-dup={dupHere ? "1" : undefined} style={{ background: dupHere ? DUP_BG : isDue ? "rgba(151,196,89,0.06)" : "rgba(255,255,255,0.03)", border: `${isDue || dupHere ? "1px" : "0.5px"} solid ${excluded ? "rgba(255,255,255,0.06)" : dupHere ? DUP_BORDER : isDue ? "#97C459" : "rgba(255,255,255,0.1)"}`, borderRadius: 12, padding: "16px 18px", opacity: excluded ? 0.55 : 1, ...riskCardStyle(excluded ? null : riskLevel(risk)) }}>
+    <div data-dup={dupHere ? "1" : undefined} style={{ background: dupHere ? DUP_BG : isDue ? "rgba(151,196,89,0.06)" : "rgba(255,255,255,0.03)", border: `${isDue || dupHere ? "1px" : "0.5px"} solid ${excluded ? "rgba(255,255,255,0.06)" : dupHere ? DUP_BORDER : isDue ? "#97C459" : "rgba(255,255,255,0.1)"}`, borderRadius: 12, padding: "16px 18px", opacity: excluded ? 0.55 : waitingRecall ? 0.62 : 1, ...riskCardStyle(excluded ? null : riskLevel(risk)) }}>
       {/* Header */}
       <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
         <div>
           <div style={{ color: "#fff", fontSize: 15, fontWeight: 500 }}>
+            {noAnswerN > 0 && <span data-testid="no-answer-badge" style={{ marginRight: 8, background: "rgba(250,199,117,0.16)", border: "0.5px solid #FAC775", color: "#FAC775", fontSize: 11, fontWeight: 600, padding: "2px 8px", borderRadius: 20, verticalAlign: "middle", whiteSpace: "nowrap" }}>Не вдига ({noAnswerN})</span>}
             {order.name || "—"}
             {order.order_ref && <span style={{ color: "rgba(255,255,255,0.35)", fontSize: 12, marginLeft: 8, fontFamily: "monospace" }}>{order.order_ref}</span>}
             {ro && <span title="Поръчка от Румъния" style={{ marginLeft: 8, background: "rgba(0,43,127,0.35)", border: "0.5px solid rgba(255,206,0,0.55)", color: "#FFCE00", fontSize: 10, letterSpacing: "0.12em", padding: "2px 8px", borderRadius: 20, verticalAlign: "middle", whiteSpace: "nowrap" }}>🇷🇴 RO</span>}
@@ -437,7 +442,7 @@ export function OrderCard({
               </div>
             ) : timer.status === "called_this_window" ? (
               <div style={{ color: "#FAC775" }}>
-                ✆ Не вдига (опит {order.call_attempts}){lastAttemptMs ? ` · звъннал в ${sofiaHHMM(lastAttemptMs)}` : ""} → следващо обаждане: {timer.next.when} {timer.next.label}
+                ✆ Следващо обаждане: {timer.next.when} {timer.next.label}{lastAttemptMs ? ` · последен опит в ${sofiaHHMM(lastAttemptMs)}` : ""} · може и по-рано
               </div>
             ) : timer.status === "exhausted" ? (
               <div style={{ color: "#F0997B" }}>

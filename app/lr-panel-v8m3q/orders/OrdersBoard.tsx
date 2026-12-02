@@ -220,6 +220,11 @@ export function OrdersBoard({
   // "За обаждане" splits into first-call vs re-call (не вдига).
   const fresh  = tabOrders.filter((o) => (o.call_attempts ?? 0) === 0);
   const recall = tabOrders.filter((o) => (o.call_attempts ?? 0) > 0);
+  // "Не вдига" stays in "За обаждане" (owner 03.12.2026), in this order: the new ones, then those whose next call is due now (or that
+  // reached 3 attempts), last the ones waiting for a later window (shown paler on the card). Nothing leaves the tab.
+  const recallTimer = (o: AdminOrder) => callTimer(o.call_attempts ?? 0, o.last_attempt_at ? Date.parse(o.last_attempt_at) : null, now).status;
+  const recallDue = recall.filter((o) => recallTimer(o) === "due" || recallTimer(o) === "exhausted");
+  const recallWaiting = recall.filter((o) => recallTimer(o) === "called_this_window" || recallTimer(o) === "outside");
 
   // Search overrides the tab view — a flat, all-status result list over EVERY loaded order (lib/orders.ts getOrders, up to 1000),
   // never the already-filtered `real`: a search must never be silently narrowed by whatever market / payment / "С отметка от
@@ -432,10 +437,16 @@ export function OrdersBoard({
                   ? <Empty text="Няма нови поръчки за първо обаждане." />
                   : groupByCustomer(fresh).map(renderGroup)}
 
-                {recall.length > 0 && (
+                {recallDue.length > 0 && (
                   <>
-                    <SectionHeader label={`✆ Чакат повторно обаждане · не вдига (${recall.length})`} color="#FAC775" />
-                    {groupByCustomer(recall).map(renderGroup)}
+                    <SectionHeader label={`✆ Не вдига · време е за ново обаждане (${recallDue.length})`} color="#FAC775" />
+                    {groupByCustomer(recallDue).map(renderGroup)}
+                  </>
+                )}
+                {recallWaiting.length > 0 && (
+                  <>
+                    <SectionHeader label={`⏳ Не вдига · следващо обаждане по-късно (${recallWaiting.length})`} color="rgba(250,199,117,0.6)" />
+                    {groupByCustomer(recallWaiting).map(renderGroup)}
                   </>
                 )}
                 {/* abandoned carts to call, at the very bottom (owner 02.12.2026; also under "Още ▾ → Изоставени колички") */}
