@@ -5,6 +5,7 @@
 import { BUILD_ID } from "@/lib/build-version";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ShipRow, ShipSender } from "@/lib/ship-today";
+import { MixedBlock } from "./MixedBlock";
 
 type Msg = { ok: boolean; message: string };
 export type ShipApi = {
@@ -199,7 +200,8 @@ function Parcel({ r, api, disabled, run, printErr, onPrint }: { r: ShipRow; api:
   });
 
   return (
-    <article data-testid={`parcel-${r.ref}`} style={{ background: red ? "#fdecea" : "#fff", border: `${red ? 2 : 1}px solid ${red ? "#E24B4A" : "#e3d9c4"}`, borderRadius: 14, padding: "14px 16px" }}>
+    <article data-testid={`parcel-${r.ref}`} style={{ background: red ? "#fdecea" : "#fff", border: `${red ? 2 : 1}px solid ${red ? "#E24B4A" : r.mixed ? "#E8730C" : "#e3d9c4"}`, borderRadius: 14, padding: "14px 16px" }}>
+      {r.mixed && <div data-testid="parcel-mixed" style={{ marginBottom: 8 }}><MixedBlock info={r.mixed} /></div>}
       <p style={{ margin: 0, fontSize: 19, fontWeight: 800 }}>{r.name}</p>
       <p style={{ margin: "4px 0 0", fontSize: 16 }}>{r.products.join(", ") || "—"}</p>
       <p style={{ margin: "4px 0 0", fontSize: 15, color: "#6b6456" }}>{r.place}</p>
@@ -213,7 +215,6 @@ function Parcel({ r, api, disabled, run, printErr, onPrint }: { r: ShipRow; api:
           {r.notes.map((n, i) => <div key={i}>{n}</div>)}
         </div>
       )}
-      {r.mixed && <p data-testid="parcel-mixed" style={{ margin: "6px 0 0", fontSize: 15, padding: "6px 10px", borderRadius: 8, background: "#fff4d6", border: "1px solid #e8c37a", color: "#6b4a00" }}>{r.mixed}</p>}
       <div style={{ marginTop: 10, fontSize: 16, fontWeight: 700 }}>
         {r.state === "created" && <span style={{ color: "#27500a" }}>Товарителница {r.number}{r.manual ? " · въведена ръчно (етикетът е от приложението на Еконт)" : r.printed ? " · принтирана" : " · за принтиране"}</span>}
         {r.state === "created" && !r.manual && onPrint && !printErr && (

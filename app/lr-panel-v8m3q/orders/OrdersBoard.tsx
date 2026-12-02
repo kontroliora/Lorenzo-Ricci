@@ -267,7 +267,7 @@ export function OrdersBoard({
   const openFromCard = (v: View, onlyOld = false) => { setQuery(""); setView(v); if (onlyOld) setFilters((f) => ({ ...f, over24: true })); };
 
   const card = (o: AdminOrder) => (
-    <OrderCard key={o.id} order={o} history={o.phone ? histories[o.phone] : undefined} log={log[o.id]} now={now} onNotice={setNotice} stripeKey={stripeKey} dup={dup.byId.get(o.id)} onFocusOrder={setQuery} labelsMode={labelsMode} risk={riskOf(o)} role={role} extConfigured={extConfigured} />
+    <OrderCard key={o.id} order={o} history={o.phone ? histories[o.phone] : undefined} log={log[o.id]} now={now} onNotice={setNotice} stripeKey={stripeKey} dup={dup.byId.get(o.id)} onFocusOrder={setQuery} labelsMode={labelsMode} risk={riskOf(o)} role={role} staffGroup={staffGroup} extConfigured={extConfigured} />
   );
 
   // Render a same-customer cluster: single → normal card; 2+ identical address →

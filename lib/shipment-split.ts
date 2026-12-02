@@ -115,3 +115,35 @@ export function partOf(o: SplitOrder, group: ShipGroupKey): ShipmentPart | null 
 }
 
 export const MIXED_NOTE = "Смесена поръчка — другата част се праща отделно";
+
+// ── Who pays the delivery of a MIXED order (owner, 02.12.2026) ─────────────────────────────────────────────────────────────────────
+// The customer pays the delivery ONCE. Before the labels are made Econt prices both parcels ("calculate", nothing is created): on the
+// MORE expensive one the receiver pays the delivery, on the cheaper one we (the sender) pay it. Each label collects the goods of its
+// parcel. Stored without a migration: the parcel where the CUSTOMER pays carries the order's delivery fee (order_shipments
+// .shipping_amount = €5, cod_amount = goods + 5), the other carries 0 (cod_amount = goods). splitOrder() starts with Коко's; the label
+// step may move it to Деивид's (lib/econt-shipping.ts decideMixedPayer). Paid by card: we pay both, nothing moves.
+export const MIXED_BADGE = "СМЕСЕНА · 2 пратки";
+
+/** The group whose parcel the RECEIVER pays: the more expensive one; a tie (or a missing price) = Коко's, as splitOrder starts. */
+export function receiverGroupOf(prices: Partial<Record<ShipGroupKey, number | null | undefined>>): ShipGroupKey {
+  const f = Number(prices.fulfillment), p = Number(prices.partner);
+  if (!Number.isFinite(f) || !Number.isFinite(p)) return "fulfillment";
+  return p > f + 0.004 ? "partner" : "fulfillment";
+}
+
+/** The parts with the delivery fee on `receiver`'s parcel (cod = goods + fee there, goods on the other). Card / one parcel: unchanged. */
+export function withReceiver(parts: ShipmentPart[], receiver: ShipGroupKey): ShipmentPart[] {
+  if (parts.length !== 2) return parts;
+  const fee = round2(parts.reduce((s, p) => s + p.shipping, 0));
+  const card = parts.every((p) => p.cod === 0) && parts.some((p) => p.goods + p.shipping > 0);
+  if (card) return parts;
+  return parts.map((p) => {
+    const shipping = p.group === receiver ? fee : 0;
+    return { ...p, shipping, cod: round2(p.goods + shipping) };
+  });
+}
+
+/** On a mixed parcel: does the CUSTOMER pay its delivery in Econt? (the parcel carries the fee). One parcel: always (COD). */
+export function customerPaysDelivery(parcel: { mixed?: boolean | null; shipping_amount?: number | string | null }): boolean {
+  return !parcel.mixed || (Number(parcel.shipping_amount) || 0) > 0;
+}

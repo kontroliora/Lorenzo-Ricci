@@ -9,8 +9,10 @@ import { riskLevel, internalReason, externalReason } from "../customer-risk-shar
 import { PARTNER_COOKIE, partnerFromCookie, type Partner } from "./access";
 import { pickupInfoOf } from "./pickup";
 import { econtPickupFacts } from "../pickup-facts";
+import { mixedInfo, type MixedParcel } from "../mixed-view";
+import { hasCardMoney } from "../payments";
 import {
-  PARTNER_FILTERS, PARTNER_ORDER_COLUMNS, PARTNER_SINCE, REAL_STATUS_LABEL, matchesFilter, partnerDuplicates, partnerView, partnerVisible, pieceInfo,
+  PARTNER_FILTERS, PARTNER_ORDER_COLUMNS, PARTNER_SINCE, REAL_STATUS_LABEL, matchesFilter, money, partnerDuplicates, partnerView, partnerVisible, pieceInfo,
   type PartnerFilter, type PartnerOrderView,
 } from "./orders";
 
@@ -63,10 +65,13 @@ export async function listPartnerOrders(filter: PartnerFilter): Promise<{ orders
   // (table not there yet / old order) = the order's own number, as before.
   const hisAwb = new Map<number, string | null>();
   const hisCancelled = new Set<number>();   // his parcel alone was cancelled (a mixed order whose other part still goes): the card says so
+  const parcelsOf = new Map<number, (MixedParcel & { order_id: number; goods_amount: number; mixed: boolean })[]>();
   const ids = mine.map((r) => Number(r.id)).filter((n) => Number.isFinite(n));
   if (ids.length) {
-    const ps = await sb.from("order_shipments").select("order_id, ship_group, tracking_number, status").in("order_id", ids);
-    if (!ps.error) for (const p of (ps.data ?? []) as { order_id: number; ship_group: string; tracking_number: string | null; status: string }[]) {
+    const ps = await sb.from("order_shipments").select("order_id, ship_group, tracking_number, status, items, mixed, goods_amount, cod_amount, shipping_amount, econt_label_status, econt_shipment_number").in("order_id", ids);
+    if (!ps.error) for (const p of (ps.data ?? []) as { order_id: number; ship_group: "partner" | "fulfillment"; tracking_number: string | null; status: string; items: MixedParcel["items"]; mixed: boolean; goods_amount: number; cod_amount: number; shipping_amount: number }[]) {
+      const n = { ...p, items: Array.isArray(p.items) ? p.items : [], goods_amount: Number(p.goods_amount) || 0, cod_amount: Number(p.cod_amount) || 0, shipping_amount: Number(p.shipping_amount) || 0 };
+      parcelsOf.set(p.order_id, [...(parcelsOf.get(p.order_id) ?? []), n]);
       if (p.ship_group === "partner") { hisAwb.set(p.order_id, p.status === "shipped" ? p.tracking_number : null); if (p.status === "cancelled") hisCancelled.add(p.order_id); }
       else if (!hisAwb.has(p.order_id)) hisAwb.set(p.order_id, null);
     }
@@ -76,6 +81,20 @@ export async function listPartnerOrders(filter: PartnerFilter): Promise<{ orders
   const all = mine.map((r) => {
     const v = partnerView(r, states.get(String(r.order_ref)) as never, dups.get(String(r.order_ref)));
     if (hisCancelled.has(Number(r.id))) v.real = { key: "cancelled", label: REAL_STATUS_LABEL.cancelled };
+    // a MIXED order (owner, 02.12.2026): the orange "СМЕСЕНА · 2 пратки" block, and his parcel's money as the parcel row has it now
+    // (the delivery fee sits on the parcel whose delivery the customer pays: the more expensive one, lib/shipment-split.ts)
+    const rows = parcelsOf.get(Number(r.id)) ?? [];
+    const card = hasCardMoney(r as never);
+    const m = rows.length > 1 ? mixedInfo(rows, "partner", { card, fee: Math.min(Number(r.total) || 0, Number(r.shipping_cost) || 0) }) : null;
+    if (m) {
+      v.mixedInfo = { badge: m.badge, lines: m.lines };
+      const his = rows.find((x) => x.ship_group === "partner");
+      if (his && v.market === "bg") {
+        v.shipping = his.shipping_amount;
+        v.total = Math.round((his.goods_amount + his.shipping_amount) * 100) / 100;
+        if (!card) v.payment = { kind: "cod", label: `НАЛОЖЕН ПЛАТЕЖ — ${money(his.cod_amount, "bg")}`, collect: his.cod_amount };
+      }
+    }
     const awb = awbFor(r);
     if (awb) v.pickup = pickupInfoOf(facts.get(awbOf(awb)));
     return v;

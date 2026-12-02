@@ -144,6 +144,7 @@ export type PartnerOrderView = {
   total: number;            // what HIS parcel is worth (the whole order when it is all his; his part of a mixed one)
   payment: { kind: "card" | "cod"; label: string; collect: number };   // collect = his parcel's amount (cash on delivery) or 0 (paid by card)
   mixed?: string | null;    // "Смесена поръчка — другата част се праща отделно" (the other parcel goes from Коко)
+  mixedInfo?: { badge: string; lines: string[] } | null;   // the panel only: "СМЕСЕНА · 2 пратки" + his parcel / the other one (lib/mixed-view.ts)
   real: { key: RealStatusKey; label: string };   // the shop's status (admin panel), read-only for him
   pickup: PickupInfo | null;   // waiting at the Econt office since day 3+ (set by the server from Econt), else null
   state: { status: PartnerStatus; label: string; note: string; updatedAt: string | null };   // HIS mark ("new" = none yet)
@@ -233,4 +234,4 @@ export function partnerView(row: Row, state?: PartnerState, duplicate?: PartnerD
 }
 
 /** Keys a view may hold: the self-test checks every record against this list (and that no e-mail address appears anywhere). */
-export const PARTNER_VIEW_KEYS = ["ref", "createdAt", "market", "currency", "name", "phone", "delivery", "items", "goods", "discount", "shipping", "total", "payment", "mixed", "real", "pickup", "state", "duplicate", "risk"];
+export const PARTNER_VIEW_KEYS = ["ref", "createdAt", "market", "currency", "name", "phone", "delivery", "items", "goods", "discount", "shipping", "total", "payment", "mixed", "mixedInfo", "real", "pickup", "state", "duplicate", "risk"];

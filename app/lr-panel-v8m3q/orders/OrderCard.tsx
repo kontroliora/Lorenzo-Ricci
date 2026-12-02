@@ -89,7 +89,7 @@ const sofiaDateTime = (iso: string) =>
   new Date(iso).toLocaleString("bg-BG", { timeZone: "Europe/Sofia", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
 
 export function OrderCard({
-  order, history, log, now, onNotice, stripeKey = "none", dup, onFocusOrder, labelsMode = "off", risk, role, extConfigured = false,
+  order, history, log, now, onNotice, stripeKey = "none", dup, onFocusOrder, labelsMode = "off", risk, role, staffGroup = null, extConfigured = false,
 }: {
   order: AdminOrder;
   history?: CustomerHistory;
@@ -102,6 +102,7 @@ export function OrderCard({
   labelsMode?: "off" | "demo" | "live";  // Econt labels from the panel (lib/econt-shipping.ts)
   risk?: CustomerRisk | null;            // некоректен клиент (lib/customer-risk.ts): red card + badge + band
   role?: string;
+  staffGroup?: "koko" | "womens_jewelry" | null;   // Коко / Деивид: "Ти пращаш" on a mixed order (lib/mixed-view.ts)
   extConfigured?: boolean;               // NEKOREKTEN_API_KEY is set (the value never reaches the browser)
 }) {
   const seen = order.updated_at ?? null;   // optimistic lock: the action is refused if someone else changed the order since
@@ -296,9 +297,9 @@ export function OrderCard({
       {/* Econt label: number, print, status, error + retry (every role that sees the order) */}
       {/* parcels (01.12.2026): a mixed order always shows its two parcels; a one-parcel order its label box while labels are on */}
       {(order.shipments?.length ?? 0) > 1
-        ? <ParcelsBox order={order} mode={labelsMode} onNotice={onNotice} role={role} />
+        ? <ParcelsBox order={order} mode={labelsMode} onNotice={onNotice} role={role} staffGroup={staffGroup} />
         : labelsMode !== "off" && !ro && !order.is_international && ((order.shipments?.length ?? 0) === 1
-          ? <ParcelsBox order={order} mode={labelsMode} onNotice={onNotice} role={role} />
+          ? <ParcelsBox order={order} mode={labelsMode} onNotice={onNotice} role={role} staffGroup={staffGroup} />
           : <LabelBox order={order} mode={labelsMode} onNotice={onNotice} role={role} />)}
 
       {/* Непотърсени: waiting at the customer's Econt office since day 3+ (o.pickups, set by the page; Коко / Деивид: only his parcel) */}

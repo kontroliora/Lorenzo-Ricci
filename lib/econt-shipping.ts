@@ -31,9 +31,11 @@ import { getOfficeList } from "./econt-offices";
 import { allProducts } from "./products";
 import { sofiaDay, sofiaMidnight, shiftDay } from "./sofia-time";
 import { ensureShipments, readShipment, readShipments, syncOrderFromShipments, type ShipmentRow } from "./shipments";
+import { customerPaysDelivery, receiverGroupOf, splitOrder, SHIP_GROUP_LABEL, type ShipGroupKey, type SplitOrder } from "./shipment-split";
+import { hasCardMoney } from "./payments";
 import {
   payerProblem, labelCodOf, codAmountOf, buildLabel, chronobgSenderLeak, codMismatch, econtErrorText, isOfficeDelivery, notForEcont, otherCourierIn, OTHER_COURIER_ERROR, labelBlockReason, matchOffice, officeCodeOf, senderGroupOf, senderGroupOfShipment, senderProblem,
-  accountOfDb, dbOfAccount, NO_SENDER, ACCOUNT_LABEL, OUR_COMPANY, type EcontAccount, type LabelOrder, type Sender, type SenderGroup, type SenderRow,
+  accountOfDb, dbOfAccount, NO_SENDER, RECEIVER_PAYS_COD, ACCOUNT_LABEL, OUR_COMPANY, type EcontAccount, type LabelOrder, type Sender, type SenderGroup, type SenderRow,
 } from "./econt-shipping-core";
 
 export type LabelMode = "off" | "demo" | "live";
@@ -180,7 +182,7 @@ async function resolveOffice(o: LabelRow): Promise<{ code: string | null; error?
 /** The label as Econt sees ONE parcel: the order's receiver + this parcel's lines, amount and a reference that tells the boxes apart. */
 function parcelView(o: LabelRow, s: ShipmentRow): LabelRow {
   // Lorenzo Ricci: the label's COD is the goods only (the receiver pays the delivery to Econt); CHRONOBG: the parcel's amount as before
-  return { ...o, items: s.items as LabelRow["items"], cod_override: o.source_site === "chronobg" ? s.cod_amount : labelCodOf(s), order_ref: s.mixed ? `${o.order_ref ?? o.id}-${s.ship_group === "partner" ? "Д" : "К"}` : o.order_ref };
+  return { ...o, items: s.items as LabelRow["items"], cod_override: o.source_site === "chronobg" ? s.cod_amount : labelCodOf(s), receiver_pays: customerPaysDelivery(s), order_ref: s.mixed ? `${o.order_ref ?? o.id}-${s.ship_group === "partner" ? "Д" : "К"}` : o.order_ref };
 }
 
 async function setShipError(sb: SupabaseClient, id: number, text: string, from = "pending"): Promise<void> {
@@ -262,37 +264,28 @@ async function createShipmentLabelInner(sb: SupabaseClient, shipmentId: number, 
   const ord = await readOrder(sb, s0.order_id);
   if (!ord || ord.status !== "confirmed") { const t = labelBlockReason(ord ?? o) ?? "Поръчката не е потвърдена."; await setShipError(sb, shipmentId, t); return { ok: false, error: t, skipped: true }; }
 
-  const parcel = parcelView(ord, s0);
-  const group = senderGroupOfShipment(ord, s0.ship_group);
-  const row = await readSender(sb, group);
-  const problem = senderProblem(group, row);
-  if (problem || !row) {
-    const t = problem ?? NO_SENDER;
-    // CHRONOBG has no office / sender yet (owner, 02.12.2026): only a warning on the card - no Econt call, no Telegram
-    if (group === "chronobg") { const w = `CHRONOBG: ${t} Товарителница не се прави, докато не попълниш групата CHRONOBG в „⚙ Подател по групи“.`; await setShipError(sb, shipmentId, w); return { ok: false, error: w, skipped: true }; }
-    await setShipError(sb, shipmentId, t); return { ok: false, error: t };
-  }
-  const account = accountOfDb(row.econt_account);
   const mode = labelMode();
   try {
-    const office = await resolveOffice(parcel);
-    if (office.error) { await setShipError(sb, shipmentId, office.error); return { ok: false, error: office.error }; }
-    const sender = await senderOf(row, account);
-    if (group === "chronobg") {
-      // nothing of Lorenzo Ricci on a CHRONOBG label (company, office, Коко's / Деивид's name or phone)
-      const leak = chronobgSenderLeak(sender, [await readSender(sb, "main"), await readSender(sb, "womens_jewelry")]);
-      if (leak) { await setShipError(sb, shipmentId, leak); return { ok: false, error: leak }; }
+    // a MIXED cash-on-delivery order: who pays which parcel's delivery is decided with Econt's prices first (owner, 02.12.2026)
+    let s1 = s0;
+    let receiverPays: boolean | undefined;
+    if (s0.mixed && ord.source_site !== "chronobg" && !hasCardMoney(ord)) {
+      const d = await decideMixedPayer(sb, ord, s0);
+      if (!d.ok) { await setShipError(sb, shipmentId, d.error); return { ok: false, error: d.error }; }
+      s1 = (await readShipment(sb, shipmentId)) ?? s0;
+      receiverPays = d.receiver === s0.ship_group;
     }
-    const built = buildLabel(parcel, sender, categoryOf, office.code);
-    if ("error" in built) { await setShipError(sb, shipmentId, built.error); return { ok: false, error: built.error }; }
+    const prep = await prepareLabel(sb, ord, s1, receiverPays);
+    if (!prep.ok) { await setShipError(sb, shipmentId, prep.error); return { ok: false, error: prep.error, ...(prep.skipped ? { skipped: true } : {}) }; }
+    const { built, account, parcel } = prep;
     // the cash-on-delivery amount is checked against the order as it is NOW, before anything goes to Econt
-    const codBad = codMismatch(ord, s0, built.label);
+    const codBad = codMismatch(ord, s1, built.label);
     if (codBad) { await setShipError(sb, shipmentId, codBad); return { ok: false, error: codBad }; }
 
     type LabelAnswer = { label?: { shipmentNumber?: string | null; pdfURL?: string | null } };
     const checked = await econtCall<LabelAnswer>(account, "Shipments/LabelService.createLabel", { label: built.label, mode: "validate" });
     // who pays the delivery: COD -> the receiver, card -> us (econt-shipping-core.ts payerProblem)
-    const payer = payerProblem(checked, ord.source_site, codAmountOf(parcel));
+    const payer = payerProblem(checked, ord.source_site, codAmountOf(parcel), parcel.receiver_pays !== false);
     if (payer) {
       await setShipError(sb, shipmentId, payer);
       if (labelMode() === "live") await alertLabelProblem(sb, shipmentId, "Еконт: грешен платец на доставката", payer).catch(() => null);
@@ -342,6 +335,102 @@ async function createShipmentLabelInner(sb: SupabaseClient, shipmentId: number, 
     await setShipError(sb, shipmentId, t);
     return { ok: false, error: t };
   }
+}
+
+type Prepared = { ok: true; built: { label: Record<string, unknown> }; account: EcontAccount; parcel: LabelRow } | { ok: false; error: string; skipped?: boolean };
+
+/** The createLabel body of ONE parcel: its sender (group row + account), the receiver's office, the built label. Calls no label service. */
+async function prepareLabel(sb: SupabaseClient, ord: LabelRow, s: ShipmentRow, receiverPays?: boolean): Promise<Prepared> {
+  const view = parcelView(ord, s);
+  const parcel = receiverPays === undefined ? view : { ...view, receiver_pays: receiverPays };
+  const group = senderGroupOfShipment(ord, s.ship_group);
+  const row = await readSender(sb, group);
+  const problem = senderProblem(group, row);
+  if (problem || !row) {
+    const t = problem ?? NO_SENDER;
+    // CHRONOBG has no office / sender yet (owner, 02.12.2026): only a warning on the card - no Econt call, no Telegram
+    if (group === "chronobg") return { ok: false, error: `CHRONOBG: ${t} Товарителница не се прави, докато не попълниш групата CHRONOBG в „⚙ Подател по групи“.`, skipped: true };
+    return { ok: false, error: t };
+  }
+  const account = accountOfDb(row.econt_account);
+  const office = await resolveOffice(parcel);
+  if (office.error) return { ok: false, error: office.error };
+  const sender = await senderOf(row, account);
+  if (group === "chronobg") {
+    // nothing of Lorenzo Ricci on a CHRONOBG label (company, office, Коко's / Деивид's name or phone)
+    const leak = chronobgSenderLeak(sender, [await readSender(sb, "main"), await readSender(sb, "womens_jewelry")]);
+    if (leak) return { ok: false, error: leak };
+  }
+  const built = buildLabel(parcel, sender, categoryOf, office.code);
+  if ("error" in built) return { ok: false, error: built.error };
+  return { ok: true, built, account, parcel };
+}
+
+/** A parcel whose label exists / that has moved: its side of the "who pays the delivery" decision is final. */
+const payerFixed = (r: ShipmentRow) => r.status !== "pending" || r.econt_label_status === "created" || !!r.tracking_number || !!r.handed_over_at;
+const eur2 = (n: number) => `€${n.toFixed(2)}`;
+
+/**
+ * MIXED cash-on-delivery order (owner, 02.12.2026): the customer pays the delivery ONCE. Econt prices both parcels ("calculate":
+ * creates nothing) as if the receiver paid; the MORE expensive one is the receiver's (it carries the order's fee in order_shipments:
+ * shipping_amount = fee, cod_amount = goods + fee), the cheaper one is ours (0 / goods). A tie = Коко's. When the other parcel already
+ * has a label or has left, its side is final and this one takes the other side. Deterministic, so two people at once agree.
+ * The labels' COD stays the goods of each parcel either way. A history row says the prices and the choice when it changes.
+ */
+export async function decideMixedPayer(sb: SupabaseClient, ord: LabelRow, s: ShipmentRow): Promise<{ ok: true; receiver: ShipGroupKey } | { ok: false; error: string }> {
+  const rows = ((await readShipments(sb, [ord.id])).get(ord.id) ?? []).filter((r) => r.status !== "cancelled");
+  const other = rows.find((r) => r.ship_group !== s.ship_group);
+  if (!other) return { ok: true, receiver: s.ship_group };
+  // parcels split by hand (before 01.12) or gone stale: not touched here (codMismatch refuses a stale one with its own reason)
+  const fresh = splitOrder(ord as LabelRow & SplitOrder);
+  const goodsOk = rows.every((r) => { const f = fresh.find((p) => p.group === r.ship_group); return !!f && Math.round(labelCodOf(r) * 100) === Math.round(labelCodOf({ cod_amount: f.cod, shipping_amount: f.shipping }) * 100); });
+  if (!goodsOk) return { ok: true, receiver: customerPaysDelivery(s) ? s.ship_group : other.ship_group };
+  const fee = Math.round(Math.min(Number(ord.total) || 0, Number((ord as { shipping_cost?: unknown }).shipping_cost) || 0) * 100) / 100;
+  let receiver: ShipGroupKey;
+  let why: string;
+  if (payerFixed(other)) {
+    // with a delivery fee the stored parcel says who pays; a €0 fee (free-shipping orders before 01.12.2026) leaves no mark: the parcel
+    // already out is taken as the customer's (COD labels since 54521ea: receiver pays), so this one is ours
+    receiver = fee > 0 ? (customerPaysDelivery(other) ? other.ship_group : s.ship_group) : other.ship_group;
+    why = `другата пратка вече е с товарителница/тръгнала (${receiver === other.ship_group ? "клиентът плаща нея" : "нея я плащаме ние"})`;
+  } else {
+    const price: Partial<Record<ShipGroupKey, number>> = {};
+    for (const r of [s, other]) {
+      // priced as the receiver's parcel, whoever it turns out to be (same weight, offices and COD as its label)
+      const prep = await prepareLabel(sb, ord, { ...r, cod_amount: labelCodOf(r), shipping_amount: 0 });
+      if (!prep.ok) return { ok: false, error: `Смесена поръчка: цената на ${r.ship_group === s.ship_group ? "тази" : "другата"} пратка (${SHIP_GROUP_LABEL[r.ship_group]}) не може да се изчисли: ${prep.error}` };
+      const label = { ...prep.built.label };
+      if (Number((label.services as { cdAmount?: number } | undefined)?.cdAmount ?? 0) > 0) label.paymentReceiverMethod = RECEIVER_PAYS_COD;
+      const ans = await econtCall<{ label?: { totalPrice?: number | null } }>(prep.account, "Shipments/LabelService.createLabel", { label, mode: "calculate" });
+      const p = Number(ans.label?.totalPrice);
+      if (!Number.isFinite(p) || p <= 0) return { ok: false, error: `Смесена поръчка: Еконт не върна цена за пратката на ${SHIP_GROUP_LABEL[r.ship_group]}. Опитай пак.` };
+      price[r.ship_group] = p;
+    }
+    receiver = receiverGroupOf(price);
+    why = `Еконт: Коко ${eur2(price.fulfillment ?? 0)}, Деивид ${eur2(price.partner ?? 0)}`;
+  }
+  let moved = false;
+  for (const r of rows) {
+    const shipping = r.ship_group === receiver ? fee : 0;
+    const cod = Math.round((labelCodOf(r) + shipping) * 100) / 100;
+    if (Math.round(r.shipping_amount * 100) === Math.round(shipping * 100) && Math.round(r.cod_amount * 100) === Math.round(cod * 100)) continue;
+    if (r.id !== s.id && payerFixed(r)) continue;   // never rewrite a parcel that has left / has its label
+    const q = sb.from("order_shipments").update({ shipping_amount: shipping, cod_amount: cod }).eq("id", r.id).eq("status", "pending");
+    const { error } = r.id === s.id ? await q : await q.neq("econt_label_status", "created");
+    if (error) return { ok: false, error: `База данни: ${error.message}` };
+    moved = true;
+  }
+  if (moved) {
+    const { count } = await sb.from("order_status_log").select("order_id", { count: "exact", head: true }).eq("order_id", ord.id);
+    const who = receiver === "partner" ? "Деивид" : "Коко";
+    const { error } = await sb.from("order_status_log").insert({
+      order_id: ord.id, old_status: "доставка · смесена",
+      new_status: `клиентът плаща доставката на пратката на ${who}, другата е за наша сметка (${why})`,
+      changed_by: null, changed_by_email: null, change_number: (count ?? 0) + 1,
+    });
+    if (error) console.error("[econt-shipping] payer log", ord.id, error.message);
+  }
+  return { ok: true, receiver };
 }
 
 /** Every parcel of the order (the auto-label on "потвърдена", the bulk button). ok = every parcel has its label. */

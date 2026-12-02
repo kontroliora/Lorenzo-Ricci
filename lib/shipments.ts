@@ -82,10 +82,17 @@ export async function readShipment(sb: SupabaseClient, id: number): Promise<Ship
 }
 
 const untouched = (s: ShipmentRow) => s.status === "pending" && (s.econt_label_status ?? "none") === "none" && !s.handed_over_at && !s.tracking_number;
+// A mixed order's delivery fee may sit on either parcel (who pays it is decided with Econt's prices, lib/shipment-split.ts
+// withReceiver): the same goods with the fee moved is the SAME split, never a reason to re-make the parcels.
+const c2 = (n: number) => Math.round(n * 100);
 const sameSplit = (rows: ShipmentRow[], parts: ReturnType<typeof splitOrder>) =>
-  rows.length === parts.length && parts.every((p) => {
+  rows.length === parts.length &&
+  c2(rows.reduce((s, r) => s + r.shipping_amount, 0)) === c2(parts.reduce((s, p) => s + p.shipping, 0)) &&
+  parts.every((p) => {
     const r = rows.find((x) => x.ship_group === p.group);
-    return !!r && r.cod_amount === p.cod && r.goods_amount === p.goods && r.shipping_amount === p.shipping && JSON.stringify(r.items) === JSON.stringify(p.items);
+    if (!r || r.goods_amount !== p.goods || JSON.stringify(r.items) !== JSON.stringify(p.items)) return false;
+    if (parts.length === 1 || p.cod === 0) return r.cod_amount === p.cod && r.shipping_amount === p.shipping;
+    return c2(r.cod_amount - r.shipping_amount) === c2(p.cod - p.shipping);
   });
 
 /** The parcels of one order (created / refreshed while untouched). Never for an unpaid card attempt. */

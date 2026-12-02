@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { PartnerFilter, PartnerOrderView, PartnerStatus, RealStatusKey } from "@/lib/partner/orders";
 import Image from "next/image";
+import { MixedBlock } from "@/components/ship/MixedBlock";
 import { partnerDuplicateText } from "@/lib/partner/dup-text";
 // "📞 Звънни" (owner, 02.12.2026): tel: + "копирай" + his mark buttons highlighted after the call. Nothing is recorded (no new table).
 import { CallButton, useDialReturn, sofiaHM } from "@/app/lr-panel-v8m3q/orders/CallUi";
@@ -137,7 +138,8 @@ function OrderCard({ o, highlight, onSaved, onToast, preview }: { o: PartnerOrde
           {card ? "✅ ПЛАТЕНО С КАРТА" : `💵 НАЛОЖЕН ПЛАТЕЖ — ${money(o.payment.collect, o.currency)}`}
         </div>
       )}
-      {o.mixed && <div data-testid="partner-mixed" className="px-4 py-2 bg-[#fff8e6] text-[#6b4a00] text-[14px] border-b border-[#e8c37a]">{o.mixed}</div>}
+      {o.mixedInfo ? <div data-testid="partner-mixed" className="px-4 pb-1"><MixedBlock info={o.mixedInfo} /></div>
+        : o.mixed && <div data-testid="partner-mixed" className="px-4 py-2 bg-[#fff8e6] text-[#6b4a00] text-[14px] border-b border-[#e8c37a]">{o.mixed}</div>}
       <div className="px-4 pt-3 pb-4">
         <div className="flex items-start justify-between gap-2">
           <div>

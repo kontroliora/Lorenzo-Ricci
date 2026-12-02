@@ -16,7 +16,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { createShipmentLabel, labelMode, lookupWaybill, mergeLabelPdfs, readSender, saveManualWaybill, type LabelRow } from "./econt-shipping";
 import { labelBlockReason, labelCodOf, isOfficeDelivery, NO_SENDER, type SenderGroup } from "./econt-shipping-core";
 import { ensureShipmentsMany, readShipment, syncOrderFromShipments, type ShipmentRow } from "./shipments";
-import { MIXED_NOTE, type ShipGroupKey } from "./shipment-split";
+import { type ShipGroupKey } from "./shipment-split";
+import { mixedInfo, type MixedInfo } from "./mixed-view";
 import { hasCardMoney } from "./payments";
 import { getOfficeList, officeLabel } from "./econt-offices";
 import { isRoOrder } from "./market";
@@ -36,7 +37,7 @@ export type ShipRow = {
   cod: number;              // what the waybill collects: the goods only (0 = paid by card); the receiver pays the delivery to Econt
   shipping: number;         // the delivery fee in this parcel's amount (paid by the receiver to Econt on a COD label)
   paidByCard: boolean;
-  mixed: string | null;     // the note when the order has a second parcel
+  mixed: Pick<MixedInfo, "badge" | "lines"> | null;   // "СМЕСЕНА · 2 пратки" + what I send / the other parcel (lib/mixed-view.ts)
   state: "none" | "pending" | "created" | "error";
   number: string | null;
   printed: boolean;
@@ -95,24 +96,31 @@ const productLines = (s: ShipmentRow): string[] =>
     return `${l.gift ? "подарък: " : ""}${q > 1 ? `${n} × ${q}` : n}`;
   });
 
+/** The mixed block for the person who ships `mine` (only text: the other parcel's lines and status, never its money). */
+function mixedOf(all: ShipmentRow[], mine: ShipGroupKey, o: Row): Pick<MixedInfo, "badge" | "lines"> | null {
+  const m = mixedInfo(all, mine, { card: hasCardMoney(o), fee: Math.min(Number(o.total) || 0, Number((o as { shipping_cost?: unknown }).shipping_cost) || 0) });
+  return m ? { badge: m.badge, lines: m.lines } : null;
+}
+
 function placeOf(o: Row): string {
   const addr = String(o.address ?? "").trim(), city = String(o.city ?? "").trim();
   if (isOfficeDelivery(o)) return `Офис: ${addr || city || "—"}`;
   return `Адрес: ${[city, addr].filter(Boolean).join(", ") || "—"}`;
 }
 
-/** This person's parcels still to do, with their orders, oldest order first. */
-async function myParcels(sb: SupabaseClient, group: ShipGroup): Promise<{ s: ShipmentRow; o: Row }[]> {
+/** This person's parcels still to do, with their orders: MIXED orders first (owner, 02.12.2026), then oldest order first. */
+async function myParcels(sb: SupabaseClient, group: ShipGroup): Promise<{ s: ShipmentRow; o: Row; all: ShipmentRow[] }[]> {
   const { data, error } = await sb.from("orders").select("*").eq("status", "confirmed").order("created_at", { ascending: true }).limit(500);
   if (error) throw new Error(error.message);
   const orders = ((data ?? []) as Row[]).filter(shippableOrder);
   const ships = await ensureShipmentsMany(sb, orders as never);
-  return orders.flatMap((o) => (ships.get(o.id) ?? []).filter((s) => mineToDo(s, group)).map((s) => ({ s, o })));
+  const list = orders.flatMap((o) => (ships.get(o.id) ?? []).filter((s) => mineToDo(s, group)).map((s) => ({ s, o, all: ships.get(o.id) ?? [] })));
+  return [...list.filter((x) => x.s.mixed), ...list.filter((x) => !x.s.mixed)];   // stable: each half keeps the oldest-first order
 }
 
 /** The list of the screen. Only this person's parcels (and only their lines and amount) ever leave the server. */
 export async function listShipToday(sb: SupabaseClient, group: ShipGroup): Promise<ShipRow[]> {
-  return (await myParcels(sb, group)).map(({ s, o }) => {
+  return (await myParcels(sb, group)).map(({ s, o, all }) => {
     const st = (["pending", "created", "error"].includes(String(s.econt_label_status)) ? s.econt_label_status : "none") as ShipRow["state"];
     const blocked = st === "none" ? labelBlockReason({ ...o, items: s.items as Row["items"], cod_override: labelCodOf(s) }) : null;
     // Econt did not answer on "create": still 'pending', but the label may exist there -> red, with the manual number
@@ -121,7 +129,8 @@ export async function listShipToday(sb: SupabaseClient, group: ShipGroup): Promi
     const off = labelMode() === "off";
     return {
       id: s.id, ref: o.order_ref ?? `#${o.id}`, name: String(o.name ?? "—"), products: productLines(s), place: placeOf(o), city: o.city ?? null,
-      cod: labelCodOf(s), shipping: s.cod_amount > 0 ? s.shipping_amount : 0, paidByCard: hasCardMoney(o), mixed: s.mixed ? MIXED_NOTE : null,
+      cod: labelCodOf(s), shipping: s.cod_amount > 0 ? s.shipping_amount : 0, paidByCard: hasCardMoney(o),
+      mixed: s.mixed ? mixedOf(all, s.ship_group, o) : null,
       state: blocked || stuck ? "error" : st, number: st === "created" ? s.econt_shipment_number ?? null : null,
       printed: !!s.printed_at, error: err?.text ?? null, officePick: !!err?.officePick && !stuck,
       manualOk: (!!err && err.manual) || (off && st === "none" && !blocked),

@@ -51,6 +51,9 @@ export type LabelOrder = {
   stripe_payment_intent?: string | null;
   /** A parcel of the order (order_shipments): its own cash-on-delivery amount (may be 0 for a part that is only a gift). */
   cod_override?: number | null;
+  /** Lorenzo Ricci COD: false = WE pay the delivery of this parcel (the cheaper parcel of a mixed order, lib/shipment-split.ts);
+   *  anything else = the receiver pays it (paymentReceiverMethod "cash"). Card: always us. */
+  receiver_pays?: boolean | null;
 };
 
 /** slug -> category ("watches", "jewellery", "bracelet", "necklace", "wallets", "cardholders", "bags"). Fed by the server. */
@@ -197,7 +200,7 @@ export function labelBlockReason(o: LabelOrder): string | null {
 const cents = (n: unknown) => Math.round((Number(n) || 0) * 100);
 export function codMismatch(
   o: LabelOrder & SplitOrder,
-  parcel: { ship_group: "partner" | "fulfillment"; cod_amount: number | string; mixed: boolean },
+  parcel: { ship_group: "partner" | "fulfillment"; cod_amount: number | string; shipping_amount?: number | string | null; mixed: boolean },
   label: Record<string, unknown>,
 ): string | null {
   const ref = o.order_ref ?? `#${o.id}`;
@@ -218,7 +221,11 @@ export function codMismatch(
   const total = cents(o.total);
   const sum = parts.reduce((s, p) => s + cents(p.cod), 0);
   if (sum !== total) return bad(`пратките са общо ${eur(sum)}, а поръчката е ${eur(total)}`);
-  if (cents(fresh.cod) !== cents(parcel.cod_amount)) return bad(`пратката е записана с ${eur(cents(parcel.cod_amount))}, а по поръчката сега е ${eur(cents(fresh.cod))}`);
+  // the GOODS of the parcel must be what the order says now (which parcel carries the delivery fee may move: mixed orders, 02.12.2026)
+  const storedGoods = cents(labelCodOf(parcel)), freshGoods = cents(labelCodOf({ cod_amount: fresh.cod, shipping_amount: fresh.shipping }));
+  if (storedGoods !== freshGoods) return bad(`пратката е записана със стока за ${eur(storedGoods)}, а по поръчката сега е ${eur(freshGoods)}`);
+  const fee = cents(parcel.shipping_amount);
+  if (parcel.mixed && fee !== 0 && fee !== cents(fresh.shipping + (parts.find((p) => p !== fresh)?.shipping ?? 0))) return bad(`пратката носи доставка ${eur(fee)}, а доставката на поръчката е ${eur(cents(o.shipping_cost))}`);
   // Lorenzo Ricci: the label collects the GOODS only (the receiver pays the delivery to Econt): the parcel's amount minus its fee
   const lr = o.source_site !== "chronobg";
   const want = lr ? cents(labelCodOf({ cod_amount: fresh.cod, shipping_amount: fresh.shipping })) : cents(fresh.cod);
@@ -251,10 +258,12 @@ export function labelCodOf(parcel: { cod_amount: number | string; shipping_amoun
 }
 
 /** null when Econt's answer to "validate" matches the rule above; else why the label is not made. */
-export function payerProblem(answer: unknown, sourceSite: string | null | undefined, cod: number): string | null {
+export function payerProblem(answer: unknown, sourceSite: string | null | undefined, cod: number, receiverPays = true): string | null {
   if (sourceSite === "chronobg") return null;
   const l = ((answer ?? {}) as { label?: { receiverDueAmount?: unknown; senderDueAmount?: unknown } }).label ?? {};
   const receiver = Number(l.receiverDueAmount ?? 0) || 0, sender = Number(l.senderDueAmount ?? 0) || 0;
+  // the cheaper parcel of a mixed COD order (owner, 02.12.2026): we pay its delivery, the customer pays it only on the other one
+  if (cod > 0 && !receiverPays) return receiver > 0.009 ? `Смесена поръчка: Еконт иска от получателя €${receiver.toFixed(2)} и за тази пратка, а доставката тук е за наша сметка (клиентът плаща само по-скъпата): товарителница не се прави. Кажи на Давид.` : null;
   if (cod > 0 && sender > 0.009) return `Еконт иска от нас €${sender.toFixed(2)} за доставката, а при наложен платеж я плаща получателят: товарителница не се прави. Кажи на Давид.`;
   if (cod <= 0 && receiver > 0.009) return `Еконт иска от получателя €${receiver.toFixed(2)} за доставката, а поръчката е платена с карта (плащаме ние): товарителница не се прави. Кажи на Давид.`;
   return null;
@@ -330,7 +339,8 @@ export function buildLabel(o: LabelOrder, sender: Sender, categoryOf: CategoryOf
   const cod = codAmountOf(o);
   if (cod > 0) label.services = { cdAmount: cod, cdType: "get", cdCurrency: "EUR" };
   // cash on delivery: the receiver pays the delivery + COD fee to Econt (card: no field = the sender pays). CHRONOBG: untouched.
-  if (cod > 0 && o.source_site !== "chronobg") label.paymentReceiverMethod = RECEIVER_PAYS_COD;
+  // a mixed order's cheaper parcel (receiver_pays false): no field = we pay it (owner, 02.12.2026)
+  if (cod > 0 && o.source_site !== "chronobg" && o.receiver_pays !== false) label.paymentReceiverMethod = RECEIVER_PAYS_COD;
   return { label };
 }
 

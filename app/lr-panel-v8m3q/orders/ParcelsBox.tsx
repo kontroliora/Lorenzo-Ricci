@@ -7,6 +7,8 @@ import { useState, useTransition } from "react";
 import type { AdminOrder, ParcelView } from "@/lib/orders";
 import { createParcelLabel, cancelParcelLabel, parcelPdf, setParcelOffice, officeChoices } from "./label-actions";
 import { shipParcel, cancelParcel, markParcelReturned, markParcelRestocked } from "./actions";
+import { mixedInfo } from "@/lib/mixed-view";
+import { MixedBlock } from "@/components/ship/MixedBlock";
 
 const WHO: Record<string, string> = { fulfillment: "Коко · Княжево", partner: "Деивид · Ракитово" };
 const STATUS: Record<string, { t: string; fg: string }> = {
@@ -54,7 +56,7 @@ function Parcel({ p, order, mode, onNotice, owner, showWho }: { p: ParcelView; o
         <span style={{ fontSize: 12, marginLeft: "auto", color: "#fff" }}>{p.paid ? "платено с карта" : (order as { source_site?: string | null }).source_site !== "chronobg" && p.shipping_amount > 0
           // Lorenzo Ricci (02.12.2026): the waybill collects the goods; the customer pays the delivery to Econt
           ? `НП €${Math.max(0, p.cod_amount - p.shipping_amount).toFixed(2)} + доставката (плаща я клиентът в Еконт)`
-          : `НП €${p.cod_amount.toFixed(2)}`}{p.paid && p.shipping_amount > 0 ? ` (вкл. доставка €${p.shipping_amount.toFixed(2)})` : ""}</span>
+          : `НП €${p.cod_amount.toFixed(2)}${p.mixed && (Number(order.shipping_cost) || 0) > 0 ? " · доставката за наша сметка" : ""}`}{p.paid && p.shipping_amount > 0 ? ` (вкл. доставка €${p.shipping_amount.toFixed(2)})` : ""}</span>
       </div>
       <div style={{ fontSize: 12, color: "rgba(255,255,255,0.7)" }}>{p.items.map((l) => `${String(l.name ?? l.slug ?? "").replace(/^ПОДАРЪК:\s*/, "🎁 ")}${Number(l.quantity ?? l.qty ?? 1) > 1 ? ` ×${l.quantity ?? l.qty}` : ""}`).join(" · ") || "—"}</div>
       <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", fontSize: 12 }}>
@@ -100,15 +102,18 @@ function Parcel({ p, order, mode, onNotice, owner, showWho }: { p: ParcelView; o
   );
 }
 
-export function ParcelsBox({ order, mode, onNotice, role }: { order: AdminOrder; mode: "off" | "demo" | "live"; onNotice?: (m: string) => void; role?: string }) {
+export function ParcelsBox({ order, mode, onNotice, role, staffGroup = null }: { order: AdminOrder; mode: "off" | "demo" | "live"; onNotice?: (m: string) => void; role?: string; staffGroup?: "koko" | "womens_jewelry" | null }) {
   const staff = role === "fulfillment";
   const parcels = order.shipments ?? [];
   if (!parcels.length) return null;
+  // "СМЕСЕНА · 2 пратки" (owner, 02.12.2026): Коко / Деивид read "Ти пращаш" + "Другата пратка"; the owner one line per parcel
+  const viewer = staff ? (staffGroup === "womens_jewelry" ? "partner" : "fulfillment") : null;
+  const mixed = parcels.length > 1 ? mixedInfo(parcels as never, viewer, { card: parcels.some((p) => p.paid), fee: Math.min(Number(order.total) || 0, Number(order.shipping_cost) || 0) }) : null;
   return (
     <div style={{ marginTop: 12, display: "flex", flexDirection: "column", gap: 6 }} data-testid="parcels-box">
-      <span style={{ color: "rgba(255,255,255,0.45)", fontSize: 10, letterSpacing: "0.16em", textTransform: "uppercase" }}>
-        {parcels.length > 1 ? "Пратки · смесена поръчка (2 отделни пратки)" : "Пратка"}
-      </span>
+      {mixed ? <MixedBlock info={mixed} dark /> : (
+        <span style={{ color: "rgba(255,255,255,0.45)", fontSize: 10, letterSpacing: "0.16em", textTransform: "uppercase" }}>Пратка</span>
+      )}
       {parcels.map((p) => <Parcel key={p.id} p={p} order={order} mode={mode} onNotice={onNotice} owner={role === "owner"} showWho={!staff || parcels.length > 1} />)}
     </div>
   );
