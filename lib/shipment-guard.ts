@@ -172,6 +172,9 @@ export function findProblems(inp: GuardInput): Problem[] {
           // stopped them), so a strict rule raised ~50 "€109 instead of €104" alarms that are the delivery fee, not missing money.
           // Either amount is accepted (±€2); a real gap (no COD, half the money, a wrong product price) is still urgent.
           const allowed = [goods, full];
+          // owner, 02.12.2026: orders from the free-delivery days (no fee on the order, up to 30.11) shipped €4-5 under the total
+          // (the new −€5 applied by hand) are accepted
+          if (!(Number(o.shipping_cost) > 0)) allowed.push(full - 4, full - 5);
           const expected = w.createdMs < GOODS_ONLY_COD_SINCE && !!l.parcel?.econt_label_pdf_url ? full : goods;
           if (Math.min(...allowed.map((a) => Math.abs(w.cod - a))) > COD_TOLERANCE)
             add({ key: `1:${w.awb}`, check: 1, urgent: !finished, sig: `${w.cod}/${expected}`, ...keep,
@@ -236,10 +239,23 @@ export function findProblems(inp: GuardInput): Problem[] {
       text: `Смесена поръчка: двете товарителници (${uniq.map((w) => `${w.awb} ${eur(w.cod)}`).join(", ")}) събират ${eur(sum)}, а трябва ${eur(goods)}${goods !== total ? ` (или ${eur(total)})` : ""}${finished ? " (пратките вече са доставени/върнати)" : ""}.` });
   }
 
+  // A deliberate split (owner, 02.12.2026, LR-F87LV59H: two watches to two offices, €100 + €98 = €198): when the order's live
+  // (not returned) waybills add up to its total (or total − delivery, ±€2), they are one order sent in parts: no duplicate, no COD alarm.
+  const splitOk = new Set<number>();
+  for (const [id, ws] of attributed) {
+    const o = byId.get(id)!;
+    const uniq = [...new Map(ws.map((w) => [w.awb, w])).values()].filter((w) => inp.statuses.get(w.awb)?.returned !== true);
+    if (uniq.length < 2 || hasCardMoney(o) || isCard(o)) continue;
+    const sum = uniq.reduce((a, w) => a + w.cod, 0);
+    const total = Number(o.total) || 0, goods = Math.max(0, total - (Number(o.shipping_cost) || 0));
+    if (Math.min(Math.abs(sum - total), Math.abs(sum - goods)) <= COD_TOLERANCE) splitOk.add(id);
+  }
+  for (let i = out.length - 1; i >= 0; i--) if (out[i].check === 1 && out[i].orderId != null && splitOk.has(out[i].orderId!) && !out[i].key.startsWith("1:o:")) out.splice(i, 1);
+
   // 5: more waybills than parcels
   for (const [id, ws] of attributed) {
     const o = byId.get(id)!;
-    if (isDead(o)) continue;
+    if (isDead(o) || splitOk.has(id)) continue;
     const uniq = [...new Map(ws.map((w) => [w.awb, w])).values()];
     const expected = orderGroups(o).length;
     if (uniq.length > expected) {

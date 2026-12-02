@@ -76,6 +76,19 @@ console.log("checks:");
   ok(has(run({ orders: [o], waybills: [wb("1000000000060", o, { cod: 0 })], statuses: { "1000000000060": acc(true, false) } }), 1), "1: same €0 on a parcel still going to the customer -> flagged");
   ok(!run({ orders: [], waybills: [{ awb: "1000000000061", phone: "+359 883 300 067", name: "Деивид", cod: 0, createdMs: NOW - 5 * H, statusText: "" }], statuses: {} }).length, "6: waybill to Деивид's own phone 0883300067 -> nothing");
 }
+// owner rules 02.12.2026: free-delivery orders shipped €4-5 under total; an order split in two parcels whose sum = total
+{
+  const o = order({ status: "shipped", tracking_number: "1000000000070", shipped_at: iso(5), total: 115, shipping_cost: 0 });
+  const t = (cod) => has(run({ orders: [o], waybills: [wb("1000000000070", o, { cod })], statuses: { "1000000000070": acc() } }), 1);
+  ok(!t(110) && !t(111) && !t(115) && t(100), "1: free-delivery order €115: €110/€111 accepted, €100 not");
+  const paid = order({ status: "shipped", tracking_number: "1000000000071", shipped_at: iso(5), total: 115, shipping_cost: 5 });
+  ok(has(run({ orders: [paid], waybills: [wb("1000000000071", paid, { cod: 105 })], statuses: { "1000000000071": acc() } }), 1), "1: an order WITH a delivery fee: €105 for €115 is still wrong");
+  const two = order({ status: "shipped", tracking_number: "1000000000073", shipped_at: iso(5), total: 198, shipping_cost: 0, items: [{ slug: "yachting-white", price: 79, quantity: 1 }, { slug: "golden-eclipse", price: 119, quantity: 1 }] });
+  const ps = run({ orders: [two], waybills: [wb("1000000000072", two, { cod: 100 }), wb("1000000000073", two, { cod: 98 })], statuses: { "1000000000072": acc(), "1000000000073": acc() } });
+  ok(!has(ps, 1) && !has(ps, 5), "1/5: split in two parcels, €100 + €98 = €198 -> no COD alarm, no duplicate");
+  const dup = run({ orders: [two], waybills: [wb("1000000000072", two, { cod: 198 }), wb("1000000000073", two, { cod: 198 })], statuses: { "1000000000072": acc(), "1000000000073": acc() } });
+  ok(has(dup, 5), "5: two waybills of the full €198 each -> still a duplicate");
+}
 // 2. card order with COD
 {
   const o = order({ payment_method: "card", payment_status: "paid", stripe_payment_intent: "pi_1", tracking_number: "1000000000005", status: "shipped", shipped_at: iso(3) });
