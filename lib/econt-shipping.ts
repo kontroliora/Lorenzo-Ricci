@@ -243,7 +243,8 @@ async function createShipmentLabelInner(sb: SupabaseClient, shipmentId: number, 
     ? `econt_label_status.in.(none,error,cancelled),and(econt_label_status.eq.pending,updated_at.lt.${staleBefore})`
     : "econt_label_status.in.(none,error,cancelled)";
   const { data: claimed, error: claimErr } = await sb.from("order_shipments")
-    .update({ econt_label_status: "pending", econt_label_error: null, econt_shipment_number: null, econt_label_pdf_url: null })
+    // a NEW label is not printed yet (a cancelled one may have been): printed_at goes back to null with the claim
+    .update({ econt_label_status: "pending", econt_label_error: null, econt_shipment_number: null, econt_label_pdf_url: null, printed_at: null })
     .eq("id", shipmentId).eq("status", "pending").or(claimable).select("id");
   if (claimErr) return { ok: false, error: `База данни: ${claimErr.message}` };
   if (!claimed?.length) {
