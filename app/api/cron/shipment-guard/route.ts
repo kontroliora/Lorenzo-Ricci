@@ -13,6 +13,8 @@ export const maxDuration = 300;
 export async function GET(req: NextRequest) {
   if (!cronAuthorized(req.headers.get("authorization"))) return NextResponse.json({ ok: false, error: "unauthorized" }, { status: 401 });
   const dry = req.nextUrl.searchParams.get("dry") === "1";
-  const r = await runShipmentGuard(supabaseAdmin(), dry ? "dry" : "cron");
+  // HOLD (02.12.2026): Telegram off until the first live results are checked with the owner; the list is still refreshed.
+  const hold = (process.env.SHIPMENT_GUARD_SEND ?? "") !== "1";
+  const r = await runShipmentGuard(supabaseAdmin(), dry ? "dry" : hold ? "refresh" : "cron");
   return NextResponse.json(r, { status: r.ok ? 200 : 500, headers: { "Cache-Control": "no-store" } });
 }

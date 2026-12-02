@@ -164,7 +164,7 @@ async function writeGuardState(sb: SupabaseClient, prev: Map<string, GuardState>
 
 export type GuardRun = {
   ok: boolean; mode: string; skipped?: string; error?: string;
-  waybills?: number; orders?: number; problems?: Problem[]; byCheck?: Record<number, number>;
+  waybills?: number; orders?: number; statuses?: number; problems?: Problem[]; byCheck?: Record<number, number>;
   sentUrgent?: number; sentDigest?: number; messages?: string[]; telegram?: { ok: boolean; error?: string }[];
 };
 
@@ -191,7 +191,7 @@ export async function runShipmentGuard(sb: SupabaseClient, mode: "cron" | "refre
   const messages = buildMessages(plan.urgent, plan.digest, SITE_URL);
   const byCheck: Record<number, number> = {};
   for (const p of problems) byCheck[p.check] = (byCheck[p.check] ?? 0) + 1;
-  const base = { ok: true, mode, waybills: input.waybills.length, orders: input.orders.length, problems: plan.visible, byCheck, sentUrgent: 0, sentDigest: 0 };
+  const base = { ok: true, mode, waybills: input.waybills.length, orders: input.orders.length, statuses: input.statuses.size, problems: plan.visible, byCheck, sentUrgent: 0, sentDigest: 0 };
   if (mode === "dry") return { ...base, messages };
 
   const telegram: { ok: boolean; error?: string }[] = [];
