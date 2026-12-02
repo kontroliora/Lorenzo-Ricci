@@ -532,6 +532,16 @@ export async function cancelShipmentLabel(sb: SupabaseClient, shipmentId: number
   }
 }
 
+/** Has Econt accepted this parcel's label (it is on its way)? null = cannot tell (labels off, Econt not answering). A demo label
+ *  outside demo mode never reached the real Econt: false. Read-only ("✎ Редактирай данни", lib/order-edit.ts). */
+export async function shipmentAcceptedByEcont(sb: SupabaseClient, s: ShipmentRow): Promise<boolean | null> {
+  if (!s.econt_shipment_number || s.econt_label_status !== "created") return false;
+  if (s.econt_label_account === "demo" && labelMode() !== "demo") return false;
+  const o = await readOrder(sb, s.order_id);
+  const account = await accountOfShipment(sb, o ?? ({ id: s.order_id } as LabelRow), s);
+  return acceptedByEcont(account, s.econt_shipment_number).catch(() => null);
+}
+
 /** Every parcel label of the order (the order was cancelled). */
 export async function cancelEcontLabel(sb: SupabaseClient, orderId: number): Promise<CancelResult> {
   const parts = ((await readShipments(sb, [orderId])).get(orderId) ?? []).filter((s) => s.econt_label_status === "created");

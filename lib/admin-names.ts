@@ -50,6 +50,7 @@ export function actionText(r: LogLike): string {
   if (o === "партньор") return `(партньор) ${n}`;
   if (o === "некоректен") return `Некоректен клиент: ${n}`.slice(0, 160);
   if (o === "nekorekten") return "Докладван в Nekorekten.com";
+  if (o.startsWith("редакция · ")) return `Редакция ${o.slice("редакция · ".length)}: ${n}`.slice(0, 300);
   return STATUS_WORD[n] ?? n;
 }
 

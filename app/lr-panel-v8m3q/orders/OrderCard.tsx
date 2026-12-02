@@ -40,6 +40,7 @@ import { LabelBox } from "./LabelBox";
 import { CallButton, useDialReturn, sofiaHM } from "./CallUi";
 import { ParcelsBox } from "./ParcelsBox";
 import { CreateOrderForm } from "./CreateOrderForm";
+import { EditOrderForm } from "./EditOrderForm";
 
 const STATUS_BADGE: Record<string, { label: string; bg: string; fg: string }> = {
   new:       { label: "Нова · за обаждане", bg: "#412402", fg: "#FAC775" },
@@ -115,6 +116,7 @@ export function OrderCard({
   const [noteDraft, setNoteDraft] = useState("");
   const [hoursOpen, setHoursOpen] = useState<number | null>(null);
   const [similarOpen, setSimilarOpen] = useState(false); // "Създай подобна": the manual-order form, filled from this order
+  const [editOpen, setEditOpen] = useState(false);       // "✎ Редактирай данни" (EditOrderForm.tsx): customer data only
 
   const [cancelStep, setCancelStep] = useState<"closed" | "category" | "refuse" | "other">("closed");
   const [cancelText, setCancelText] = useState("");
@@ -285,10 +287,16 @@ export function OrderCard({
             <button onClick={() => setSimilarOpen(true)} title="Нова ръчна поръчка с данните и продуктите на тази"
               style={{ ...pillBtn, fontSize: 11, padding: "4px 10px" }}>⧉ Създай подобна</button>
           )}
+          {/* Bulgarian (Econt) orders only; Коко on a mixed order (view only) cannot: Деивид owns its data. Server checks again. */}
+          {!ro && !order.is_international && !readOnly && (
+            <button data-testid="edit-order-btn" onClick={() => setEditOpen(true)} title="Име, телефон, имейл, офис / адрес, бележка (без продукти и суми)"
+              style={{ ...pillBtn, fontSize: 11, padding: "4px 10px" }}>✎ Редактирай данни</button>
+          )}
         </div>
       </div>
       {/* Portal: the card's own opacity (a fake order) must not dim the form. */}
       {/* Деивид (fulfillment; every order on his board that he works has a new-collection line, a mixed one shown whole): only the new collection */}
+      {editOpen && createPortal(<EditOrderForm order={order} onClose={() => setEditOpen(false)} onNotice={onNotice} />, document.body)}
       {similarOpen && createPortal(<CreateOrderForm from={order} onClose={() => setSimilarOpen(false)} onlyNewCollection={role === "fulfillment" && hasPartnerPart(order as never)} />, document.body)}
 
       {/* Некоректен клиент: the red band with the full history + external reports, manual mark, re-check, report */}
