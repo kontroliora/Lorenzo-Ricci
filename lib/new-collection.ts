@@ -135,6 +135,12 @@ export const METAL_SWATCH: Record<Metal, { bg: string; ro: string; color: string
   silver: { bg: "Silver", ro: "Argintiu", color: "#C4C7CC" },
 };
 
+/** Collection pieces switched to "Изчерпан" by the owner (catalogue inStock: false) while the live stock count stays as it is.
+ *  The page still shows (with "Изчерпан"), it leaves recommendations, and its metal swatch is greyed. */
+export const COLLECTION_SOLD_OUT: ReadonlySet<string> = new Set([
+  "bracelet-spira-gold", // owner, 02.12.2026
+]);
+
 /**
  * The swatch row of a collection product: its gold and silver twin (empty when the piece comes in one metal only, or its
  * twin is not in the shop - no swatch may lead to a hidden piece's 404).
@@ -144,7 +150,7 @@ export function collectionSwatches(slug: string, lang: "bg" | "ro"): { slug: str
   if (!me) return [];
   const twins = COLLECTION_PIECES.filter((p) => p.design.key === me.design.key && p.type === me.type && pieceLive(p.slug));
   if (twins.length < 2) return [];
-  return twins.map((p) => ({ slug: p.slug, label: METAL_SWATCH[p.metal][lang], color: METAL_SWATCH[p.metal].color, inStock: true }));
+  return twins.map((p) => ({ slug: p.slug, label: METAL_SWATCH[p.metal][lang], color: METAL_SWATCH[p.metal].color, inStock: !COLLECTION_SOLD_OUT.has(p.slug) }));
 }
 
 // ─── Sets: necklace + bracelet of one clover design, same metal ──────────────

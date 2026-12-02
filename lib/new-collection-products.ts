@@ -8,7 +8,7 @@
 //   - the silver version's finish (only "316L неръждаема стомана", colour "Сребърен").
 // Empty spec values hide their row (ProductInfo / RoProductInfo), so they can be filled in later without layout changes.
 import type { Product, ProductSpec } from "./types";
-import { COLLECTION_PHOTOS, COLLECTION_PIECES, collectionPhoto, pieceLive, type CollectionKey, type Metal, type PieceType } from "./new-collection";
+import { COLLECTION_PHOTOS, COLLECTION_PIECES, collectionPhoto, pieceLive, COLLECTION_SOLD_OUT, type CollectionKey, type Metal, type PieceType } from "./new-collection";
 
 // Placeholder for a piece with no photos yet: the brand logo.
 const PLACEHOLDER = "/logo.webp";
@@ -347,7 +347,7 @@ export const NEW_COLLECTION_PRODUCTS: Product[] = COLLECTION_PIECES.map(({ slug,
     // New products: no struck-through "old" price (EU Omnibus) - the 1+1 is their only promotion (lib/one-plus-one.ts, group "jewellery").
     price,
     currency: "€",
-    inStock: pieceLive(slug),
+    inStock: pieceLive(slug) && !COLLECTION_SOLD_OUT.has(slug),
     stock: 0,
     warranty: "Доживотна гаранция",
     shortDescription: t.short[type].bg,
