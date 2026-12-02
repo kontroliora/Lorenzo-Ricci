@@ -21,6 +21,7 @@ const OWNER_TABS: { href: string; label: string; match?: string[] }[] = [
   { href: "/lr-panel-v8m3q/waitlist", label: "Международни" },
   { href: "/lr-panel-v8m3q/partner", label: "Партньор" },
   { href: "/lr-panel-v8m3q/orders/confirm-emails", label: "Имейл потвърждения" },
+  { href: "/lr-panel-v8m3q/pratki", label: "Проблеми с пратките" },
 ];
 
 // Коко / Деивид: only Поръчки ("За пращане днес" is its "За изпълнение" status since 02.12.2026)

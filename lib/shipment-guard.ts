@@ -1,0 +1,372 @@
+// "Пазач на пратките" (owner, 02.12.2026) - the PURE part: no server, Next or network imports, so the tests run it as is.
+// It compares the waybills of our Econt account ("lr", last 14 days) with the orders and finds 10 kinds of problems.
+// READ-ONLY by design: it never changes an order, a parcel or a waybill. The server part (lib/shipment-guard-server.ts) reads the data,
+// asks Econt (20 numbers per call) and sends the owner ONE Telegram (only him: TELEGRAM_CHAT_ID); Коко and Деивид get nothing.
+//
+//  1 Грешен НП            waybill COD ≠ expected (parcel COD − its delivery fee) by more than €2            СПЕШНО
+//  2 Карта с НП           paid card order, waybill COD > 0                                                   СПЕШНО
+//  3 Отказана, но приета  cancelled / fake order whose waybill Econt has accepted                            СПЕШНО
+//  4 Чужд телефон         waybill linked to an order but the receiver phone is someone else's
+//  5 Двойна товарителница more waybills for one order than it has parcels (Econt app duplicates)
+//  6 Без поръчка          waybill whose phone has no order in the panel
+//  7 Изпратена, не приета order/parcel "shipped" 24 h+ ago but Econt never accepted the waybill
+//  8 Без товарителница    confirmed (За изпълнение) 48 h+ ago, no waybill on any parcel
+//  9 Половин смесена      mixed order: one parcel out, the other still without a waybill 48 h later
+// 10 Минала покрай панела order still in "За обаждане" but Econt already accepted a waybill for it
+
+import { hasCardMoney, isCard } from "./payments";
+import { orderGroups, splitOrder, type ShipGroupKey, type SplitOrder } from "./shipment-split";
+import { labelCodOf } from "./econt-shipping-core";
+
+export const GUARD_DAYS = 14;
+export const COD_TOLERANCE = 2;
+export const H = 3_600_000;
+export const REMIND_MS = 24 * H;
+export const URGENT_CHECKS = new Set([1, 2, 3]);
+/** Expected COD (owner, 02.12.2026): a PANEL label made before 54521ea (02.12 08:37:39 UTC) = the full parcel amount incl. delivery;
+ *  a panel label after it = amount − delivery; a waybill made by hand in the Econt app = either one (±€2). */
+export const GOODS_ONLY_COD_SINCE = Date.parse("2026-12-02T08:37:39Z");
+/** Made the old way on purpose (owner, 02.12.2026): never flagged for their COD. */
+export const COD_EXCEPTIONS = new Set(["1055318748365", "1055318750818", "1055318751532"]);
+export const OFFICE_OWNER: Record<string, Who> = { "1164": "Коко", "4640": "Деивид" };
+
+export const CHECK_TITLE: Record<number, string> = {
+  1: "Грешен наложен платеж", 2: "Платена с карта, но с наложен платеж", 3: "Отказана поръчка, но пратката е приета",
+  4: "Товарителница с чужд телефон", 5: "Две товарителници за една поръчка", 6: "Товарителница без поръчка в панела",
+  7: "Изпратена, но Еконт не я е приел", 8: "Потвърдена, но без товарителница", 9: "Смесена: едната пратка не е тръгнала",
+  10: "Минала покрай панела (още в За обаждане)",
+};
+
+export type Who = "Коко" | "Деивид" | "Коко и Деивид" | "неясно";
+const whoOfGroup = (g: ShipGroupKey | null | undefined): Who => (g === "partner" ? "Деивид" : g === "fulfillment" ? "Коко" : "неясно");
+const whoOfGroups = (gs: ShipGroupKey[]): Who => {
+  const s = new Set(gs);
+  return s.size === 2 ? "Коко и Деивид" : s.size === 1 ? whoOfGroup([...s][0]) : "неясно";
+};
+
+export type GuardWaybill = {
+  awb: string;            // digits only
+  phone: string;          // receiver phone as Econt has it
+  name: string | null;    // receiver name
+  cod: number;            // cash on delivery on the waybill
+  createdMs: number;
+  statusText: string;     // getMyAWB "status"
+};
+/** getShipmentStatuses, per waybill. accepted = Econt physically took the parcel (sendTime). Missing = Econt did not answer: unknown. */
+export type GuardStatus = { accepted: boolean; finished: boolean; senderOffice: string | null; text: string | null };
+export type GuardOrder = SplitOrder & {
+  id: number; order_ref: string | null; name: string | null; phone: string | null; status: string;
+  created_at: string; tracking_number?: string | null; econt_shipment_number?: string | null; shipped_at?: string | null;
+  excluded_from_stock?: boolean | null; is_international?: boolean | null; paid_at?: string | null;
+};
+export type GuardParcel = {
+  id?: number; order_id: number; ship_group: ShipGroupKey; status: string; mixed?: boolean | null;
+  tracking_number?: string | null; econt_shipment_number?: string | null; econt_label_status?: string | null;
+  cod_amount: number | string; shipping_amount?: number | string | null; shipped_at?: string | null;
+  econt_label_pdf_url?: string | null;   // set only on a label the panel made (a typed-in hand-made one has none)
+};
+export type GuardInput = {
+  now: number;
+  waybills: GuardWaybill[];
+  statuses: Map<string, GuardStatus>;
+  orders: GuardOrder[];
+  parcels: GuardParcel[];
+  confirmedAt: Map<number, number>;   // order id -> when it became "confirmed" (order_status_log)
+};
+
+export type Problem = {
+  key: string;            // stable: the same problem keeps its key between runs
+  check: number;          // 1..10
+  urgent: boolean;
+  sig: string;            // changes when the problem changes (-> notified again)
+  orderId: number | null;
+  ref: string | null;
+  customer: string | null;
+  who: Who;
+  text: string;           // one sentence
+  awb: string | null;
+};
+
+export const digits = (s: unknown) => String(s ?? "").replace(/\D/g, "");
+/** 9-digit core of a Bulgarian phone (drops +359 / 00359 / leading 0); other numbers stay as digits. */
+export function phoneCore(p: unknown): string {
+  let d = digits(p);
+  if (d.startsWith("00359")) d = d.slice(5);
+  else if (d.startsWith("359")) d = d.slice(3);
+  if (d.startsWith("0")) d = d.slice(1);
+  return d;
+}
+const eur = (n: number) => `€${(Math.round(n * 100) / 100).toFixed(2).replace(/\.00$/, "")}`;
+const ms = (iso: string | null | undefined) => (iso ? Date.parse(iso) : NaN);
+const annulled = (w: GuardWaybill) => /анулир|cancel/i.test(w.statusText);
+const isDead = (o: GuardOrder) => o.status === "cancelled" || !!o.excluded_from_stock;
+const deadWord = (o: GuardOrder) => (o.excluded_from_stock ? "фалшива" : "отказана");
+/** Orders the guard looks at: ours, in Bulgaria, through Econt (CHRONOBG has its own account; international ships otherwise). */
+export const guarded = (o: GuardOrder) => !o.is_international && (o.source_site ?? "lorenzo-ricci") !== "chronobg";
+
+type Link = { order: GuardOrder; group: ShipGroupKey | null; parcel: GuardParcel | null };
+
+export function findProblems(inp: GuardInput): Problem[] {
+  const { now } = inp;
+  const orders = inp.orders.filter(guarded);
+  const byId = new Map(orders.map((o) => [o.id, o]));
+  const parcelsOf = new Map<number, GuardParcel[]>();
+  for (const p of inp.parcels) if (byId.has(p.order_id)) parcelsOf.set(p.order_id, [...(parcelsOf.get(p.order_id) ?? []), p]);
+
+  // waybill number -> the order (and parcel) that carries it in the panel
+  const link = new Map<string, Link>();
+  for (const o of orders) {
+    const gs = orderGroups(o);
+    for (const n of [o.tracking_number, o.econt_shipment_number].map(digits).filter(Boolean)) {
+      if (!link.has(n)) link.set(n, { order: o, group: gs.length === 1 ? gs[0] : null, parcel: null });
+    }
+  }
+  for (const p of inp.parcels) {
+    const o = byId.get(p.order_id);
+    if (!o) continue;
+    for (const n of [p.tracking_number, p.econt_shipment_number].map(digits).filter(Boolean)) link.set(n, { order: o, group: p.ship_group, parcel: p });
+  }
+  const byPhone = new Map<string, GuardOrder[]>();
+  for (const o of orders) {
+    const c = phoneCore(o.phone);
+    if (c) byPhone.set(c, [...(byPhone.get(c) ?? []), o]);
+  }
+
+  const out: Problem[] = [];
+  const add = (p: Omit<Problem, "urgent"> & { urgent?: boolean }) => out.push({ urgent: URGENT_CHECKS.has(p.check), ...p });
+  const base = (o: GuardOrder | null) => ({ orderId: o?.id ?? null, ref: o?.order_ref ?? null, customer: o?.name ?? null });
+
+  const waybills = inp.waybills.filter((w) => w.awb && !annulled(w));
+  const attributed = new Map<number, GuardWaybill[]>();   // order id -> every waybill that belongs to it (linked or by phone)
+  const attribute = (o: GuardOrder, w: GuardWaybill) => attributed.set(o.id, [...(attributed.get(o.id) ?? []), w]);
+
+  for (const w of waybills) {
+    const st = inp.statuses.get(w.awb);
+    const accepted = st?.accepted === true;
+    const finished = st?.finished === true;
+    const l = link.get(w.awb);
+    if (l) {
+      const o = l.order;
+      attribute(o, w);
+      const who = whoOfGroup(l.group ?? orderGroups(o)[0]);
+      const keep = { ...base(o), who, awb: w.awb };
+      const after = finished ? " (пратката вече е доставена/върната)" : "";
+      // 2 / 1: the money on the waybill
+      if (hasCardMoney(o) || isCard(o)) {
+        if (w.cod > 0.01) add({ key: `2:${w.awb}`, check: 2, urgent: !finished, sig: String(w.cod), ...keep,
+          text: `Поръчката е платена с карта, а товарителница ${w.awb} е с наложен платеж ${eur(w.cod)}${after}.` });
+      } else if (!COD_EXCEPTIONS.has(w.awb) && orderGroups(o).length === 1) {   // mixed: the SUM is checked below
+        const part = l.parcel ?? (() => {
+          const s = splitOrder(o).find((x) => x.group === (l.group ?? orderGroups(o)[0]));
+          return s ? { cod_amount: s.cod, shipping_amount: s.shipping } : null;
+        })();
+        if (part) {
+          const full = Number(part.cod_amount) || 0, goods = labelCodOf(part);
+          const panelLabel = !!l.parcel?.econt_label_pdf_url;
+          const allowed = !panelLabel ? [goods, full] : w.createdMs < GOODS_ONLY_COD_SINCE ? [full] : [goods];
+          const expected = allowed[0];
+          if (Math.min(...allowed.map((a) => Math.abs(w.cod - a))) > COD_TOLERANCE)
+            add({ key: `1:${w.awb}`, check: 1, urgent: !finished, sig: `${w.cod}/${expected}`, ...keep,
+              text: `Товарителница ${w.awb} е с наложен платеж ${eur(w.cod)}, а трябва ${eur(expected)}${after}.` });
+        }
+      }
+      // 3: cancelled / fake but Econt took it
+      if (isDead(o) && accepted)
+        add({ key: `3:${w.awb}`, check: 3, urgent: !finished, sig: o.status, ...keep,
+          text: `Поръчката е ${deadWord(o)}, но Еконт е приел пратката по товарителница ${w.awb}${after}.` });
+      // 4: someone else's phone
+      const wp = phoneCore(w.phone), op = phoneCore(o.phone);
+      if (wp && op && wp !== op)
+        add({ key: `4:${w.awb}`, check: 4, sig: `${wp}/${op}`, ...keep,
+          text: `Товарителница ${w.awb} е към телефон ${w.phone}${w.name ? ` (${w.name})` : ""}, а поръчката е с ${o.phone}: вероятно е закачена към грешна поръчка.` });
+      // 10: a linked waybill accepted while the order still waits for the call
+      if (o.status === "new" && accepted)
+        add({ key: `10:${o.id}`, check: 10, sig: w.awb, ...base(o), who: whoOfCaller(o), awb: w.awb,
+          text: `Поръчката е още в „За обаждане“, а Еконт вече е приел товарителница ${w.awb}.` });
+      continue;
+    }
+    // not in the panel: find the customer's order by phone (made in the Econt app, number not typed in)
+    const cands = (byPhone.get(phoneCore(w.phone)) ?? []).filter((o) => {
+      const c = ms(o.created_at);
+      return c >= w.createdMs - 30 * 24 * H && c <= w.createdMs + 24 * H;
+    }).sort((a, b) => ms(b.created_at) - ms(a.created_at));
+    if (!cands.length) {
+      const who = OFFICE_OWNER[st?.senderOffice ?? ""] ?? "неясно";
+      add({ key: `6:${w.awb}`, check: 6, sig: "", orderId: null, ref: null, customer: w.name, who, awb: w.awb,
+        text: `Товарителница ${w.awb} (${w.phone || "без телефон"}, ${eur(w.cod)}) няма поръчка в панела.` });
+      continue;
+    }
+    const live = cands.filter((o) => !isDead(o));
+    if (!live.length) {
+      const o = cands[0];
+      attribute(o, w);
+      if (accepted) add({ key: `3:${w.awb}`, check: 3, urgent: !finished, sig: o.status, ...base(o), who: whoOfGroups(orderGroups(o)), awb: w.awb,
+        text: `Поръчката е ${deadWord(o)}, но Еконт е приел пратка към същия клиент (товарителница ${w.awb}, направена извън панела).` });
+      continue;
+    }
+    const o = live[0];
+    attribute(o, w);
+    if (o.status === "new" && accepted && w.createdMs >= ms(o.created_at) - 12 * H)
+      add({ key: `10:${o.id}`, check: 10, sig: w.awb, ...base(o), who: whoOfCaller(o), awb: w.awb,
+        text: `Поръчката е още в „За обаждане“, а Еконт вече е приел пратка към клиента (товарителница ${w.awb}, направена извън панела).` });
+  }
+
+  // 1 for MIXED orders (owner, 02.12.2026): the SUM of the parcels' COD must match the order (total, or total − delivery, ±€2), never
+  // each parcel alone (Коко's smaller COD is right when Деивид's part travels separately). Checked once both waybills exist; a missing
+  // second parcel is check 9 (48 h after the first).
+  for (const [id, ws] of attributed) {
+    const o = byId.get(id)!;
+    if (isDead(o) || orderGroups(o).length !== 2 || hasCardMoney(o) || isCard(o)) continue;
+    const uniq = [...new Map(ws.map((w) => [w.awb, w])).values()];
+    if (uniq.length !== 2 || uniq.some((w) => COD_EXCEPTIONS.has(w.awb))) continue;
+    const sum = Math.round(uniq.reduce((a, w) => a + w.cod, 0) * 100) / 100;
+    const total = Number(o.total) || 0, goods = Math.max(0, total - (Number(o.shipping_cost) || 0));
+    if (Math.min(Math.abs(sum - total), Math.abs(sum - goods)) <= COD_TOLERANCE) continue;
+    const finished = uniq.every((w) => inp.statuses.get(w.awb)?.finished === true);
+    const nums = uniq.map((w) => w.awb).sort();
+    add({ key: `1:o:${id}`, check: 1, urgent: !finished, sig: `${nums.join(",")}/${sum}`, ...base(o), who: "Коко и Деивид", awb: nums[0],
+      text: `Смесена поръчка: двете товарителници (${uniq.map((w) => `${w.awb} ${eur(w.cod)}`).join(", ")}) събират ${eur(sum)}, а трябва ${eur(goods)}${goods !== total ? ` (или ${eur(total)})` : ""}${finished ? " (пратките вече са доставени/върнати)" : ""}.` });
+  }
+
+  // 5: more waybills than parcels
+  for (const [id, ws] of attributed) {
+    const o = byId.get(id)!;
+    if (isDead(o)) continue;
+    const uniq = [...new Map(ws.map((w) => [w.awb, w])).values()];
+    const expected = orderGroups(o).length;
+    if (uniq.length > expected) {
+      const nums = uniq.map((w) => w.awb).sort();
+      add({ key: `5:${id}`, check: 5, sig: nums.join(","), ...base(o), who: whoOfGroups(orderGroups(o)), awb: nums[0],
+        text: `${uniq.length} товарителници (${nums.join(", ")}) за поръчка с ${expected === 1 ? "една пратка" : "две пратки"}: вероятно дубликат от приложението на Еконт.` });
+    }
+  }
+
+  // 7 / 8 / 9: orders and parcels that are stuck
+  for (const o of orders) {
+    const ps = (parcelsOf.get(o.id) ?? []).filter((p) => p.status !== "cancelled");
+    const gs = orderGroups(o);
+    const numOf = (p: GuardParcel | null) => digits(p?.tracking_number) || digits(p?.econt_shipment_number);
+    const hint = () => {
+      const w = (attributed.get(o.id) ?? []).find((x) => !link.has(x.awb));
+      return w ? ` В Еконт има товарителница ${w.awb} по телефона, но не е въведена в панела.` : "";
+    };
+
+    // 7: shipped but Econt never took it
+    const shipped: { awb: string; at: number; group: ShipGroupKey | null }[] = [];
+    if (ps.length) for (const p of ps) { if (p.status === "shipped" && numOf(p)) shipped.push({ awb: numOf(p), at: ms(p.shipped_at ?? o.shipped_at), group: p.ship_group }); }
+    else if (o.status === "shipped" && digits(o.tracking_number)) shipped.push({ awb: digits(o.tracking_number), at: ms(o.shipped_at), group: gs.length === 1 ? gs[0] : null });
+    for (const s of shipped) {
+      const st = inp.statuses.get(s.awb);
+      if (st && !st.accepted && Number.isFinite(s.at) && now - s.at >= 24 * H)
+        add({ key: `7:${s.awb}`, check: 7, sig: "", ...base(o), who: whoOfGroup(s.group), awb: s.awb,
+          text: `Маркирана е „Изпратена“ преди ${Math.floor((now - s.at) / H)} ч, но Еконт още не е приел товарителница ${s.awb}.` });
+    }
+
+    if (o.status !== "confirmed") continue;
+    const since = inp.confirmedAt.get(o.id) ?? (ms(o.paid_at) || ms(o.created_at));
+    // which groups still have no waybill
+    const has = (g: ShipGroupKey) => {
+      const p = ps.find((x) => x.ship_group === g);
+      if (p) return !!numOf(p);
+      return gs.length === 1 && !!(digits(o.tracking_number) || digits(o.econt_shipment_number));
+    };
+    const missing = gs.filter((g) => !has(g));
+    if (!missing.length) continue;
+    if (missing.length === gs.length) {
+      if (now - since >= 48 * H)
+        add({ key: `8:${o.id}`, check: 8, sig: hint() ? "hint" : "", ...base(o), who: whoOfGroups(missing), awb: null,
+          text: `Потвърдена е преди ${Math.floor((now - since) / H)} ч, а още няма товарителница.${hint()}` });
+      continue;
+    }
+    // 9: mixed, one parcel out
+    const out1 = ps.find((p) => !missing.includes(p.ship_group) && numOf(p));
+    const outAt = ms(out1?.shipped_at) || since;
+    if (now - outAt >= 48 * H)
+      add({ key: `9:${o.id}`, check: 9, sig: missing.join(","), ...base(o), who: whoOfGroups(missing), awb: out1 ? numOf(out1) : null,
+        text: `Смесена поръчка: пратката на ${whoOfGroups(gs.filter((g) => !missing.includes(g)))} е тръгнала, а тази на ${whoOfGroups(missing)} още няма товарителница (${Math.floor((now - outAt) / H)} ч).` });
+  }
+
+  // one problem per key (a waybill can reach the same check twice through the phone and the link)
+  return [...new Map(out.map((p) => [p.key, p])).values()].sort((a, b) => Number(b.urgent) - Number(a.urgent) || a.check - b.check);
+}
+
+/** Who calls the order (lib/staff-scope.ts orderInScope, 02.12.2026): Деивид for any new-collection line, mixed included; else Коко. */
+function whoOfCaller(o: GuardOrder): Who {
+  return orderGroups(o).includes("partner") ? "Деивид" : "Коко";
+}
+
+// ── What to send, and when ───────────────────────────────────────────────────
+
+export type GuardState = { sig: string; resolved: boolean; lastSentMs: number | null; firstSeenMs: number; problem: Problem };
+export type GuardPlan = {
+  urgent: Problem[];      // send now
+  digest: Problem[];      // send now as the 09:00 / 18:00 summary (empty outside those runs)
+  state: Map<string, GuardState>;   // the state to store after a successful send (problems that went away are not in it)
+  visible: Problem[];     // the panel's list: every open problem not marked "Решено"
+};
+
+/**
+ * Send once; again only when it changed or 24 h later if still open. "Решено" hides a problem until it changes.
+ * Urgent (1-3) go out on any run; the rest wait for the summary runs (digestRun).
+ */
+export function planNotifications(problems: Problem[], prev: Map<string, GuardState>, now: number, digestRun: boolean): GuardPlan {
+  const state = new Map<string, GuardState>();
+  const urgent: Problem[] = [], digest: Problem[] = [], visible: Problem[] = [];
+  for (const p of problems) {
+    const b = prev.get(p.key);
+    const changed = !!b && b.sig !== p.sig;
+    const resolved = !!b?.resolved && !changed;
+    const s: GuardState = { sig: p.sig, resolved, lastSentMs: b?.lastSentMs ?? null, firstSeenMs: b?.firstSeenMs ?? now, problem: p };
+    state.set(p.key, s);
+    if (resolved) continue;
+    visible.push(p);
+    const due = s.lastSentMs == null || changed || now - s.lastSentMs >= REMIND_MS - 5 * 60_000;
+    if (!due) continue;
+    if (p.urgent) urgent.push(p);
+    else if (digestRun) digest.push(p);
+  }
+  return { urgent, digest, state, visible };
+}
+
+// ── Telegram text ────────────────────────────────────────────────────────────
+
+const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+export const orderLink = (site: string, ref: string | null) => (ref ? `${site}/lr-panel-v8m3q/orders?order=${encodeURIComponent(ref)}` : `${site}/lr-panel-v8m3q/pratki`);
+
+export function itemText(p: Problem, site: string): string {
+  const head = `${p.urgent ? "🔴" : "🟡"} <b>${esc(p.ref ?? "без поръчка")}</b>${p.customer ? ` · ${esc(p.customer)}` : ""}`;
+  return `${head}\n${esc(CHECK_TITLE[p.check])}: ${esc(p.text)}\nОтговаря: <b>${esc(p.who)}</b> · <a href="${orderLink(site, p.ref)}">отвори</a>`;
+}
+
+/** Messages of at most ~3800 characters (Telegram cuts at 4096); at most `maxMessages`, the rest is counted and left to the panel. */
+export function buildMessages(urgent: Problem[], digest: Problem[], site: string, maxMessages = 4): string[] {
+  const blocks: { title: string; items: Problem[] }[] = [];
+  if (urgent.length) blocks.push({ title: `🚨 <b>Пазач на пратките: СПЕШНО (${urgent.length})</b>`, items: urgent });
+  if (digest.length) blocks.push({ title: `📋 <b>Пазач на пратките: обобщение (${digest.length})</b>`, items: digest });
+  const msgs: string[] = [];
+  let cur = "", left = 0;
+  const total = urgent.length + digest.length;
+  let sent = 0;
+  outer: for (const b of blocks) {
+    let titled = false;
+    for (const p of b.items) {
+      const piece = `${titled ? "" : (cur ? "\n\n" : "") + b.title + "\n"}\n${itemText(p, site)}\n`;
+      if (cur && cur.length + piece.length > 3800) {
+        if (msgs.length + 1 >= maxMessages) { left = total - sent; break outer; }
+        msgs.push(cur.trim());
+        cur = `${b.title} (продълж.)\n`;
+      }
+      cur += piece; titled = true; sent++;
+    }
+  }
+  if (left) cur += `\n…и още ${left}: ${site}/lr-panel-v8m3q/pratki`;
+  if (cur.trim()) msgs.push(cur.trim());
+  return msgs;
+}
+
+/** Sofia hour (0-23) of an instant. */
+export function sofiaHour(at: number): number {
+  return Number(new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Sofia", hour: "2-digit", hourCycle: "h23" }).format(new Date(at)));
+}
+export const inHours = (at: number) => { const h = sofiaHour(at); return h >= 8 && h <= 20; };
+export const isDigestHour = (at: number) => [9, 18].includes(sofiaHour(at));

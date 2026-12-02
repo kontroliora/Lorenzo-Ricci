@@ -1,0 +1,198 @@
+// npm run test:guard - "Пазач на пратките" (lib/shipment-guard.ts) on sample data: every one of the 10 checks, the quiet cases,
+// and the notify rules (once, again on change / after 24 h, "Решено" hides). Pure: no Econt, no database, no Telegram.
+import assert from "node:assert";
+import { findProblems, planNotifications, buildMessages, isDigestHour, inHours } from "../lib/shipment-guard.ts";
+
+const H = 3_600_000;
+const NOW = Date.parse("2026-12-05T10:00:00Z");   // 12:00 Sofia
+const iso = (hAgo) => new Date(NOW - hAgo * H).toISOString();
+let n = 0;
+const ok = (c, m) => { assert.ok(c, m); n++; console.log("  ✓", m); };
+
+const watch = [{ slug: "yachting-blue", name: "Yachting Blue", price: 74, quantity: 1 }];
+const jewel = [{ slug: "bracelet-noctis-gold", name: "Гривна Noctis Gold", price: 104, quantity: 1 }];
+let id = 100;
+const order = (o) => ({ id: ++id, order_ref: `LR-T${id}`, name: `Клиент ${id}`, phone: `08880000${id}`, status: "confirmed", created_at: iso(60),
+  items: watch, total: 79, shipping_cost: 5, payment_method: "cod", payment_status: "unpaid", source_site: "lorenzo-ricci", ...o });
+const wb = (awb, o, w = {}) => ({ awb, phone: o.phone, name: o.name, cod: 74, createdMs: NOW - 30 * H, statusText: "", ...w });
+const acc = (a = true, f = false) => ({ accepted: a, finished: f, senderOffice: "1164", text: null });
+
+function run({ orders, waybills = [], statuses = {}, parcels = [], confirmedAt = {} }) {
+  return findProblems({ now: NOW, orders, waybills, parcels, statuses: new Map(Object.entries(statuses)), confirmedAt: new Map(Object.entries(confirmedAt).map(([k, v]) => [Number(k), v])) });
+}
+const has = (ps, check, key) => ps.some((p) => p.check === check && (!key || p.key === key));
+
+console.log("checks:");
+// 0. a correct order: COD 74 (79 − €5), linked, accepted, shipped -> nothing
+{
+  const o = order({ status: "shipped", tracking_number: "1000000000001", shipped_at: iso(30) });
+  const ps = run({ orders: [o], waybills: [wb("1000000000001", o)], statuses: { "1000000000001": acc() } });
+  ok(ps.length === 0, "a correct shipped order raises nothing");
+}
+// 1. wrong COD
+{
+  const o = order({ status: "shipped", tracking_number: "1000000000002", shipped_at: iso(5) });
+  const ps = run({ orders: [o], waybills: [wb("1000000000002", o, { cod: 90 })], statuses: { "1000000000002": acc() } });
+  ok(has(ps, 1) && ps[0].urgent && ps[0].who === "Коко", "1: COD €90 instead of €74 -> urgent, Коко");
+  const ps2 = run({ orders: [o], waybills: [wb("1000000000002", o, { cod: 75.5 })], statuses: { "1000000000002": acc() } });
+  ok(!has(ps2, 1), "1: within €2 is fine");
+  const old = run({ orders: [o], waybills: [wb("1000000000002", o, { cod: 79, createdMs: Date.parse("2026-12-01T10:00:00Z") })], statuses: { "1000000000002": acc() } });
+  ok(!has(old, 1), "1: before 02.12 the €5 inside the COD is still fine");
+  const fin = run({ orders: [o], waybills: [wb("1000000000002", o, { cod: 90 })], statuses: { "1000000000002": acc(true, true) } });
+  ok(has(fin, 1) && !fin[0].urgent, "1: an already delivered parcel goes to the summary, not urgent");
+  const exc = run({ orders: [o], waybills: [wb("1055318748365", o, { cod: 109 })], statuses: {} });
+  ok(!has(exc, 1), "1: the three owner-approved old-way labels are never flagged");
+}
+// 1 on a mixed order (owner, 02.12.2026): the SUM of both waybills vs the order, never each parcel alone
+{
+  const o = order({ items: [...watch, ...jewel], total: 183, status: "shipped" });
+  const parcels = [
+    { order_id: o.id, ship_group: "fulfillment", status: "shipped", tracking_number: "1000000000003", cod_amount: 79, shipping_amount: 5, shipped_at: iso(30) },
+    { order_id: o.id, ship_group: "partner", status: "shipped", tracking_number: "1000000000004", cod_amount: 104, shipping_amount: 0, shipped_at: iso(30) },
+  ];
+  const st = { "1000000000003": acc(), "1000000000004": acc() };
+  ok(run({ orders: [o], parcels, waybills: [wb("1000000000003", o, { cod: 74 }), wb("1000000000004", o, { cod: 104 })], statuses: st }).length === 0, "1: mixed: 74 + 104 = 178 = total − €5 -> fine");
+  ok(run({ orders: [o], parcels, waybills: [wb("1000000000003", o, { cod: 79 }), wb("1000000000004", o, { cod: 104 })], statuses: st }).length === 0, "1: mixed: 79 + 104 = 183 = total -> fine");
+  const bad = run({ orders: [o], parcels, waybills: [wb("1000000000003", o, { cod: 74 }), wb("1000000000004", o, { cod: 150 })], statuses: st });
+  ok(bad.length === 1 && bad[0].check === 1 && bad[0].urgent && bad[0].who === "Коко и Деивид", "1: mixed: 74 + 150 ≠ 178/183 -> urgent");
+  // pre-split order: ONE fulfillment parcel holding the whole total, Коко's waybill = his part only -> not an error by itself
+  const pre = order({ items: [...watch, ...jewel], total: 183, status: "shipped", tracking_number: "1000000000005" });
+  const preParcels = [{ order_id: pre.id, ship_group: "fulfillment", status: "shipped", tracking_number: "1000000000005", cod_amount: 183, shipping_amount: 5, shipped_at: iso(30) }];
+  ok(!has(run({ orders: [pre], parcels: preParcels, waybills: [wb("1000000000005", pre, { cod: 74 })], statuses: { "1000000000005": acc() } }), 1), "1: pre-split mixed order, Коко's waybill = his part -> no COD alarm");
+}
+// 1: panel label vs hand-made, before / after 54521ea (02.12 08:37:39 UTC)
+{
+  const o = order({ status: "shipped", shipped_at: iso(5) });
+  const p = (awb, pdf) => [{ order_id: o.id, ship_group: "fulfillment", status: "shipped", tracking_number: awb, cod_amount: 79, shipping_amount: 5, shipped_at: iso(5), econt_label_pdf_url: pdf ? "https://x/label.pdf" : null }];
+  const before = Date.parse("2026-12-02T08:00:00Z"), after = Date.parse("2026-12-02T09:00:00Z");
+  const t = (awb, pdf, cod, createdMs) => has(run({ orders: [o], parcels: p(awb, pdf), waybills: [wb(awb, o, { cod, createdMs })], statuses: { [awb]: acc() } }), 1);
+  ok(!t("1000000000050", true, 79, before) && t("1000000000050", true, 74, before), "1: panel label before 54521ea: full €79 right, €74 wrong");
+  ok(!t("1000000000051", true, 74, after) && t("1000000000051", true, 79, after), "1: panel label after 54521ea: €74 right, €79 wrong");
+  ok(!t("1000000000052", false, 74, after) && !t("1000000000052", false, 79, after) && t("1000000000052", false, 60, after), "1: hand-made waybill: €74 or €79 both fine, €60 wrong");
+}
+// 2. card order with COD
+{
+  const o = order({ payment_method: "card", payment_status: "paid", stripe_payment_intent: "pi_1", tracking_number: "1000000000005", status: "shipped", shipped_at: iso(3) });
+  const ps = run({ orders: [o], waybills: [wb("1000000000005", o, { cod: 79 })], statuses: { "1000000000005": acc() } });
+  ok(has(ps, 2) && ps[0].urgent && !has(ps, 1), "2: paid card + COD €79 -> urgent (and not also check 1)");
+  const fine = run({ orders: [o], waybills: [wb("1000000000005", o, { cod: 0 })], statuses: { "1000000000005": acc() } });
+  ok(fine.length === 0, "2: paid card + COD 0 is fine");
+}
+// 3. cancelled / fake, accepted
+{
+  const o = order({ status: "cancelled", tracking_number: "1000000000006" });
+  ok(has(run({ orders: [o], waybills: [wb("1000000000006", o)], statuses: { "1000000000006": acc() } }), 3), "3: cancelled order, linked waybill accepted -> urgent");
+  ok(!has(run({ orders: [o], waybills: [wb("1000000000006", o)], statuses: { "1000000000006": acc(false) } }), 3), "3: not accepted yet -> nothing (can still be annulled)");
+  const f = order({ status: "confirmed", excluded_from_stock: true });
+  const ps = run({ orders: [f], waybills: [wb("1000000000007", f)], statuses: { "1000000000007": acc() } });
+  ok(has(ps, 3) && /фалшива/.test(ps[0].text), "3: fake order, waybill made in the Econt app (by phone), accepted");
+  const again = order({ phone: f.phone, status: "confirmed", created_at: iso(40) });
+  ok(!has(run({ orders: [f, again], waybills: [wb("1000000000007", f)], statuses: { "1000000000007": acc() } }), 3), "3: same customer has a live order too -> not flagged as cancelled");
+}
+// 4. someone else's phone
+{
+  const o = order({ status: "shipped", tracking_number: "1000000000008", shipped_at: iso(3) });
+  const ps = run({ orders: [o], waybills: [wb("1000000000008", o, { phone: "+359 899 111 222", name: "Друг Човек" })], statuses: { "1000000000008": acc() } });
+  ok(has(ps, 4) && !ps[0].urgent, "4: waybill phone 0899111222 vs order phone -> flagged");
+  const same = run({ orders: [{ ...o, phone: "0899111222" }], waybills: [wb("1000000000008", o, { phone: "+359899111222" })], statuses: { "1000000000008": acc() } });
+  ok(!has(same, 4), "4: +359… and 0… are the same phone");
+}
+// 5. two waybills for one order (one typed in, one duplicate from the app)
+{
+  const o = order({ status: "shipped", tracking_number: "1000000000009", shipped_at: iso(3) });
+  const ps = run({ orders: [o], waybills: [wb("1000000000009", o), wb("1000000000010", o)], statuses: { "1000000000009": acc(), "1000000000010": acc(false) } });
+  ok(has(ps, 5) && ps.find((p) => p.check === 5).sig === "1000000000009,1000000000010", "5: 2 waybills, 1 parcel -> duplicate");
+  const m = order({ items: [...watch, ...jewel], total: 183 });
+  ok(!has(run({ orders: [m], waybills: [wb("1000000000011", m), wb("1000000000012", m)] }), 5), "5: a mixed order may have 2");
+  ok(has(run({ orders: [m], waybills: [wb("1000000000011", m), wb("1000000000012", m), wb("1000000000013", m)] }), 5), "5: …but not 3");
+  ok(!has(run({ orders: [o], waybills: [wb("1000000000009", o), wb("1000000000010", o, { statusText: "Анулирана" })] }), 5), "5: an annulled waybill does not count");
+}
+// 6. waybill without order
+{
+  const o = order({});
+  const ps = run({ orders: [o], waybills: [{ awb: "1000000000014", phone: "0877123456", name: "Непознат", cod: 50, createdMs: NOW - 5 * H, statusText: "" }], statuses: { "1000000000014": { ...acc(false), senderOffice: "4640" } } });
+  ok(has(ps, 6) && ps.find((p) => p.check === 6).who === "Деивид", "6: unknown phone -> no order; office 4640 -> Деивид");
+}
+// 7. shipped but not accepted after 24 h
+{
+  const o = order({ status: "shipped", tracking_number: "1000000000015", shipped_at: iso(30) });
+  ok(has(run({ orders: [o], waybills: [wb("1000000000015", o)], statuses: { "1000000000015": acc(false) } }), 7), "7: shipped 30 h ago, not accepted -> flagged");
+  const y = order({ status: "shipped", tracking_number: "1000000000016", shipped_at: iso(10) });
+  ok(!has(run({ orders: [y], waybills: [wb("1000000000016", y)], statuses: { "1000000000016": acc(false) } }), 7), "7: only 10 h -> wait");
+  ok(!has(run({ orders: [o], waybills: [wb("1000000000015", o)], statuses: {} }), 7), "7: Econt did not answer -> unknown, not flagged");
+}
+// 8. confirmed, no waybill after 48 h
+{
+  const o = order({ status: "confirmed" });
+  ok(has(run({ orders: [o], confirmedAt: { [o.id]: NOW - 50 * H } }), 8), "8: confirmed 50 h ago, no waybill");
+  ok(!has(run({ orders: [o], confirmedAt: { [o.id]: NOW - 20 * H } }), 8), "8: confirmed 20 h ago -> wait");
+  const ps = run({ orders: [o], confirmedAt: { [o.id]: NOW - 50 * H }, waybills: [wb("1000000000017", o)] });
+  ok(has(ps, 8) && /не е въведена в панела/.test(ps.find((p) => p.check === 8).text), "8: a waybill exists by phone -> says it is not typed in");
+  const l = order({ status: "confirmed" });
+  ok(!has(run({ orders: [l], confirmedAt: { [l.id]: NOW - 50 * H }, parcels: [{ order_id: l.id, ship_group: "fulfillment", status: "pending", econt_shipment_number: "1000000000018", cod_amount: 79, shipping_amount: 5 }] }), 8), "8: a label on the parcel -> fine");
+}
+// 9. mixed half shipped
+{
+  const m = order({ items: [...watch, ...jewel], total: 183, status: "confirmed" });
+  const parcels = [
+    { order_id: m.id, ship_group: "fulfillment", status: "shipped", tracking_number: "1000000000019", cod_amount: 79, shipping_amount: 5, shipped_at: iso(50) },
+    { order_id: m.id, ship_group: "partner", status: "pending", cod_amount: 104, shipping_amount: 0 },
+  ];
+  const ps = run({ orders: [m], parcels, waybills: [wb("1000000000019", m)], statuses: { "1000000000019": acc() }, confirmedAt: { [m.id]: NOW - 60 * H } });
+  ok(has(ps, 9) && ps.find((p) => p.check === 9).who === "Деивид" && !has(ps, 8), "9: Коко's parcel left 50 h ago, Деивид's has none -> Деивид");
+  parcels[0].shipped_at = iso(20);
+  ok(!has(run({ orders: [m], parcels, statuses: {}, confirmedAt: { [m.id]: NOW - 60 * H } }), 9), "9: only 20 h since the first parcel -> wait");
+}
+// 10. still in За обаждане but accepted
+{
+  const o = order({ status: "new", created_at: iso(30), items: jewel, total: 109 });
+  const ps = run({ orders: [o], waybills: [wb("1000000000020", o, { cod: 104, createdMs: NOW - 20 * H })], statuses: { "1000000000020": acc() } });
+  ok(has(ps, 10) && ps.find((p) => p.check === 10).who === "Деивид", "10: new order, waybill accepted by phone -> flagged, Деивид calls");
+  ok(!has(run({ orders: [o], waybills: [wb("1000000000020", o, { createdMs: NOW - 20 * H })], statuses: { "1000000000020": acc(false) } }), 10), "10: not accepted -> nothing");
+}
+// out of scope
+{
+  const c = order({ source_site: "chronobg", status: "cancelled", tracking_number: "1000000000021" });
+  const ps = run({ orders: [c], waybills: [], statuses: {} });
+  ok(ps.length === 0, "CHRONOBG orders are not looked at (own Econt account)");
+}
+
+console.log("notify rules:");
+{
+  const o = order({ status: "shipped", tracking_number: "1000000000030", shipped_at: iso(5) });
+  const probs = (cod) => run({ orders: [o], waybills: [wb("1000000000030", o, { cod })], statuses: { "1000000000030": acc() } });
+  const c = order({ status: "confirmed" });
+  const p8 = run({ orders: [c], confirmedAt: { [c.id]: NOW - 50 * H } });
+  let plan = planNotifications([...probs(90), ...p8], new Map(), NOW, false);
+  ok(plan.urgent.length === 1 && plan.digest.length === 0, "urgent goes out at once; the rest waits for 09:00/18:00");
+  plan = planNotifications([...probs(90), ...p8], new Map(), NOW, true);
+  ok(plan.urgent.length === 1 && plan.digest.length === 1, "summary run: the rest goes out too");
+  const sent = new Map([...plan.state].map(([k, s]) => [k, { ...s, lastSentMs: NOW }]));
+  let p2 = planNotifications([...probs(90), ...p8], sent, NOW + H, true);
+  ok(!p2.urgent.length && !p2.digest.length && p2.visible.length === 2, "same problem an hour later: not sent again, still listed");
+  p2 = planNotifications([...probs(95), ...p8], sent, NOW + H, false);
+  ok(p2.urgent.length === 1, "changed (COD 90 -> 95): sent again");
+  p2 = planNotifications([...probs(90), ...p8], sent, NOW + 24 * H, true);
+  ok(p2.urgent.length === 1 && p2.digest.length === 1, "still open 24 h later: sent again");
+  const solved = new Map(sent); const k = probs(90)[0].key; solved.set(k, { ...solved.get(k), resolved: true });
+  p2 = planNotifications([...probs(90), ...p8], solved, NOW + 30 * H, true);
+  ok(!p2.urgent.length && p2.visible.length === 1, "„Решено“: hidden and silent");
+  p2 = planNotifications([...probs(95), ...p8], solved, NOW + 30 * H, false);
+  ok(p2.urgent.length === 1 && !p2.state.get(k).resolved, "„Решено“ but it changed: back again");
+  p2 = planNotifications(p8, sent, NOW + H, false);
+  ok(!p2.state.has(k), "a problem that went away is dropped from the state");
+}
+
+console.log("messages:");
+{
+  const o = order({ status: "shipped", tracking_number: "1000000000040", shipped_at: iso(5), name: "Иван <Петров>" });
+  const ps = run({ orders: [o], waybills: [wb("1000000000040", o, { cod: 90 })], statuses: { "1000000000040": acc() } });
+  const [m] = buildMessages(ps, [], "https://www.lorenzo-ricci.com");
+  ok(m.includes("СПЕШНО") && m.includes(`orders?order=${o.order_ref}`) && m.includes("Отговаря: <b>Коко</b>") && m.includes("Иван &lt;Петров&gt;"), "message: order, customer (escaped), who, link");
+  const many = Array.from({ length: 80 }, () => ps[0]);
+  const msgs = buildMessages(many, [], "https://www.lorenzo-ricci.com", 3);
+  ok(msgs.length === 3 && msgs.every((x) => x.length <= 4000) && /и още \d+/.test(msgs[2]), "80 problems: 3 messages under Telegram's limit + 'и още N' to the panel");
+  ok(isDigestHour(Date.parse("2026-12-05T07:00:00Z")) && isDigestHour(Date.parse("2026-12-05T16:30:00Z")) && !isDigestHour(NOW), "09:00 and 18:00 Sofia are the summary runs (winter UTC+2)");
+  ok(!inHours(Date.parse("2026-12-05T05:00:00Z")) && inHours(Date.parse("2026-12-05T06:00:00Z")) && inHours(Date.parse("2026-12-05T18:00:00Z")) && !inHours(Date.parse("2026-12-05T19:00:00Z")), "works 08:00-20:00 Sofia only");
+}
+console.log(`\n${n} passed`);
