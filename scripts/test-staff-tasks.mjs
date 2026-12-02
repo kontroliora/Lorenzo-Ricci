@@ -108,6 +108,11 @@ console.log("guard -> task (who and what)");
   const p = run("1164");
   ok(p?.task?.person === "Коко" && /^Занеси пратката в Еконт\. Товарителницата е от \d\d\.\d\d\.$/.test(p.task.text), "not handed over -> Коко: \"Занеси пратката в Еконт. Товарителницата е от DD.MM.\"");
   ok(run("8020") && !run("8020").task, "a waybill from office 8020 stays with the owner");
+  const two = (st2) => findProblems({ now: NOW, orders: [{ ...o, status: "completed" }], parcels: [], confirmedAt: new Map(),
+    waybills: [{ awb: "1000000000007", phone: o.phone, name: o.name, cod: 74, createdMs: NOW - 30 * H, statusText: "" }, { awb: "1000000000008", phone: o.phone, name: o.name, cod: 74, createdMs: NOW - 20 * H, statusText: "" }],
+    statuses: new Map([["1000000000007", { accepted: true, finished: true, senderOffice: "1164", text: null }], ["1000000000008", { accepted: true, finished: false, senderOffice: "1164", text: null, ...st2 }]]) }).find((p) => p.check === 5);
+  ok(/две пратки/.test(two({})?.task?.text ?? ""), "one delivered + a second at the office -> call the customer (could pay twice)");
+  ok(two({ returned: true }) && !two({ returned: true }).task, "the second one is on its way back -> nothing for them");
   ok(/друг куриер/.test(labelErrorTask("Адресът е на офис/автомат на друг куриер (не на Еконт) (Спиди)")) && !/API|HTTP|null/.test(labelErrorTask("HTTP 500")), "label errors in plain words");
 }
 

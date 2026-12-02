@@ -293,7 +293,9 @@ export function findProblems(inp: GuardInput): Problem[] {
     if (uniq.length > expected) {
       const nums = uniq.map((w) => w.awb).sort();
       // two parcels really travelling to the customer: they may pay twice -> a call (urgent); a label never handed over is the owner's
-      const live = uniq.filter((w) => { const x = inp.statuses.get(w.awb); return x?.accepted === true && !x.finished && !x.returned; }).map((w) => w.awb).sort();
+      // (one already delivered + one still at the office counts too: picking the second one up means paying twice)
+      const took = uniq.filter((w) => { const x = inp.statuses.get(w.awb); return x?.accepted === true && !x.returned; });
+      const live = took.some((w) => !inp.statuses.get(w.awb)?.finished) ? took.map((w) => w.awb).sort() : [];
       add({ key: `5:${id}`, check: 5, sig: nums.join(","), ...base(o), who: whoOfGroups(orderGroups(o)), awb: nums[0],
         text: `${uniq.length} товарителници (${nums.join(", ")}) за поръчка с ${expected === 1 ? "една пратка" : "две пратки"}: вероятно дубликат от приложението на Еконт.`,
         ...(live.length >= 2 && expected === 1 ? task(whoOfGroups(orderGroups(o)), `Звънни на клиента: към него пътуват две пратки (${live.join(" и ")}). Да вземе само едната, а другата да откаже.`, true) : {}) });
