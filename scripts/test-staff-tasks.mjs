@@ -1,7 +1,7 @@
 // npm run test:tasks - "Задачи за теб" (lib/staff-tasks.ts): active hours, the e-mail times, the escalation and "Направено".
 // Pure: no database, no e-mail, no Telegram.
 import assert from "node:assert";
-import { isActive, activeMs, buildTasks, escalationDue, mailDue, sofia } from "../lib/staff-tasks.ts";
+import { isActive, activeMs, buildTasks, escalationDue, mailDue, deividMail, beforeEcontLines, sofia } from "../lib/staff-tasks.ts";
 import { findProblems, labelErrorTask } from "../lib/shipment-guard.ts";
 
 const H = 3_600_000;
@@ -90,8 +90,14 @@ console.log("e-mail times");
   const mailed = dv.map((t) => ({ ...t, state: { ...t.state, lastMailedMs: W("2026-12-13T08:00:00") } }));
   const today = sofia(W("2026-12-13T08:00:00")).day;
   ok(mailDue("Деивид", mailed, W("2026-12-13T09:00:00"), today).length === 0, "Деивид: nothing again an hour later");
-  ok(mailDue("Деивид", mailed, W("2026-12-13T10:00:00"), today).map((t) => t.key).join() === "7:3", "Деивид: urgent reminder every 2 h");
-  ok(mailDue("Деивид", mailed, W("2026-12-13T12:00:00"), today).length === 2, "Деивид: every task again after 4 h");
+  ok(mailDue("Деивид", mailed, W("2026-12-13T12:00:00"), today).length === 0 && mailDue("Деивид", mailed, W("2026-12-13T20:00:00"), today).length === 0, "Деивид: no reminders for tasks already e-mailed");
+  const fresh = [...mailed, ...buildTasks([entry("8:4", { ...urgent, person: "Деивид" }, W("2026-12-13T11:00:00")), entry("9:5", { ...normal, urgent: false }, W("2026-12-13T11:00:00"))], new Map(), W("2026-12-13T11:00:00"), W("2026-12-13T11:00:00")).tasks];
+  const mid = deividMail(fresh, W("2026-12-13T11:30:00"), today);
+  ok(mid.kind === "urgent" && mid.list.map((t) => t.key).join() === "8:4", "Деивид: a new URGENT task during the day -> its own e-mail (the new normal one waits for tomorrow 08:00)");
+  const after = fresh.map((t) => (t.key === "8:4" ? { ...t, state: { ...t.state, lastMailedMs: W("2026-12-13T11:30:00") } } : t));
+  ok(deividMail(after, W("2026-12-13T15:30:00"), today).kind === null, "Деивид: an urgent task is e-mailed once only");
+  ok(deividMail(after, W("2026-12-14T08:00:00"), today).kind === "morning" && deividMail(after, W("2026-12-14T08:00:00"), today).list.length === 4, "Деивид: next morning 08:00 every open task again");
+  ok(deividMail(after, W("2026-12-14T09:00:00"), sofia(W("2026-12-14T08:00:00")).day).kind === null, "Деивид: the morning e-mail only in the 08:00 hour, once");
   ok(mailDue("Деивид", mailed, W("2026-12-14T00:30:00"), today).length === 0, "Деивид: nothing after midnight");
 }
 
@@ -114,6 +120,16 @@ console.log("guard -> task (who and what)");
   ok(/две пратки/.test(two({})?.task?.text ?? ""), "one delivered + a second at the office -> call the customer (could pay twice)");
   ok(two({ returned: true }) && !two({ returned: true }).task, "the second one is on its way back -> nothing for them");
   ok(/друг куриер/.test(labelErrorTask("Адресът е на офис/автомат на друг куриер (не на Еконт) (Спиди)")) && !/API|HTTP|null/.test(labelErrorTask("HTTP 500")), "label errors in plain words");
+}
+
+console.log("15:00 Преди Еконт");
+{
+  const row = (o) => ({ ref: "LR-A", name: "Клиент", phone: "0888", state: "none", number: null, printed: false, error: null, ...o });
+  const l = beforeEcontLines([row({}), row({ ref: "LR-B", state: "created", number: "1055", printed: false }), row({ ref: "LR-C", state: "created", number: "1056", printed: true }), row({ ref: "LR-D", state: "error", error: "Офисът не е разпознат." })], []);
+  ok(/Няма етикет/.test(l[0].what) && /не е принтиран/.test(l[1].what) && /не е дадена в Еконт/.test(l[2].what) && /не стана: Офисът/.test(l[3].what), "no label / not printed / not handed over / failed label");
+  const t7 = buildTasks([entry("7:9", { ...urgent, person: "Деивид", text: "Занеси пратката в Еконт. Товарителницата е от 01.12." }, Date.now())], new Map(), Date.now(), Date.now()).tasks;
+  ok(beforeEcontLines([], t7).length === 1 && beforeEcontLines([], t7)[0].what.startsWith("Занеси"), "+ waybills Econt has not taken");
+  ok(beforeEcontLines([], buildTasks([entry("10:2", normal, Date.now())], new Map(), Date.now(), Date.now()).tasks).length === 0, "nothing to leave today -> empty (no e-mail)");
 }
 
 console.log(`\n${n} passed`);

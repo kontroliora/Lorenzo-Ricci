@@ -5,18 +5,18 @@
 // Active hours (only these count, and nothing is sent outside them):
 //   Коко   09:00-19:00 Mon-Fri, Sat 09:00-13:00, never on Sunday
 //   Деивид 08:00-24:00 every day
-// E-mail: Коко one at 08:30 Mon-Sat when he has open tasks. Деивид the first one at 08:00 with everything open, then a reminder
-//   for each task still open every 4 active hours (urgent every 2), between 08:00 and 24:00.
+// E-mail: Коко one at 08:30 Mon-Sat when he has open tasks. Деивид (owner, 03.12.2026): at 08:00 every open task (only if any);
+//   during the day a separate e-mail ONLY for an urgent task, once per task; no other reminders. His 15:00 "Преди Еконт" list
+//   (what has to leave today) is built from the "За пращане днес" screen in lib/staff-tasks-server.ts.
 // Escalation to the Telegram group: urgent after 4 active hours without "Направено", the rest after 24; also at once when
 //   "Направено" was pressed but the guard still finds the problem. Once a day per task, while it stays open.
 import type { StaffPerson, StaffTask } from "./shipment-guard";
+import type { ShipRow } from "./ship-today";
 
 export type { StaffPerson };
 const H = 3_600_000;
 export const ESCALATE_URGENT_MS = 4 * H;
 export const ESCALATE_NORMAL_MS = 24 * H;
-export const REMIND_URGENT_MS = 2 * H;
-export const REMIND_NORMAL_MS = 4 * H;
 /** "Направено" is believed for this long: the guard must have run at least this long after the press before it says "not fixed". */
 export const DONE_GRACE_MS = 60 * 60_000;
 
@@ -130,14 +130,35 @@ export function mailDue(person: StaffPerson, tasks: Task[], now: number, mailedD
     const mins = s.h * 60 + s.min;
     return mins >= 8 * 60 + 30 && mins < (s.dow === 6 ? 13 : 19) * 60 ? mine : [];
   }
-  // Деивид: 08:00-24:00 every day; the first of the day has everything, then each task on its own reminder clock
-  if (!isActive("Деивид", now)) return [];
-  if (mailedDay !== s.day) return mine;
-  return mine.filter((t) => t.state.lastMailedMs == null || activeMs("Деивид", t.state.lastMailedMs, now) >= (t.urgent ? REMIND_URGENT_MS : REMIND_NORMAL_MS) - 5 * 60_000);
+  return deividMail(mine, now, mailedDay).list;
+}
+
+/** Деивид's e-mail now: "morning" = the 08:00 one with every open task (08:00-08:59, once a day); "urgent" = an urgent task that
+ *  was never e-mailed (once per task); otherwise none. The tasks given are his open ones. */
+export function deividMail(mine: Task[], now: number, mailedDay: string | null): { kind: "morning" | "urgent" | null; list: Task[] } {
+  if (!mine.length || !isActive("Деивид", now)) return { kind: null, list: [] };
+  const s = sofia(now);
+  if (s.h === 8 && mailedDay !== s.day) return { kind: "morning", list: mine };
+  const urgent = mine.filter((t) => t.urgent && t.state.lastMailedMs == null);
+  return urgent.length ? { kind: "urgent", list: urgent } : { kind: null, list: [] };
 }
 
 /** "3 ч" / "2 д" - how long it has been waiting (wall clock, for people). */
 export function ageText(fromMs: number, now: number): string {
   const h = Math.max(0, Math.floor((now - fromMs) / H));
   return h < 48 ? `${h} ч` : `${Math.floor(h / 24)} дни`;
+}
+
+// 15:00 "Преди Еконт" (Деивид): his parcels still on "За пращане днес" + his waybills Econt has not taken (guard check 7).
+export type BeforeEcontLine = { ref: string; name: string; what: string; phone: string | null };
+export function beforeEcontLines(rows: ShipRow[], tasks: Task[]): BeforeEcontLine[] {
+  const out: BeforeEcontLine[] = rows.map((r) => ({
+    ref: r.ref, name: r.name, phone: r.phone,
+    what: r.state === "error" ? `Товарителницата не стана: ${r.error ?? "провери адреса и телефона"}`
+      : r.state !== "created" ? "Няма етикет: направи товарителницата."
+      : !r.printed ? `Етикетът не е принтиран (${r.number ?? ""}). Принтирай го и залепи на пратката.`
+      : `Етикетът е готов (${r.number ?? ""}), но пратката още не е дадена в Еконт.`,
+  }));
+  for (const t of tasks) if (t.key.startsWith("7:") && !out.some((o) => o.ref === t.ref)) out.push({ ref: t.ref ?? "", name: t.customer ?? "", phone: t.phone, what: t.text });
+  return out;
 }

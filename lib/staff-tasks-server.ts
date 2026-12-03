@@ -4,7 +4,7 @@
 // own memory (health_status "_st:<problem key>", "_stm:<person>" = the Sofia day of his last e-mail), and:
 //   - gives each staff member his open tasks (the red block on top of every panel tab) and the owner all of them;
 //   - "Направено" (markTaskDone);
-//   - every 30 min (/api/cron/staff-tasks): the e-mails to Коко / Деивид, the escalation to the owner's Telegram group, and the
+//   - every 30 min (/api/cron/staff-tasks): the e-mails to Коко / Деивид (Деивид also "Преди Еконт" at 15:00), the escalation to the owner's Telegram group, and the
 //     "Неизпълнени задачи" line for the 18:00 summary.
 // Never touches an order, a parcel or Econt.
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -13,7 +13,8 @@ import { readGuardState } from "./shipment-guard-server";
 import { sendTelegram } from "./telegram";
 import { queueDigest } from "./notify-digest";
 import { SITE_URL } from "./site";
-import { buildTasks, escalationDue, mailDue, isOpen, ageText, sofia, type GuardEntry, type Task, type TaskState, type StaffPerson } from "./staff-tasks";
+import { buildTasks, escalationDue, mailDue, deividMail, beforeEcontLines, isOpen, ageText, sofia, type GuardEntry, type Task, type TaskState, type StaffPerson } from "./staff-tasks";
+import { listShipToday } from "./ship-today";
 import type { StaffGroup } from "./staff-scope";
 
 const ST = "_st:";
@@ -76,7 +77,7 @@ async function emailOf(sb: SupabaseClient, person: StaffPerson): Promise<string 
   return u.data?.user?.email ?? null;
 }
 
-export function taskEmailHtml(person: StaffPerson, list: Task[], total: number, reminder: boolean): string {
+export function taskEmailHtml(person: StaffPerson, list: Task[], total: number, kind: "morning" | "urgent"): string {
   const items = list.map((t) => {
     const tel = String(t.phone ?? "").replace(/[^\d+]/g, "");
     return `<li style="margin:0 0 14px">
@@ -86,10 +87,30 @@ export function taskEmailHtml(person: StaffPerson, list: Task[], total: number, 
   }).join("\n");
   return `<div style="font-family:Arial,sans-serif;font-size:15px;line-height:1.5;color:#111">
 <p>Здравей, ${esc(person)}!</p>
-<p>${reminder ? "Напомняне: тези задачи още чакат." : `Имаш ${total} ${total === 1 ? "задача" : "задачи"} за днес.`}</p>
+<p>${kind === "urgent" ? `Спешно, ${total === 1 ? "нова задача" : `${total} нови задачи`}:` : `Имаш ${total} ${total === 1 ? "задача" : "задачи"} за днес.`}</p>
 <ol style="padding-left:20px">${items}</ol>
 <p>Когато свършиш, натисни „Направено“ в панела: <a href="${PANEL_URL}">${PANEL_URL}</a></p>
 </div>`;
+}
+
+// ── 15:00 "Преди Еконт" (Деивид, owner 03.12.2026): only what has to leave TODAY - his parcels still on "За пращане днес" (no label,
+// label not printed, failed label, printed but not handed to Econt) + his waybills Econt has not taken (guard check 7). Only if any.
+const BEFORE_ECONT = "Деивид-15";
+async function beforeEcont(sb: SupabaseClient, mine: Task[], now: number, today: string): Promise<string> {
+  const lines = beforeEcontLines(await listShipToday(sb, "womens_jewelry"), mine);
+  const mark = () => sb.from("health_status").upsert({ key: `${MAILED}${BEFORE_ECONT}`, ok: true, title: "Преди Еконт: последен имейл", detail: today, checked_at: new Date(now).toISOString() }, { onConflict: "key" });
+  if (!lines.length) { await mark(); return "нищо"; }
+  const to = await emailOf(sb, "Деивид");
+  if (!to) return "няма имейл";
+  const html = `<div style="font-family:Arial,sans-serif;font-size:15px;line-height:1.5;color:#111">
+<p>Здравей, Деивид!</p>
+<p>Преди да тръгнеш към Еконт: днес трябва да излязат още ${lines.length} ${lines.length === 1 ? "пратка" : "пратки"}.</p>
+<ol style="padding-left:20px">${lines.map((l) => { const tel = String(l.phone ?? "").replace(/[^\d+]/g, ""); return `<li style="margin:0 0 12px"><b>${esc(l.ref)}</b>${l.name ? ` · ${esc(l.name)}` : ""}${tel ? ` · <a href="tel:${esc(tel)}">📞 ${esc(l.phone ?? "")}</a>` : ""}<br>${esc(l.what)}</li>`; }).join("\n")}</ol>
+<p>Списъкът „За пращане днес“: <a href="${SITE_URL}/lr-panel-v8m3q/za-prashtane">${SITE_URL}/lr-panel-v8m3q/za-prashtane</a></p>
+</div>`;
+  const ok = await sendTaskMail(to, `Преди Еконт (${lines.length})`, html);
+  if (ok) await mark();
+  return ok ? `${lines.length}` : "грешка";
 }
 
 async function sendTaskMail(to: string, subject: string, html: string): Promise<boolean> {
@@ -119,18 +140,34 @@ export async function runStaffTasks(sb: SupabaseClient, now = Date.now()) {
   const out: Record<string, unknown> = { tasks: tasks.length, open: tasks.filter(isOpen).length };
 
   // e-mails
-  for (const person of ["Коко", "Деивид"] as StaffPerson[]) {
-    const due = mailDue(person, tasks, now, mailed.get(person) ?? null);
-    if (!due.length) continue;
-    const to = await emailOf(sb, person);
-    if (!to) { out[`mail_${person}`] = "няма имейл"; continue; }
-    const total = tasks.filter((t) => t.person === person && isOpen(t)).length;
-    const first = mailed.get(person) !== today;
-    const ok = await sendTaskMail(to, `Задачи за днес (${total})`, taskEmailHtml(person, person === "Коко" || first ? tasks.filter((t) => t.person === person && isOpen(t)) : due, total, !first && person === "Деивид"));
-    out[`mail_${person}`] = ok ? due.length : "грешка";
-    if (!ok) continue;
-    for (const t of person === "Коко" || first ? tasks.filter((x) => x.person === person && isOpen(x)) : due) { const s = state.get(t.key); if (s) s.lastMailedMs = now; }
-    await sb.from("health_status").upsert({ key: `${MAILED}${person}`, ok: true, title: "задачи: последен имейл", detail: today, checked_at: new Date(now).toISOString() }, { onConflict: "key" });
+  // Коко: one at 08:30 Mon-Sat with every open task.
+  {
+    const due = mailDue("Коко", tasks, now, mailed.get("Коко") ?? null);
+    if (due.length) {
+      const to = await emailOf(sb, "Коко");
+      const ok = to ? await sendTaskMail(to, `Задачи за днес (${due.length})`, taskEmailHtml("Коко", due, due.length, "morning")) : false;
+      out.mail_koko = !to ? "няма имейл" : ok ? due.length : "грешка";
+      if (ok) {
+        for (const t of due) { const st = state.get(t.key); if (st) st.lastMailedMs = now; }
+        await sb.from("health_status").upsert({ key: `${MAILED}Коко`, ok: true, title: "задачи: последен имейл", detail: today, checked_at: new Date(now).toISOString() }, { onConflict: "key" });
+      }
+    }
+  }
+  // Деивид (owner, 03.12.2026): 08:00 every open task; during the day only an urgent task, once; at 15:00 "Преди Еконт".
+  {
+    const mine = tasks.filter((t) => t.person === "Деивид" && isOpen(t));
+    const m = deividMail(mine, now, mailed.get("Деивид") ?? null);
+    if (m.kind) {
+      const to = await emailOf(sb, "Деивид");
+      const subject = m.kind === "morning" ? `Задачи за днес (${m.list.length})` : `Спешно: ${m.list.length === 1 ? "нова задача" : `${m.list.length} нови задачи`}`;
+      const ok = to ? await sendTaskMail(to, subject, taskEmailHtml("Деивид", m.list, m.list.length, m.kind)) : false;
+      out.mail_deivid = !to ? "няма имейл" : ok ? `${m.kind} ${m.list.length}` : "грешка";
+      if (ok) {
+        for (const t of m.list) { const st = state.get(t.key); if (st) st.lastMailedMs = now; }
+        if (m.kind === "morning") await sb.from("health_status").upsert({ key: `${MAILED}Деивид`, ok: true, title: "задачи: последен имейл", detail: today, checked_at: new Date(now).toISOString() }, { onConflict: "key" });
+      }
+    }
+    if (sofia(now).h === 15 && mailed.get(BEFORE_ECONT) !== today) out.before_econt = await beforeEcont(sb, mine, now, today);
   }
 
   // escalation to the owner's group
