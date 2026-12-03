@@ -888,6 +888,7 @@ export async function saveManualWaybill(sb: SupabaseClient, shipmentId: number, 
 // 1. "панелът се обнови точно тогава": ONE retry 30 s later (called by the old build itself, see scheduleStaleRetry; the cron
 //    picks up any it missed). If that meets an old build again, the parcel says so and waits for "Опитай пак".
 // 2. "Приемът е временно преустановен": a new try every 2 h for 24 h (13 tries); after the last one the guard gives Деивид the task.
+// 3. A confirmed order's parcel still without a label 10 min after it was made (made after the confirm): its label now.
 export type AutoRetryResult = { tried: number; made: number; results: { shipmentId: number; ok: boolean; text: string }[] };
 
 export async function retryLabelsAuto(sb: SupabaseClient, opts: { shipmentId?: number; now?: number } = {}): Promise<AutoRetryResult> {
@@ -898,7 +899,26 @@ export async function retryLabelsAuto(sb: SupabaseClient, opts: { shipmentId?: n
   if (opts.shipmentId != null) q = q.eq("id", opts.shipmentId);
   const { data, error } = await q.limit(200);
   if (error) throw new Error(`order_shipments: ${error.message}`);
-  for (const row of (data ?? []) as { id: number; econt_label_error: string | null; updated_at: string | null }[]) {
+  const rows = (data ?? []) as { id: number; econt_label_error: string | null; updated_at: string | null }[];
+  // 3. a parcel of a CONFIRMED order that never got a label because it was made AFTER the confirm (a mixed order split by hand, a
+  //    parcel added later): nothing else would ever make it (04.12.2026: Деивид saw "Няма товарителница" on LR-WMM4TP5Q). 10 min old.
+  if (opts.shipmentId == null) {
+    const { data: none } = await sb.from("order_shipments").select("id, order_id, updated_at").eq("status", "pending").eq("econt_label_status", "none")
+      .is("tracking_number", null).is("handed_over_at", null).lt("updated_at", new Date(now - 10 * 60_000).toISOString()).limit(100);
+    const ids = [...new Set(((none ?? []) as { order_id: number }[]).map((x) => x.order_id))];
+    if (ids.length) {
+      const { data: ords } = await sb.from("orders").select("*").in("id", ids).eq("status", "confirmed");
+      const ok = new Set(((ords ?? []) as LabelRow[]).filter((o) => !notForEcont(o) && o.source_site !== "chronobg").map((o) => o.id));
+      for (const x of (none ?? []) as { id: number; order_id: number; updated_at: string | null }[]) {
+        if (!ok.has(x.order_id)) continue;
+        out.tried++;
+        const r = await createShipmentLabel(sb, x.id).catch((e) => ({ ok: false as const, error: String(e) }));
+        if (r.ok) out.made++;
+        out.results.push({ shipmentId: x.id, ok: r.ok, text: r.ok ? r.shipmentNumber : r.error });
+      }
+    }
+  }
+  for (const row of rows) {
     const age = now - (Date.parse(row.updated_at ?? "") || 0);
     const stale = row.econt_label_error === AUTO_LABEL_STALE || (isStaleAutoError(row.econt_label_error) && row.econt_label_error !== AUTO_LABEL_STALE_AGAIN && opts.shipmentId == null);
     const tries = suspendedTry(row.econt_label_error);
