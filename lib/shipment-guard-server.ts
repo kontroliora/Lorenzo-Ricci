@@ -117,7 +117,7 @@ export function pickupOf(raw: RawStatus, a: ReturnType<typeof analyzeShipment>, 
   return { delivered: a.delivered, returning: back, atFinalOffice: arrived != null && !a.delivered && !back, arrivedAtFinalOfficeMs: arrived, officeName: a.officeName };
 }
 
-const toStatus = (raw: RawStatus): GuardStatus => {
+export const toStatus = (raw: RawStatus): GuardStatus => {
   const a = analyzeShipment(raw);
   const r = raw as RawStatus & { senderOfficeCode?: unknown; shortDeliveryStatusEn?: unknown; nextShipments?: { reason?: string }[] | null; shipmentDescription?: unknown };
   // Econt answers in English for this account ("Returning to sender"), analyzeShipment's text check is Bulgarian: both are read,

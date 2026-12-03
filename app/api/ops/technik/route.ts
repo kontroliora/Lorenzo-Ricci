@@ -3,6 +3,7 @@
 // one can already read and write the whole database, so this opens nothing new. POST {action, ...}:
 //   st      {numbers}            Econt getShipmentStatuses, COD / status fields only               (read)
 //   scan    {day, phones}        every waybill of one day for the given phones (8-digit cores)    (read)
+//   probe   {numbers}            what the guard reads from Econt for these waybills                 (read)
 //   dry     {}                   the shipment guard's problems right now, nothing written / sent  (read)
 //   refresh {}                   the guard re-reads Econt and stores its list, sends nothing
 //   annul   {numbers, confirm}   cancel NEVER-HANDED-OVER waybills that no order / parcel uses (Econt refuses nothing else here)
@@ -11,7 +12,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { createHash, timingSafeEqual } from "node:crypto";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import { getEcontAuth, getRawStatuses } from "@/lib/econt";
-import { runShipmentGuard, scanDay } from "@/lib/shipment-guard-server";
+import { runShipmentGuard, scanDay, toStatus } from "@/lib/shipment-guard-server";
+import { pickupInfoOf } from "@/lib/partner/pickup";
 import { sendTelegram } from "@/lib/telegram";
 
 export const runtime = "nodejs";
@@ -83,6 +85,10 @@ export async function POST(req: NextRequest) {
         if (!/^\d{4}-\d{2}-\d{2}$/.test(String(b.day))) return json({ error: "day" }, 400);
         const cores = (Array.isArray(b.phones) ? b.phones : String(b.phones ?? "").split(",")).map((x) => String(x).replace(/\D/g, "").slice(-8)).filter((x) => x.length === 8).slice(0, 60);
         return json(await scanDay(String(b.day), cores));
+      }
+      case "probe": {   // what the guard concludes from Econt for these waybills (read only)
+        const m = await getRawStatuses(numsOf(b.numbers), "lorenzo-ricci");
+        return json(numsOf(b.numbers).map((n) => { const r = m.get(n); if (!r) return { n, found: false }; const g = toStatus(r); return { n, status: g, pickupInfo: pickupInfoOf(g.pickup ?? null) }; }));
       }
       case "dry": return json(await runShipmentGuard(supabaseAdmin(), "dry"));
       case "refresh": return json(await runShipmentGuard(supabaseAdmin(), "refresh"));
