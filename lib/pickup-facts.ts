@@ -13,19 +13,21 @@ export async function econtPickupFacts(trackings: string[]): Promise<Map<string,
   const out = new Map<string, PickupFacts>();
   const awbs = [...new Set(trackings.map(awbOf).filter(Boolean))];
   if (!awbs.length) return out;
+  // The cache is a help, never a condition (04.12.2026: a cache error emptied the whole "Непотърсени" tab): read / write it
+  // separately, and ask Econt for whatever it did not give.
+  let cached: (PickupFacts | null)[] = [];
+  try { cached = await kv.mget<(PickupFacts | null)[]>(...awbs.map((a) => `partner-pickup2:${a}`)); }
+  catch (e) { console.error("[pickup] cache unavailable (asking Econt):", e instanceof Error ? e.message : e); }
+  const missing: string[] = [];
+  awbs.forEach((a, i) => (cached?.[i] ? out.set(a, cached[i] as PickupFacts) : missing.push(a)));
   try {
-    const cached = await kv.mget<(PickupFacts | null)[]>(...awbs.map((a) => `partner-pickup2:${a}`));
-    const missing: string[] = [];
-    awbs.forEach((a, i) => (cached[i] ? out.set(a, cached[i] as PickupFacts) : missing.push(a)));
-    {
-      const raw = await getRawStatuses(missing);   // asked 20 at a time inside (lib/econt.ts ECONT_STATUS_BATCH)
-      for (const [awb, st] of raw) {
-        const a = analyzeShipment(st);
-        const arrived = arrivalAtCustomerOffice(st, a);   // Econt's "office" events too (04.12.2026: the tab showed 0)
-        const f: PickupFacts = { delivered: a.delivered, returning: a.returning, atFinalOffice: arrived != null && !a.delivered && !a.returned, arrivedAtFinalOfficeMs: arrived, officeName: a.officeName };
-        out.set(awb, f);
-        await kv.set(`partner-pickup2:${awb}`, f, { ex: FACTS_TTL_S });
-      }
+    const raw = await getRawStatuses(missing);   // asked 20 at a time inside (lib/econt.ts ECONT_STATUS_BATCH)
+    for (const [awb, st] of raw) {
+      const a = analyzeShipment(st);
+      const arrived = arrivalAtCustomerOffice(st, a);   // Econt's "office" events too
+      const f: PickupFacts = { delivered: a.delivered, returning: a.returning, atFinalOffice: arrived != null && !a.delivered && !a.returned, arrivedAtFinalOfficeMs: arrived, officeName: a.officeName };
+      out.set(awb, f);
+      await kv.set(`partner-pickup2:${awb}`, f, { ex: FACTS_TTL_S }).catch(() => null);
     }
   } catch (e) { console.error("[pickup] Econt status unavailable:", e instanceof Error ? e.message : e); }
   return out;

@@ -97,7 +97,7 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
     for (const o of orders) {
       if (Date.parse(String(o.created_at)) < recent || o.is_international) continue;
       const parcels = o.shipments?.length
-        ? o.shipments.filter((p) => p.status === "shipped" && p.tracking_number).map((p) => ({ group: p.ship_group as "partner" | "fulfillment", awb: String(p.tracking_number) }))
+        ? o.shipments.filter((p) => p.status === "shipped" && (p.tracking_number || p.econt_shipment_number)).map((p) => ({ group: p.ship_group as "partner" | "fulfillment", awb: String(p.tracking_number || p.econt_shipment_number) }))
         : o.status === "shipped" && o.tracking_number ? [{ group: orderGroups(o as never)[0], awb: String(o.tracking_number) }] : [];
       for (const p of parcels) if (!mine || p.group === mine) cands.push({ o, ...p });
     }
