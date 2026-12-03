@@ -178,6 +178,15 @@ async function mineOrNull(sb: SupabaseClient, id: number, group: ShipGroup): Pro
 const NOT_YOURS = "Тази пратка не е в твоя списък.";
 const partTag = (s: ShipmentRow) => (s.mixed ? (s.ship_group === "partner" ? " (пратка Деивид)" : " (пратка Коко)") : "");
 
+/** "✕ Откажи поръчката" from the parcel (owner 04.12.2026: Деивид has confirmed orders that the customer cancels after all).
+ *  May this parcel's ORDER be cancelled from here? A card-paid order never: its cancel refunds in Stripe (the owner, from the order card). */
+export async function shipCancelTarget(sb: SupabaseClient, group: ShipGroup, id: number): Promise<{ ok: true; orderId: number; ref: string } | { ok: false; message: string }> {
+  const m = await mineOrNull(sb, id, group);
+  if (!m) return { ok: false, message: NOT_YOURS };
+  if (hasCardMoney(m.o)) return { ok: false, message: "Платена е с карта: отказът връща парите в Stripe, затова го прави само Давид." };
+  return { ok: true, orderId: m.o.id, ref: m.o.order_ref ?? `#${m.o.id}` };
+}
+
 /** Create the label of ONE parcel (the screen calls it one by one, to show "7 от 12…"). */
 export async function shipCreate(sb: SupabaseClient, group: ShipGroup, id: number, who: ShipActor, retry = false, clientBuild?: string): Promise<{ ok: boolean; message: string }> {
   const m = await mineOrNull(sb, id, group);

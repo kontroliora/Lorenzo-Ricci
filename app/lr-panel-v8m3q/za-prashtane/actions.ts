@@ -5,10 +5,11 @@ import { adminDb, getAdminSession } from "@/lib/supabase/admin-db";
 import { whoName } from "@/lib/admin-names";
 import { senderGroupOfStaff, staffGroupOf } from "@/lib/staff-scope";
 import {
-  listShipToday, shipCreate, shipSetOffice, shipManualWaybill, shipPrintLink, shipPrintOneLink, shipMarkPrinted, shipOffices, shipHandOver, shipSender, shipSaveSender,
+  shipCancelTarget, listShipToday, shipCreate, shipSetOffice, shipManualWaybill, shipPrintLink, shipPrintOneLink, shipMarkPrinted, shipOffices, shipHandOver, shipSender, shipSaveSender,
   type ShipActor, type ShipGroup,
 } from "@/lib/ship-today";
 import { callCartFor, callCartsFor } from "@/lib/call-carts-server";
+import { cancelOrder } from "../orders/actions";
 import { CART_OUTCOMES } from "@/lib/cart-calls";
 import type { CallCartView } from "@/lib/call-carts";
 import type { CartCallState } from "@/lib/abandoned-carts";
@@ -64,6 +65,25 @@ export async function adminShipHandOver(asked: ShipGroup | undefined, ids: numbe
 export async function adminShipSaveSender(asked: ShipGroup | undefined, name: string, phone: string) {
   const sc = await scope(asked); if (!sc) return NO;
   return shipSaveSender(await adminDb(), sc.group, name, phone, sc.who);
+}
+
+// ── "✕ Откажи поръчката" (owner, 04.12.2026): a confirmed order the customer cancels after all. Деивид and the owner only (Коко does
+// not talk to customers). The same cancel as the order card (cancelOrder: stock back, parcels cancelled, label annulled in Econt,
+// history with who); a card-paid order is refused here (its cancel refunds in Stripe: the owner, from the order card).
+const CANCEL_CATEGORIES = new Set(["refused", "unreachable", "wrong_number", "other"]);
+export async function adminShipCancel(asked: ShipGroup | undefined, id: number, category: string, reason: string) {
+  const s = await getAdminSession();
+  if (!s) return NO;
+  if (s.role !== "owner" && !(s.role === "fulfillment" && s.shipGroup === "womens_jewelry")) return { ok: false, message: "Отказ на поръчка: само Деивид или Давид." };
+  if (!CANCEL_CATEGORIES.has(category)) return { ok: false, message: "Избери причина за отказа." };
+  const sc = await scope(asked); if (!sc) return NO;
+  const sb = await adminDb();
+  const t = await shipCancelTarget(sb, sc.group, id);
+  if (!t.ok) return t;
+  const msg = await cancelOrder(t.orderId, category, String(reason ?? "").trim().slice(0, 200));
+  const { data } = await sb.from("orders").select("status").eq("id", t.orderId).maybeSingle();
+  if ((data as { status?: string } | null)?.status !== "cancelled") return { ok: false, message: msg || "Отказът не се записа. Опитай пак." };
+  return { ok: true, message: `Поръчка ${t.ref} е отказана.${msg ? ` ${msg}` : ""}` };
 }
 
 // ── "ИЗОСТАВЕНИ КОЛИЧКИ" at the bottom (owner, 02.12.2026): Коко's carts (watches / leather / old jewellery); the owner can look at
