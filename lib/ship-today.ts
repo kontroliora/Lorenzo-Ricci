@@ -42,7 +42,8 @@ export type ShipRow = {
   number: string | null;
   printed: boolean;
   error: string | null;     // plain Bulgarian, never Econt's technical text
-  officePick: boolean;      // the customer's office was not recognised: offer the office list
+  officePick: boolean;      // the customer's office / address was not recognised: offer the office list
+  officeRequired: boolean;  // "Опитай пак" only with an office picked (another courier's / unknown office)
   manualOk: boolean;        // red (or Econt did not answer): "Въведи номер на товарителница ръчно" is offered
   noRetry: boolean;         // Econt did not answer on "create": never "Опитай пак" / bulk create (it may exist: a second one)
   notHanded: boolean;       // label created 24 h+ ago and Econt has still not accepted the parcel (yellow, signal only)
@@ -64,10 +65,24 @@ const mineToDo = (s: ShipmentRow, group: ShipGroup) => s.ship_group === PART[gro
 /** Econt / system error -> the REASON in one short plain sentence (no codes, no English). manual: the person may make the waybill in
  *  Econt's app and type its number in (never for a cancelled order or a payment problem: that parcel must not go at all). */
 const TECH = /[A-Z][A-Z0-9]*_[A-Z0-9_]{3,}|достъп|акаунт|профил|HTTP \d{3}|Неочаквана|parameter|exception|null/i;
-export function plainError(raw: string | null | undefined): { text: string; officePick: boolean; manual: boolean } {
+/** officePick = offer Econt's office list; officeRequired = "Опитай пак" only once an office is picked (another courier's / unknown office).
+ *  An unclear door address offers the list too, but "Опитай пак" stays open (the address may have been fixed with "✎ Редактирай данни"). */
+export function plainError(raw: string | null | undefined): { text: string; officePick: boolean; officeRequired: boolean; manual: boolean } {
   const t = String(raw ?? "");
-  const r = (text: string, officePick = false, manual = true) => ({ text, officePick, manual });
-  if (/панелът се обнови/i.test(t)) return r("Товарителницата не излезе: панелът се обнови точно тогава. Натисни „Опитай пак“.", false, false);
+  const r = (text: string, officePick = false, manual = true, officeRequired = officePick) => ({ text, officePick, officeRequired, manual });
+  // automatic retries (04.12.2026): say that the system tries by itself, so nobody clicks or calls for nothing
+  if (/панелът се обнови/i.test(t)) return /повторният опит/.test(t)
+    ? r("Товарителницата не излезе: панелът се обнови точно тогава (два пъти). Натисни „Опитай пак“.", false, false)
+    : r("Товарителницата не излезе: панелът се обнови точно тогава. Системата опитва сама след 30 сек.", false, false);
+  if (/временно преустановен/i.test(t)) {
+    const place = t.match(/не приема пратки за ([^(;.]+)/)?.[1]?.trim();
+    const where = place ? ` за ${place}` : " за адреса на клиента";
+    return /24 ч нови опити без успех/.test(t)
+      ? r(`Еконт вече 24 ч не приема пратки${where}. Звънни на клиента да избере офис на Еконт и го избери тук.`, true, true, false)
+      : r(`Еконт временно не приема пратки${where}. Системата опитва сама на всеки 2 ч. Не прави нищо засега.`, false, false);
+  }
+  // no street / number at all ("Old house", only the village name): only the customer can say where
+  if (/недостатъчна|добавите и номер|номер на улица/i.test(t)) return r("Адресът е непълен (няма улица и номер). Звънни на клиента: точен адрес (поправи го с „✎ Редактирай данни“) или офис на Еконт (избери го тук).", true, true, false);
   if (/иска от получателя/i.test(t)) return r("Еконт иска такса за доставката от клиента (трябва да плащаме ние). Кажи на Давид.", false, false);
   if (/друг куриер/i.test(t)) return r("Адресът е офис на Спиди (или друг куриер), не на Еконт. Обади се на клиента и избери офис на Еконт.", true);
   if (/може вече да е създадена/i.test(t)) return r("Еконт не отговори: товарителницата може вече да е създадена. Провери в приложението на Еконт, не прави нова.");
@@ -81,7 +96,7 @@ export function plainError(raw: string | null | undefined): { text: string; offi
   if (/няма телефон/i.test(t)) return r("Липсва телефон на клиента.");
   if (/телефон/i.test(t)) return r("Еконт не прие телефона на клиента.");
   if (/Непълен адрес/i.test(t)) return r("Адресът на клиента е непълен.");
-  if (/адрес|град|населено|улица|пощенски/i.test(t)) return r("Еконт не разпозна адреса на клиента.");
+  if (/адрес|град|населено|улица|пощенски|postal|settlement|address/i.test(t)) return r("Еконт не разпозна адреса на клиента. Звънни на клиента за точния адрес (поправи го с „✎ Редактирай данни“) или избери офис на Еконт тук.", true, true, false);
   if (/сумата е 0/i.test(t)) return r("Наложеният платеж е 0. Обади се на Давид.", false, false);
   if (/в момента се създава/i.test(t)) return r("Товарителницата се създава в момента. Изчакай малко.", false, false);
   if (/Списъкът с офиси|не отговаря/i.test(t)) return r("Еконт не отговаря. Опитай пак след минута.");
@@ -133,7 +148,7 @@ export async function listShipToday(sb: SupabaseClient, group: ShipGroup): Promi
       cod: labelCodOf(s), shipping: s.cod_amount > 0 ? s.shipping_amount : 0, paidByCard: hasCardMoney(o),
       mixed: s.mixed ? mixedOf(all, s.ship_group, o) : null,
       state: blocked || stuck ? "error" : st, number: st === "created" ? s.econt_shipment_number ?? null : null,
-      printed: !!s.printed_at, error: err?.text ?? null, officePick: !!err?.officePick && !stuck,
+      printed: !!s.printed_at, error: err?.text ?? null, officePick: !!err?.officePick && !stuck, officeRequired: !!err?.officeRequired && !stuck,
       manualOk: (!!err && err.manual) || (off && st === "none" && !blocked),
       noRetry: stuck,
       notHanded: st === "created" && !!s.econt_label_created_at && Date.now() - new Date(s.econt_label_created_at).getTime() > 24 * 3_600_000,

@@ -195,7 +195,7 @@ function Parcel({ r, api, disabled, run, printErr, onPrint }: { r: ShipRow; api:
   useEffect(() => { if (r.officePick && !offices) api.offices(r.city).then(setOffices).catch(() => setOffices([])); }, [r.officePick, r.city, offices, api]);
   const red = r.state === "error";
   const retry = () => run("Опитвам пак…", async () => {
-    const res = r.officePick ? await api.setOffice(r.id, office) : await api.create(r.id, true, BUILD_ID);
+    const res = r.officePick && office ? await api.setOffice(r.id, office) : await api.create(r.id, true, BUILD_ID);
     setMsg(res.ok ? "" : res.message);
   });
 
@@ -237,9 +237,9 @@ function Parcel({ r, api, disabled, run, printErr, onPrint }: { r: ShipRow; api:
             </select>
           )}
           {!r.noRetry && (
-            <button type="button" disabled={disabled || (r.officePick && !office)} onClick={retry}
-              style={{ minHeight: 52, borderRadius: 12, border: "none", fontSize: 17, fontWeight: 700, background: disabled || (r.officePick && !office) ? "#d9d4c8" : "#E24B4A", color: "#fff" }}>
-              Опитай пак
+            <button type="button" disabled={disabled || (r.officeRequired && !office)} onClick={retry}
+              style={{ minHeight: 52, borderRadius: 12, border: "none", fontSize: 17, fontWeight: 700, background: disabled || (r.officeRequired && !office) ? "#d9d4c8" : "#E24B4A", color: "#fff" }}>
+              {r.officePick && office ? "Запази офиса и Опитай пак" : "Опитай пак"}
             </button>
           )}
         </div>
