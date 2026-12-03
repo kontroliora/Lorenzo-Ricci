@@ -96,7 +96,8 @@ export function buildTasks(entries: GuardEntry[], prev: Map<string, TaskState>, 
     if (!t || e.resolved) continue;
     const s: TaskState = { ...(prev.get(e.key) ?? { createdMs: now }) };
     let status: TaskStatus = s.reopenedAtMs ? "reopened" : "open";
-    if (s.doneAtMs) {
+    if (s.doneAtMs && t.once) status = "done";   // a call: "Направено" = called, it does not come back
+    else if (s.doneAtMs) {
       if (guardRunMs >= s.doneAtMs + DONE_GRACE_MS) {
         s.reopenedAtMs = guardRunMs; s.reopenCount = (s.reopenCount ?? 0) + 1; s.doneAtMs = null; s.escalatedDay = null; status = "reopened";
       } else status = "done";

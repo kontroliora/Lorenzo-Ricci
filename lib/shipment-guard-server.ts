@@ -109,7 +109,8 @@ const toStatus = (raw: RawStatus): GuardStatus => {
   // Econt answers in English for this account ("Returning to sender"), analyzeShipment's text check is Bulgarian: both are read,
   // plus the return waybill Econt chains to it (nextShipments reason "return").
   const returned = a.returning || /return|върн/i.test(`${raw.shortDeliveryStatus ?? ""} ${r.shortDeliveryStatusEn ?? ""}`) || (r.nextShipments ?? []).some((n) => n?.reason === "return");
-  return { accepted: raw.sendTime != null, finished: a.delivered || returned, returned, senderOffice: r.senderOfficeCode == null ? null : String(r.senderOfficeCode), text: raw.shortDeliveryStatus ?? null };
+  return { accepted: raw.sendTime != null, finished: a.delivered || returned, returned, senderOffice: r.senderOfficeCode == null ? null : String(r.senderOfficeCode), text: raw.shortDeliveryStatus ?? null,
+    pickup: { delivered: a.delivered, returning: a.returning || returned, atFinalOffice: a.atFinalOffice, arrivedAtFinalOfficeMs: a.arrivedAtFinalOfficeMs, officeName: a.officeName } };
 };
 
 async function chunked<T>(ids: (number | string)[], size: number, q: (part: (number | string)[]) => PromiseLike<{ data: unknown; error: { message: string } | null }>): Promise<T[]> {

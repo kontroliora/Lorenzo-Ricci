@@ -132,4 +132,29 @@ console.log("15:00 Преди Еконт");
   ok(beforeEcontLines([], buildTasks([entry("10:2", normal, Date.now())], new Map(), Date.now(), Date.now()).tasks).length === 0, "nothing to leave today -> empty (no e-mail)");
 }
 
+console.log("Непотърсени: call on day 3 and day 5");
+{
+  const NOW = W("2026-12-07T12:00:00");
+  const o = { id: 8, order_ref: "LR-T8", name: "Клиент", phone: "0888000008", status: "shipped", created_at: new Date(NOW - 200 * H).toISOString(),
+    items: [{ slug: "bracelet-noctis-gold", name: "Гривна Noctis Gold", price: 109, quantity: 1 }], total: 109, shipping_cost: 0,
+    payment_method: "cod", payment_status: "unpaid", source_site: "lorenzo-ricci", tracking_number: "1000000000008", shipped_at: new Date(NOW - 150 * H).toISOString() };
+  const at = (days, office = "4640", extra = {}) => findProblems({ now: NOW, orders: [o], parcels: [], confirmedAt: new Map(),
+    waybills: [{ awb: "1000000000008", phone: o.phone, name: o.name, cod: 109, createdMs: NOW - 150 * H, statusText: "" }],
+    statuses: new Map([["1000000000008", { accepted: true, finished: false, senderOffice: office, text: null,
+      pickup: { delivered: false, returning: false, atFinalOffice: true, arrivedAtFinalOfficeMs: NOW - (days - 1) * 24 * H - H, officeName: "Еконт Пловдив Тракия", ...extra } }]]) }).find((p) => p.check === 12);
+  ok(!at(2), "day 2 at the office: nothing yet");
+  const d3 = at(3);
+  ok(d3?.key === "12:1000000000008:3" && d3.task?.person === "Деивид" && !d3.task.urgent && d3.task.once && /^Звънни на клиента: пратката го чака в Еконт Пловдив Тракия от 3 дни/.test(d3.task.text), "day 3 -> Деивид: \"Звънни на клиента…\" (a call task)");
+  const d5 = at(5);
+  ok(d5?.key === "12:1000000000008:5" && d5.task?.urgent && /^Второ обаждане/.test(d5.task.text), "day 5 -> a second, urgent call (its own task)");
+  ok(at(4)?.key === "12:1000000000008:3", "day 4 is still the first call");
+  ok(at(5, "8020") && !at(5, "8020").task, "sent from office 8020 -> stays with the owner");
+  ok(!at(6, "4640", { delivered: true }) && !at(6, "4640", { returning: true }), "collected or on its way back -> nothing");
+  const t0 = NOW;
+  const e = { key: d3.key, firstSeenMs: t0, resolved: false, problem: { orderId: 8, ref: "LR-T8", customer: "Клиент", task: d3.task } };
+  const s0 = buildTasks([e], new Map(), t0, t0).state;
+  const called = new Map([[d3.key, { ...s0.get(d3.key), doneAtMs: t0 + H }]]);
+  ok(buildTasks([e], called, t0 + 5 * H, t0 + 5 * H).tasks[0].status === "done", "\"Направено\" on a call stays done (the customer may still take days)");
+}
+
 console.log(`\n${n} passed`);

@@ -268,6 +268,8 @@ export function OrdersBoard({
       tone: t.key === "new" ? "warn" : t.key === "complaints" && count(t.key) > 0 ? "alert" : undefined,
     })),
     { key: "pickup", label: "Непотърсени (в офиса)", count: pickupOrders.length, tone: pickupOrders.length > 0 ? "alert" : undefined },
+    // owner, 04.12.2026: abandoned carts are a big tab of their own (were under "Още"), for Коко / Деивид too (only theirs)
+    ...(cartsAllowed ? [{ key: "carts" as View, label: "Изоставени колички", count: `${cartsRecent}${cartsMissed > 0 ? ` (+${cartsMissed})` : ""}`, tone: cartsRecent > 0 ? "warn" as const : undefined }] : []),
   ];
   const clearFilters = () => setFilters(NO_FILTERS);
   // 0 orders BECAUSE of the filters (the tab / search has orders without them): its own empty state, never "няма поръчки".
@@ -276,7 +278,6 @@ export function OrdersBoard({
   const moreItems: StatusItem[] = [
     { key: "pending", label: "Чакат плащане", count: openAttempts.length },
     { key: "fake", label: "Фалшиви", count: fake.length },
-    ...(cartsAllowed ? [{ key: "carts" as View, label: "Изоставени колички", count: `${cartsRecent}${cartsMissed > 0 ? ` (+${cartsMissed})` : ""}` }] : []),
   ];
   // A summary card = a status (+ "Над 24 ч" for the first one, shown as a chip).
   const openFromCard = (v: View, onlyOld = false) => { setQuery(""); setView(v); if (onlyOld) setFilters((f) => ({ ...f, over24: true })); };

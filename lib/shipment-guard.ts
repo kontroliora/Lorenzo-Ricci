@@ -19,12 +19,15 @@ import { hasCardMoney, isCard } from "./payments";
 import { orderGroups, splitOrder, type ShipGroupKey, type SplitOrder } from "./shipment-split";
 import { labelCodOf } from "./econt-shipping-core";
 import { SUSPENDED_GAVE_UP } from "./econt-address";
+import { pickupInfoOf, type PickupFacts } from "./partner/pickup";
 
 export const GUARD_DAYS = 14;
 export const COD_TOLERANCE = 2;
 export const H = 3_600_000;
 export const REMIND_MS = 24 * H;
 export const URGENT_CHECKS = new Set([1, 2, 3]);
+/** Shown in the panel and given to staff as tasks, never sent to the owner's Telegram (owner, 04.12.2026). */
+export const QUIET_CHECKS = new Set([12]);
 /** Expected COD (owner, 02.12.2026): a PANEL label made before 54521ea (02.12 08:37:39 UTC) = the full parcel amount incl. delivery;
  *  a panel label after it = amount − delivery; a waybill made by hand in the Econt app = either one (±€2). */
 export const GOODS_ONLY_COD_SINCE = Date.parse("2026-12-02T08:37:39Z");
@@ -39,7 +42,7 @@ export const CHECK_TITLE: Record<number, string> = {
   1: "Грешен наложен платеж", 2: "Платена с карта, но с наложен платеж", 3: "Отказана поръчка, но пратката е приета",
   4: "Товарителница с чужд телефон", 5: "Две товарителници за една поръчка", 6: "Товарителница без поръчка в панела",
   7: "Изпратена, но Еконт не я е приел", 8: "Потвърдена, но без товарителница", 9: "Смесена: едната пратка не е тръгнала",
-  10: "Минала покрай панела (още в За обаждане)", 11: "Еконт спря приема за този адрес",
+  10: "Минала покрай панела (още в За обаждане)", 11: "Еконт спря приема за този адрес", 12: "Непотърсена в офиса на Еконт",
 };
 
 export type Who = "Коко" | "Деивид" | "Коко и Деивид" | "неясно";
@@ -60,7 +63,9 @@ export type GuardWaybill = {
 /** getShipmentStatuses, per waybill. accepted = Econt physically took the parcel (sendTime). Missing = Econt did not answer: unknown. */
 /** returned = on its way back / back with us: Econt then sets the COD to 0 (services "CD:0", getMyAWB cdAmount 0), so the money
  *  checks (1, 2) never read a returned waybill (first live run 02.12.2026: all 91 "€0 COD" alarms were returns). */
-export type GuardStatus = { accepted: boolean; finished: boolean; returned?: boolean; senderOffice: string | null; text: string | null };
+export type GuardStatus = { accepted: boolean; finished: boolean; returned?: boolean; senderOffice: string | null; text: string | null;
+  /** at the customer's office, not collected (lib/partner/pickup.ts): the "Непотърсени" calls (check 12) */
+  pickup?: PickupFacts | null };
 export type GuardOrder = SplitOrder & {
   id: number; order_ref: string | null; name: string | null; phone: string | null; status: string;
   created_at: string; tracking_number?: string | null; econt_shipment_number?: string | null; shipped_at?: string | null;
@@ -97,7 +102,8 @@ export type Problem = {
   task?: StaffTask;
 };
 export type StaffPerson = "Коко" | "Деивид";
-export type StaffTask = { person: StaffPerson; text: string; urgent: boolean };
+/** once: a phone call - "Направено" = "I called"; it never comes back as "not fixed" (the customer may still take days). */
+export type StaffTask = { person: StaffPerson; text: string; urgent: boolean; once?: boolean };
 const staffOf = (w: Who): StaffPerson | null => (w === "Коко" || w === "Деивид" ? w : null);
 /** Office 8020 (Еконт Бургас Роял) is neither Коко's nor Деивид's: those waybills stay with the owner (03.12.2026). */
 const NOT_STAFF_OFFICE = new Set(["8020"]);
@@ -226,6 +232,19 @@ export function findProblems(inp: GuardInput): Problem[] {
         add({ key: `10:${o.id}`, check: 10, sig: w.awb, ...base(o), who: whoOfCaller(o), awb: w.awb,
           text: `Поръчката е още в „За обаждане“, а Еконт вече е приел товарителница ${w.awb}.`,
           ...task(whoOfCaller(o), `Поръчката още чака обаждане, а пратката вече е тръгнала. Потвърди поръчката в панела.`, false) });
+      // 12: "Непотърсени" (owner, 04.12.2026): waiting at the customer's Econt office -> a call on day 3 and again on day 5 (two tasks,
+      // two keys), for whoever ships that parcel. Not sent to the owner's Telegram (QUIET_CHECKS): the panel tab + the tasks.
+      const pk = !returned ? pickupInfoOf(st?.pickup ?? null, now) : null;
+      if (pk) {
+        const stage = pk.day >= 5 ? 5 : 3;
+        const parcelWho = whoOfGroup(l.group ?? orderGroups(o)[0]);
+        const back = pk.returnsInDays > 0 ? ` След около ${pk.returnsInDays} ${pk.returnsInDays === 1 ? "ден" : "дни"} се връща.` : " Всеки момент се връща.";
+        add({ key: `12:${w.awb}:${stage}`, check: 12, sig: "", ...base(o), who: parcelWho, awb: w.awb,
+          text: `Пратката (${w.awb}) чака в ${pk.office} от ${pk.day} ${pk.day === 1 ? "ден" : "дни"}, не е потърсена.`,
+          ...(!NOT_STAFF_OFFICE.has(st?.senderOffice ?? "") ? { task: staffOf(parcelWho) ? { person: staffOf(parcelWho)!, once: true, urgent: stage === 5,
+            text: stage === 5 ? `Второ обаждане: пратката чака в ${pk.office} от ${pk.day} дни.${back} Звънни пак да я вземе.`
+              : `Звънни на клиента: пратката го чака в ${pk.office} от ${pk.day} дни. Да я вземе.${back}` } : undefined } : {}) });
+      }
       continue;
     }
     // not in the panel: find the customer's order by phone (made in the Econt app, number not typed in)
@@ -416,6 +435,7 @@ export function planNotifications(problems: Problem[], prev: Map<string, GuardSt
     state.set(p.key, s);
     if (resolved) continue;
     visible.push(p);
+    if (QUIET_CHECKS.has(p.check)) continue;   // panel + staff tasks only
     const due = s.lastSentMs == null || changed || now - s.lastSentMs >= REMIND_MS - 5 * 60_000;
     if (!due) continue;
     if (p.urgent) urgent.push(p);
