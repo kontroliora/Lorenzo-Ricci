@@ -148,7 +148,7 @@ console.log("Непотърсени: call on day 3 and day 5");
   const d5 = at(5);
   ok(d5?.key === "12:1000000000008:5" && d5.task?.urgent && /^Второ обаждане/.test(d5.task.text), "day 5 -> a second, urgent call (its own task)");
   ok(at(4)?.key === "12:1000000000008:3", "day 4 is still the first call");
-  ok(at(5, "8020") && !at(5, "8020").task, "sent from office 8020 -> stays with the owner");
+  ok(at(5, "8020")?.task?.person === "Деивид", "sent from office 8020 -> still a call for whoever's product it is");
   ok(!at(6, "4640", { delivered: true }) && !at(6, "4640", { returning: true }), "collected or on its way back -> nothing");
   const t0 = NOW;
   const e = { key: d3.key, firstSeenMs: t0, resolved: false, problem: { orderId: 8, ref: "LR-T8", customer: "Клиент", task: d3.task } };

@@ -241,9 +241,10 @@ export function findProblems(inp: GuardInput): Problem[] {
         const back = pk.returnsInDays > 0 ? ` След около ${pk.returnsInDays} ${pk.returnsInDays === 1 ? "ден" : "дни"} се връща.` : " Всеки момент се връща.";
         add({ key: `12:${w.awb}:${stage}`, check: 12, sig: "", ...base(o), who: parcelWho, awb: w.awb,
           text: `Пратката (${w.awb}) чака в ${pk.office} от ${pk.day} ${pk.day === 1 ? "ден" : "дни"}, не е потърсена.`,
-          ...(!NOT_STAFF_OFFICE.has(st?.senderOffice ?? "") ? { task: staffOf(parcelWho) ? { person: staffOf(parcelWho)!, once: true, urgent: stage === 5,
+          // a call does not depend on who handed the parcel in: also a parcel sent from office 8020 goes to whoever's product it is
+          ...(staffOf(parcelWho) ? { task: { person: staffOf(parcelWho)!, once: true, urgent: stage === 5,
             text: stage === 5 ? `Второ обаждане: пратката чака в ${pk.office} от ${pk.day} дни.${back} Звънни пак да я вземе.`
-              : `Звънни на клиента: пратката го чака в ${pk.office} от ${pk.day} дни. Да я вземе.${back}` } : undefined } : {}) });
+              : `Звънни на клиента: пратката го чака в ${pk.office} от ${pk.day} дни. Да я вземе.${back}` } } : {}) });
       }
       continue;
     }
