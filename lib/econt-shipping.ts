@@ -23,7 +23,11 @@
 //    A confirmed order that cannot get a label (no phone, card money missing...) gets the reason on its parcel, not a silent skip.
 //    LIVE only: a new label error, or a cancelled order whose parcel Econt already took, is a Telegram line to the owner.
 
+import { after } from "next/server";
 import { queueDigest } from "./notify-digest";
+import { SITE_URL } from "./site";
+import { resolveCity, parseAddress, addressShapes, normPlace, SUSPENDED, SUSPENDED_GAVE_UP, BAD_EMAIL, ADDRESS_ERROR, type CityPick } from "./econt-address";
+import { getEcontCities, getPlaceNames } from "./econt-nomenclature";
 import { staleBuildBlock } from "./latest-build";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { getEcontAuth, getRawStatuses } from "./econt";
@@ -35,7 +39,7 @@ import { ensureShipments, readShipment, readShipments, syncOrderFromShipments, t
 import { customerPaysDelivery, receiverGroupOf, splitOrder, SHIP_GROUP_LABEL, type ShipGroupKey, type SplitOrder } from "./shipment-split";
 import { hasCardMoney } from "./payments";
 import {
-  payerProblem, labelCodOf, codAmountOf, buildLabel, chronobgSenderLeak, codMismatch, econtErrorText, isOfficeDelivery, notForEcont, otherCourierIn, OTHER_COURIER_ERROR, labelBlockReason, matchOffice, officeCodeOf, senderGroupOf, senderGroupOfShipment, senderProblem,
+  type ResolvedAddress, payerProblem, labelCodOf, codAmountOf, buildLabel, chronobgSenderLeak, codMismatch, econtErrorText, isOfficeDelivery, notForEcont, otherCourierIn, OTHER_COURIER_ERROR, labelBlockReason, matchOffice, officeCodeOf, senderGroupOf, senderGroupOfShipment, senderProblem,
   accountOfDb, dbOfAccount, NO_SENDER, RECEIVER_PAYS_COD, ACCOUNT_LABEL, OUR_COMPANY, type EcontAccount, type LabelOrder, type Sender, type SenderGroup, type SenderRow,
 } from "./econt-shipping-core";
 
@@ -199,18 +203,45 @@ export type LabelResult =
  * one conditional UPDATE of the parcel (none|error|cancelled -> pending while the ORDER is 'confirmed').
  * retryStale: "Създай отново" may take over a 'pending' that has been stuck for > 5 minutes.
  */
-const AUTO_LABEL_STALE = "Товарителницата не излезе автоматично: панелът се обнови точно тогава. Натисни „Опитай пак“.";
+export const AUTO_LABEL_STALE = "Товарителницата не излезе автоматично: панелът се обнови точно тогава. Нов опит автоматично след 30 сек.";
+/** The automatic retry 30 s later met an old build again (a deploy still going on): now it waits for a person. */
+export const AUTO_LABEL_STALE_AGAIN = "Товарителницата не излезе автоматично: панелът се обнови точно тогава, и повторният опит след 30 сек също не мина. Натисни „Опитай пак“.";
+/** Both texts above (and the one before 04.12.2026). */
+export const isStaleAutoError = (t: string | null | undefined) => /^Товарителницата не излезе автоматично: панелът се обнови/.test(String(t ?? ""));
+
+// ── "Приемът е временно преустановен" (owner, 04.12.2026): a new try every 2 h for 24 h, then a task for Деивид ──
+export const SUSPENDED_TRIES = 13;   // the first + 12 more, 2 h apart = 24 h
+export const SUSPENDED_EVERY_MS = 2 * 3_600_000;
+const TRY_MARK = /\(опит (\d+) от \d+\)/;
+export const suspendedTry = (t: string | null | undefined): number => { const m = String(t ?? "").match(TRY_MARK); return m && SUSPENDED.test(String(t)) ? Number(m[1]) : 0; };
+/** The reason without the try counter (the owner's Telegram is not repeated for every new try). */
+const reasonKey = (t: string | null | undefined) => String(t ?? "").replace(TRY_MARK, "").trim();
 
 // A label is made only by the NEWEST build (owner, 02.12.2026): an old tab kept making labels with old code (we paid the delivery).
 // opts.clientBuild = the build the browser page was loaded from (lib/build-version.ts); it must be this one too.
-export async function createShipmentLabel(sb: SupabaseClient, shipmentId: number, opts: { retryStale?: boolean; clientBuild?: string | null } = {}): Promise<LabelResult> {
+/** After the answer has gone: wait 30 s, then ask the newest build (the public URL, not this old deployment) to make the label. */
+function scheduleStaleRetry(shipmentId: number): void {
+  const secret = (process.env.CRON_SECRET ?? "").trim();
+  if (!secret) return;   // the cron's sweep (every 30 min) still picks it up
+  const run = async () => {
+    await new Promise((r) => setTimeout(r, 30_000));
+    await fetch(`${SITE_URL}/api/cron/econt-label-retry?shipment=${shipmentId}`, { headers: { Authorization: `Bearer ${secret}` }, cache: "no-store", signal: AbortSignal.timeout(60_000) })
+      .catch((e) => console.warn("[econt-shipping] 30 s retry call failed:", e instanceof Error ? e.message : e));
+  };
+  try { after(run); } catch { void run(); }   // outside a request (a script): just run it
+}
+
+export async function createShipmentLabel(sb: SupabaseClient, shipmentId: number, opts: { retryStale?: boolean; clientBuild?: string | null; autoRetry?: boolean } = {}): Promise<LabelResult> {
   const stale = await staleBuildBlock(opts.clientBuild);
   if (stale) {
     // made by the server itself (on "Потвърди", a paid card, the e-mail link) from an old deployment: nobody sees the answer, so the
     // parcel says it in red with "Опитай пак" (the page reloads onto the new build by itself). A button press shows the message instead.
     if (opts.clientBuild == null) {
-      await sb.from("order_shipments").update({ econt_label_status: "error", econt_label_error: AUTO_LABEL_STALE })
+      // owner 04.12.2026: one automatic retry 30 s later, on the NEW build (the public URL), with nobody pressing anything
+      const again = opts.autoRetry === true;
+      await sb.from("order_shipments").update({ econt_label_status: "error", econt_label_error: again ? AUTO_LABEL_STALE_AGAIN : AUTO_LABEL_STALE })
         .eq("id", shipmentId).eq("status", "pending").in("econt_label_status", ["none", "error", "cancelled"]);
+      if (!again) scheduleStaleRetry(shipmentId);
     }
     return { ok: false, error: stale, skipped: true };
   }
@@ -218,7 +249,7 @@ export async function createShipmentLabel(sb: SupabaseClient, shipmentId: number
   const r = await createShipmentLabelInner(sb, shipmentId, opts);
   // A real failure (not "already has one" / "being made" / "order not confirmed") -> Telegram to the owner, LIVE only (a demo test
   // never pings him), and only when the reason is new for this parcel (a second click on the same error does not repeat it).
-  if (!r.ok && !r.skipped && labelMode() === "live" && (before?.econt_label_error ?? "") !== r.error) {
+  if (!r.ok && !r.skipped && labelMode() === "live" && reasonKey(before?.econt_label_error) !== reasonKey(r.error)) {
     await alertLabelProblem(sb, shipmentId, `Товарителницата не е създадена`, r.error);
   }
   return r;
@@ -297,7 +328,20 @@ async function createShipmentLabelInner(sb: SupabaseClient, shipmentId: number, 
     if (codBad) { await setShipError(sb, shipmentId, codBad); return { ok: false, error: codBad }; }
 
     type LabelAnswer = { label?: { shipmentNumber?: string | null; pdfURL?: string | null } };
-    const checked = await econtCall<LabelAnswer>(account, "Shipments/LabelService.createLabel", { label: built.label, mode: "validate" });
+    // door delivery: the address shapes one by one until Econt accepts one (validate creates nothing); a bad e-mail is dropped
+    let checked: LabelAnswer;
+    try {
+      const ok = await firstAccepted<LabelAnswer>(account, prep.variants, "validate");
+      checked = ok.answer;
+      built.label = ok.label;
+    } catch (e) {
+      if (e instanceof EcontCallError && SUSPENDED.test(e.message)) {
+        const t = await suspendedText(ord, prep, s0.econt_label_error, e.message);
+        await setShipError(sb, shipmentId, t);
+        return { ok: false, error: t };
+      }
+      throw e;
+    }
     // who pays the delivery: COD -> the receiver, card -> us (econt-shipping-core.ts payerProblem)
     const payer = payerProblem(checked, ord.source_site, codAmountOf(parcel), parcel.receiver_pays !== false);
     if (payer) {
@@ -351,7 +395,91 @@ async function createShipmentLabelInner(sb: SupabaseClient, shipmentId: number, 
   }
 }
 
-type Prepared = { ok: true; built: { label: Record<string, unknown> }; account: EcontAccount; parcel: LabelRow } | { ok: false; error: string; skipped?: boolean };
+type Prepared =
+  | { ok: true; built: { label: Record<string, unknown> }; variants: Record<string, unknown>[]; account: EcontAccount; parcel: LabelRow; senderOffice: string; place: CityPick | null }
+  | { ok: false; error: string; skipped?: boolean };
+
+/** Door delivery: the place and the address shapes from Econt's own lists, best first. null = office delivery / lists not loaded. */
+async function resolveDoorAddress(o: LabelRow): Promise<{ place: CityPick; options: ResolvedAddress[] } | null> {
+  if (isOfficeDelivery(o)) return null;
+  const cities = await getEcontCities();
+  if (!cities?.length) return null;
+  const place = resolveCity(o, cities);
+  if (!place.city) {
+    // a place Econt does not serve now: sent by its name; Econt's answer says why ("Приемът е временно преустановен")
+    if (!place.name) return null;
+    const p = parseAddress(o.address, place.name);
+    const shapes = addressShapes(p, [], [], place.name);
+    // with the typed post code first (several villages share a name), then the name alone (a wrong post code is refused)
+    const forms = [...(place.post ? [{ name: place.name, postCode: place.post }] : []), { name: place.name }];
+    return { place, options: forms.flatMap((city) => shapes.map((shape) => ({ city, shape }))) };
+  }
+  const { streets, quarters } = await getPlaceNames(place.city.i);
+  const p = parseAddress(o.address, place.city.n);
+  const id = place.city.i;
+  return { place, options: addressShapes(p, streets, quarters, place.city.n).map((shape) => ({ city: { id }, shape })) };
+}
+
+class Accepted<T> { constructor(readonly answer: T, readonly label: Record<string, unknown>) {} }
+
+/**
+ * Ask Econt about each variant of the label in turn and return the first it accepts. Only an ADDRESS error moves on to the next
+ * variant; "Невалиден e-mail" drops the e-mail and asks again; anything else (phone, sender, suspended...) stops at once.
+ * All refused = the error of the BEST variant (the first).
+ */
+async function firstAccepted<T>(account: EcontAccount, variants: Record<string, unknown>[], mode: "validate" | "calculate"): Promise<Accepted<T>> {
+  let first: unknown = null;
+  let dropEmail = false;
+  for (let i = 0; i < variants.length; i++) {
+    let label = variants[i];
+    if (dropEmail) label = withoutEmail(label);
+    for (let k = 0; k < 2; k++) {
+      try {
+        return new Accepted(await econtCall<T>(account, "Shipments/LabelService.createLabel", { label, mode }), label);
+      } catch (e) {
+        if (!(e instanceof EcontCallError) || e.ambiguous) throw e;
+        if (k === 0 && !dropEmail && BAD_EMAIL.test(e.message) && hasEmail(label)) { dropEmail = true; label = withoutEmail(label); continue; }
+        if (SUSPENDED.test(e.message) || !ADDRESS_ERROR.test(e.message)) throw e;
+        first ??= e;
+        break;
+      }
+    }
+  }
+  throw first ?? new EcontCallError("Еконт не прие адреса.");
+}
+const hasEmail = (l: Record<string, unknown>) => !!(l.receiverClient as { email?: string } | undefined)?.email;
+function withoutEmail(l: Record<string, unknown>): Record<string, unknown> {
+  const rc = { ...(l.receiverClient as Record<string, unknown>) };
+  delete rc.email;
+  return { ...l, receiverClient: rc };
+}
+
+/**
+ * "Приемът е временно преустановен": WHAT Econt has stopped, in words, and the try counter. Econt's answer names nothing, so we look:
+ * the sender's office still in Econt's office list? the receiver's place among the places Econt serves? an office there?
+ */
+async function suspendedText(ord: LabelRow, prep: Extract<Prepared, { ok: true }>, prevError: string | null | undefined, econtMsg: string): Promise<string> {
+  const list = await getOfficeList().catch(() => null);
+  const codes = new Set((list?.offices ?? []).map((x) => x.c));
+  const what: string[] = [];
+  if (list && !codes.has(prep.senderOffice)) what.push(`офисът на подателя (${prep.senderOffice}) не приема пратки`);
+  if (isOfficeDelivery(ord)) {
+    const code = String((prep.built.label as { receiverOfficeCode?: string }).receiverOfficeCode ?? "");
+    if (list && code && !codes.has(code)) what.push(`офисът на получателя (${code}) не приема пратки`);
+  } else if (prep.place && !prep.place.city) {
+    const name = prep.place.name;
+    const here = (list?.offices ?? []).filter((x) => { const c = list!.cities.find((k) => k.i === x.i); return c && normPlace(c.n) === normPlace(name); });
+    what.push(`Еконт временно не приема пратки за ${name} (мястото не е сред обслужваните от Еконт сега)${here.length ? `; там има офис: ${here.map((x) => x.n).join(", ")}` : `; там няма офис на Еконт`}`);
+  } else if (prep.place?.city) {
+    what.push(`Еконт не казва какво точно (подателят ${prep.senderOffice} и ${prep.place.city.n} са в списъците му): вероятно доставката до адрес там`);
+  }
+  if (!what.length) what.push("Еконт не уточнява какво");
+  const n = suspendedTry(prevError) + 1;
+  const head = `${econtMsg.replace(/\.\s*$/, "")}: ${what.join("; ")}.`;
+  return n >= SUSPENDED_TRIES
+    ? `${head} ${SUSPENDED_GAVE_UP}: звънни на клиента да избере офис на Еконт.`
+    : `${head} Нов опит автоматично на всеки 2 ч за 24 ч (опит ${n} от ${SUSPENDED_TRIES}).`;
+}
 
 /** The createLabel body of ONE parcel: its sender (group row + account), the receiver's office, the built label. Calls no label service. */
 async function prepareLabel(sb: SupabaseClient, ord: LabelRow, s: ShipmentRow, receiverPays?: boolean): Promise<Prepared> {
@@ -375,9 +503,17 @@ async function prepareLabel(sb: SupabaseClient, ord: LabelRow, s: ShipmentRow, r
     const leak = chronobgSenderLeak(sender, [await readSender(sb, "main"), await readSender(sb, "womens_jewelry")]);
     if (leak) return { ok: false, error: leak };
   }
-  const built = buildLabel(parcel, sender, categoryOf, office.code);
+  const door = await resolveDoorAddress(parcel);
+  const built = buildLabel(parcel, sender, categoryOf, office.code, door?.options[0] ?? null);
   if ("error" in built) return { ok: false, error: built.error };
-  return { ok: true, built, account, parcel };
+  const variants = [built.label];
+  for (const a of door?.options.slice(1) ?? []) {
+    const b = buildLabel(parcel, sender, categoryOf, office.code, a);
+    if (!("error" in b)) variants.push(b.label);
+  }
+  // the text as it was typed (no post code) stays the very last try
+  if (door) { const raw = buildLabel(parcel, sender, categoryOf, office.code, null); if (!("error" in raw)) variants.push(raw.label); }
+  return { ok: true, built, variants, account, parcel, senderOffice: sender.officeCode, place: door?.place ?? null };
 }
 
 /** A parcel whose label exists / that has moved: its side of the "who pays the delivery" decision is final. */
@@ -413,9 +549,14 @@ export async function decideMixedPayer(sb: SupabaseClient, ord: LabelRow, s: Shi
       // priced as the receiver's parcel, whoever it turns out to be (same weight, offices and COD as its label)
       const prep = await prepareLabel(sb, ord, { ...r, cod_amount: labelCodOf(r), shipping_amount: 0 });
       if (!prep.ok) return { ok: false, error: `Смесена поръчка: цената на ${r.ship_group === s.ship_group ? "тази" : "другата"} пратка (${SHIP_GROUP_LABEL[r.ship_group]}) не може да се изчисли: ${prep.error}` };
-      const label = { ...prep.built.label };
-      if (Number((label.services as { cdAmount?: number } | undefined)?.cdAmount ?? 0) > 0) label.paymentReceiverMethod = RECEIVER_PAYS_COD;
-      const ans = await econtCall<{ label?: { totalPrice?: number | null } }>(prep.account, "Shipments/LabelService.createLabel", { label, mode: "calculate" });
+      const variants = prep.variants.map((v) => {
+        const label = { ...v };
+        if (Number((label.services as { cdAmount?: number } | undefined)?.cdAmount ?? 0) > 0) label.paymentReceiverMethod = RECEIVER_PAYS_COD;
+        return label;
+      });
+      let ans: { label?: { totalPrice?: number | null } };
+      try { ans = (await firstAccepted<{ label?: { totalPrice?: number | null } }>(prep.account, variants, "calculate")).answer; }
+      catch (e) { return { ok: false, error: `Смесена поръчка: цената на пратката на ${SHIP_GROUP_LABEL[r.ship_group]} не може да се изчисли: ${e instanceof Error ? e.message : String(e)}` }; }
       const p = Number(ans.label?.totalPrice);
       if (!Number.isFinite(p) || p <= 0) return { ok: false, error: `Смесена поръчка: Еконт не върна цена за пратката на ${SHIP_GROUP_LABEL[r.ship_group]}. Опитай пак.` };
       price[r.ship_group] = p;
@@ -741,4 +882,32 @@ export async function saveManualWaybill(sb: SupabaseClient, shipmentId: number, 
     .update({ econt_shipment_number: w.number, econt_label_status: "created", econt_label_error: null, econt_label_pdf_url: null, econt_label_created_at: now, econt_label_account: dbOfAccount(w.account), printed_at: now })
     .eq("id", shipmentId).eq("status", "pending").in("econt_label_status", ["none", "error", "cancelled", "pending"]).select("id");
   return !!data?.length;
+}
+
+// ── Automatic retries (owner, 04.12.2026): /api/cron/econt-label-retry ───────
+// 1. "панелът се обнови точно тогава": ONE retry 30 s later (called by the old build itself, see scheduleStaleRetry; the cron
+//    picks up any it missed). If that meets an old build again, the parcel says so and waits for "Опитай пак".
+// 2. "Приемът е временно преустановен": a new try every 2 h for 24 h (13 tries); after the last one the guard gives Деивид the task.
+export type AutoRetryResult = { tried: number; made: number; results: { shipmentId: number; ok: boolean; text: string }[] };
+
+export async function retryLabelsAuto(sb: SupabaseClient, opts: { shipmentId?: number; now?: number } = {}): Promise<AutoRetryResult> {
+  const out: AutoRetryResult = { tried: 0, made: 0, results: [] };
+  if (labelMode() === "off") return out;
+  const now = opts.now ?? Date.now();
+  let q = sb.from("order_shipments").select("id, econt_label_error, updated_at").eq("status", "pending").eq("econt_label_status", "error");
+  if (opts.shipmentId != null) q = q.eq("id", opts.shipmentId);
+  const { data, error } = await q.limit(200);
+  if (error) throw new Error(`order_shipments: ${error.message}`);
+  for (const row of (data ?? []) as { id: number; econt_label_error: string | null; updated_at: string | null }[]) {
+    const age = now - (Date.parse(row.updated_at ?? "") || 0);
+    const stale = row.econt_label_error === AUTO_LABEL_STALE || (isStaleAutoError(row.econt_label_error) && row.econt_label_error !== AUTO_LABEL_STALE_AGAIN && opts.shipmentId == null);
+    const tries = suspendedTry(row.econt_label_error);
+    const due = stale ? age >= (opts.shipmentId != null ? 20_000 : 30_000) : tries > 0 && tries < SUSPENDED_TRIES && age >= SUSPENDED_EVERY_MS - 10 * 60_000;
+    if (!due) continue;
+    out.tried++;
+    const r = await createShipmentLabel(sb, row.id, stale ? { autoRetry: true } : {}).catch((e) => ({ ok: false as const, error: String(e) }));
+    if (r.ok) out.made++;
+    out.results.push({ shipmentId: row.id, ok: r.ok, text: r.ok ? r.shipmentNumber : r.error });
+  }
+  return out;
 }

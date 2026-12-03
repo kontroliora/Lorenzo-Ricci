@@ -5,6 +5,7 @@
 import { hasCardMoney, cardMoneyMissing } from "./payments";
 import { isCollectionLine } from "./partner/orders";
 import { orderGroups, splitOrder, type SplitOrder } from "./shipment-split";
+import { validEmail, type AddressShape } from "./econt-address";
 
 // ── Constants ────────────────────────────────────────────────────────────────
 
@@ -299,8 +300,14 @@ export type Sender = {
 
 export type BuildResult = { label: Record<string, unknown> } | { error: string };
 
-/** officeCode: for office delivery, the resolved receiver office (already matched for chronobg). */
-export function buildLabel(o: LabelOrder, sender: Sender, categoryOf: CategoryOf, officeCode: string | null): BuildResult {
+/** A door address already matched to Econt's lists (lib/econt-address.ts): the place (Econt id, or the name when Econt does not serve
+ *  it now) and one address shape. */
+export type ResolvedAddress = { city: { id: number } | { name: string; postCode?: string }; shape: AddressShape };
+
+/** officeCode: for office delivery, the resolved receiver office (already matched for chronobg). address: for door delivery, the
+ *  address matched to Econt's lists; without it the typed city name + text go as they are (never the typed post code: a wrong one
+ *  made Econt refuse the label, 04.12.2026). */
+export function buildLabel(o: LabelOrder, sender: Sender, categoryOf: CategoryOf, officeCode: string | null, address?: ResolvedAddress | null): BuildResult {
   const blocked = labelBlockReason(o);
   if (blocked) return { error: blocked };
   if (!sender.officeCode) return { error: NO_SENDER };
@@ -312,7 +319,8 @@ export function buildLabel(o: LabelOrder, sender: Sender, categoryOf: CategoryOf
     receiverClient: {
       name: String(o.name).trim(),
       phones: [String(o.phone).trim()],
-      ...(o.email && /@/.test(o.email) ? { email: o.email.trim() } : {}),
+      // the e-mail is never required by Econt: a broken one ("name@gmail") is left out, never a refused label (owner, 04.12.2026)
+      ...(validEmail(o.email) ? { email: validEmail(o.email)! } : {}),
     },
     packCount: LABEL_PACK_COUNT,
     shipmentType: "PACK",
@@ -329,10 +337,9 @@ export function buildLabel(o: LabelOrder, sender: Sender, categoryOf: CategoryOf
     const city = String(o.city ?? "").trim();
     const street = String(o.address ?? "").trim();
     if (!city || !street) return { error: `Непълен адрес за доставка (град: „${city || "—"}“, адрес: „${street || "—"}“).` };
-    label.receiverAddress = {
-      city: { country: { code3: "BGR" }, name: city, ...(String(o.post_code ?? "").trim() ? { postCode: String(o.post_code).trim() } : {}) },
-      other: street,
-    };
+    label.receiverAddress = address
+      ? { city: { country: { code3: "BGR" }, ...address.city }, ...address.shape }
+      : { city: { country: { code3: "BGR" }, name: city }, other: street };
     label.holidayDeliveryDay = "workday";   // Econt asks "which day" for door delivery before a holiday/weekend
   }
 

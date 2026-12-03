@@ -13,10 +13,12 @@
 //  8 Без товарителница    confirmed (За изпълнение) 48 h+ ago, no waybill on any parcel
 //  9 Половин смесена      mixed order: one parcel out, the other still without a waybill 48 h later
 // 10 Минала покрай панела order still in "За обаждане" but Econt already accepted a waybill for it
+// 11 Еконт спря приема   "Приемът е временно преустановен" for 24 h of automatic tries: Деивид calls the customer for an office (04.12.2026)
 
 import { hasCardMoney, isCard } from "./payments";
 import { orderGroups, splitOrder, type ShipGroupKey, type SplitOrder } from "./shipment-split";
 import { labelCodOf } from "./econt-shipping-core";
+import { SUSPENDED_GAVE_UP } from "./econt-address";
 
 export const GUARD_DAYS = 14;
 export const COD_TOLERANCE = 2;
@@ -37,7 +39,7 @@ export const CHECK_TITLE: Record<number, string> = {
   1: "Грешен наложен платеж", 2: "Платена с карта, но с наложен платеж", 3: "Отказана поръчка, но пратката е приета",
   4: "Товарителница с чужд телефон", 5: "Две товарителници за една поръчка", 6: "Товарителница без поръчка в панела",
   7: "Изпратена, но Еконт не я е приел", 8: "Потвърдена, но без товарителница", 9: "Смесена: едната пратка не е тръгнала",
-  10: "Минала покрай панела (още в За обаждане)",
+  10: "Минала покрай панела (още в За обаждане)", 11: "Еконт спря приема за този адрес",
 };
 
 export type Who = "Коко" | "Деивид" | "Коко и Деивид" | "неясно";
@@ -82,7 +84,7 @@ export type GuardInput = {
 
 export type Problem = {
   key: string;            // stable: the same problem keeps its key between runs
-  check: number;          // 1..10
+  check: number;          // 1..11
   urgent: boolean;
   sig: string;            // changes when the problem changes (-> notified again)
   orderId: number | null;
@@ -104,6 +106,7 @@ export const dm = (at: number) => new Intl.DateTimeFormat("bg-BG", { timeZone: "
 const task = (w: Who, text: string, urgent: boolean): { task?: StaffTask } => { const person = staffOf(w); return person ? { task: { person, text, urgent } } : {}; };
 /** The label error in words staff understand. */
 export function labelErrorTask(err: string): string {
+  if (/временно преустановен/i.test(err)) return "Еконт не приема пратки за адреса на клиента. Звънни на клиента да избере офис на Еконт.";
   if (/друг куриер|спиди|speedy|box ?now/i.test(err)) return "Адресът е офис на друг куриер. Звънни на клиента, вземи офис на Еконт и натисни „Опитай пак“.";
   if (/не е разпознат|офис/i.test(err)) return "Офисът на Еконт не е разпознат. Избери офиса от списъка и натисни „Опитай пак“.";
   if (/телефон/i.test(err)) return "Липсва или е грешен телефонът. Звънни на клиента, поправи данните и натисни „Опитай пак“.";
@@ -331,6 +334,13 @@ export function findProblems(inp: GuardInput): Problem[] {
 
     // a fake order is not to be sent (owner's mark): no "no waybill yet" for it; if one went out anyway, check 3 says so
     if (o.status !== "confirmed" || isDead(o)) continue;
+    // 11: Econt has not taken parcels for this address for 24 h of tries: only another office helps -> Деивид calls (owner, 04.12.2026)
+    for (const p of ps) {
+      if (p.status !== "pending" || !String(p.econt_label_error ?? "").includes(SUSPENDED_GAVE_UP)) continue;
+      add({ key: `11:${o.id}:${p.ship_group}`, check: 11, sig: "", ...base(o), who: "Деивид", awb: null,
+        text: `Еконт 24 ч не приема пратки за адреса на клиента: ${String(p.econt_label_error).split(":").slice(1, 2).join("").trim() || "приемът е спрян"}.`,
+        ...task("Деивид", "Звънни на клиента да избере офис на Еконт. Смени доставката на офис („✎ Редактирай данни“) и натисни „Опитай пак“.", true) });
+    }
     const since = inp.confirmedAt.get(o.id) ?? (ms(o.paid_at) || ms(o.created_at));
     // which groups still have no waybill
     const has = (g: ShipGroupKey) => {

@@ -1,0 +1,25 @@
+// Automatic label retries (owner, 04.12.2026), lib/econt-shipping.ts retryLabelsAuto:
+//  - every 30 min (vercel.json): "Приемът е временно преустановен" again every 2 h for 24 h; an auto-label stopped by a deploy that
+//    the 30 s call below missed;
+//  - ?shipment=ID: the 30 s call an OLD build makes after "панелът се обнови точно тогава" (it reaches the newest build here).
+import { NextRequest, NextResponse } from "next/server";
+import { supabaseAdmin } from "@/lib/supabase-admin";
+import { cronAuthorized } from "@/lib/cron-auth";
+import { retryLabelsAuto } from "@/lib/econt-shipping";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+export const maxDuration = 300;
+
+export async function GET(req: NextRequest) {
+  if (!cronAuthorized(req.headers.get("authorization"))) return NextResponse.json({ ok: false, error: "unauthorized" }, { status: 401 });
+  const id = Number(req.nextUrl.searchParams.get("shipment") ?? "");
+  try {
+    const r = await retryLabelsAuto(supabaseAdmin(), Number.isInteger(id) && id > 0 ? { shipmentId: id } : {});
+    console.log("[econt-label-retry]", JSON.stringify(r));
+    return NextResponse.json({ ok: true, ...r }, { headers: { "Cache-Control": "no-store" } });
+  } catch (e) {
+    console.error("[econt-label-retry] failed:", e);
+    return NextResponse.json({ ok: false, error: e instanceof Error ? e.message : String(e) }, { status: 500 });
+  }
+}
