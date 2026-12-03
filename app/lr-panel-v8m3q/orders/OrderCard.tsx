@@ -124,6 +124,9 @@ export function OrderCard({
   const [editOpen, setEditOpen] = useState(false);       // "✎ Редактирай данни" (EditOrderForm.tsx): customer data only
 
   const [cancelStep, setCancelStep] = useState<"closed" | "category" | "refuse" | "other">("closed");
+  // labels the system made for the parcels still to send: then the card does not ask for a tracking number (04.12.2026)
+  const autoLabels = ro ? [] : (order.shipments ?? []).filter((p) => p.status === "pending" && p.econt_label_status === "created" && p.econt_shipment_number).map((p) => String(p.econt_shipment_number));
+  const [manualTrack, setManualTrack] = useState(false);
   const [cancelText, setCancelText] = useState("");
 
   // Рекламация — a delivered parcel that came back. Its own little form, so a
@@ -572,7 +575,24 @@ export function OrderCard({
             </>
           )}
 
-          {cancelStep === "closed" && order.status === "confirmed" && (
+          {cancelStep === "closed" && order.status === "confirmed" && autoLabels.length > 0 && !manualTrack && (
+            <>
+              <div style={{ color: "rgba(255,255,255,0.4)", fontSize: 10, letterSpacing: "0.16em", textTransform: "uppercase" }}>Пакетиране и изпращане</div>
+              {/* the label was made by the system (04.12.2026): nothing to type; Econt's acceptance makes the order "Изпратена" by itself */}
+              <div data-testid="auto-label-note" style={{ display: "flex", gap: 8, alignItems: "center", justifyContent: "space-between", flexWrap: "wrap" }}>
+                <span style={{ color: "#97C459", fontSize: 13 }}>
+                  ✓ Товарителница {autoLabels.join(" + ")} е създадена автоматично. Принтирай я от пратката горе; поръчката става „Изпратена“ сама, щом Еконт приеме пратката.
+                </span>
+                <button onClick={() => setCancelStep("category")} style={outlineBtn("#A32D2D", "#F09595")}>Откажи</button>
+              </div>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
+                <button type="button" onClick={() => setManualTrack(true)} style={{ background: "none", border: "none", padding: 0, color: "rgba(255,255,255,0.4)", fontSize: 11, textDecoration: "underline", cursor: "pointer" }}>изпратена с друга товарителница? въведи тракинг ръчно</button>
+                {fakeLink}
+              </div>
+            </>
+          )}
+
+          {cancelStep === "closed" && order.status === "confirmed" && (autoLabels.length === 0 || manualTrack) && (
             <>
               <div style={{ color: "rgba(255,255,255,0.4)", fontSize: 10, letterSpacing: "0.16em", textTransform: "uppercase" }}>Пакетиране и изпращане</div>
               <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>

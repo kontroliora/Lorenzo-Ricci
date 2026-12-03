@@ -259,10 +259,12 @@ export function CreateOrderForm({ onClose, from, fromCart, onlyNewCollection = f
           )}
         </div>
 
-        <div style={{ background: replacement ? "rgba(201,167,245,0.08)" : "transparent", border: `0.5px solid ${replacement ? "rgba(201,167,245,0.3)" : "rgba(255,255,255,0.08)"}`, borderRadius: 10, padding: "10px 12px" }}>
-          <label style={{ display: "flex", alignItems: "center", gap: 8, color: "rgba(255,255,255,0.75)", fontSize: 12, cursor: "pointer" }}>
-            <input type="checkbox" checked={replacement} onChange={(e) => setReplacement(e.target.checked)} />
-            Замяна по рекламация — клиентът не плаща нищо
+        {/* "Рекламация" (owner 04.12.2026: easy to see, one tick): nothing collected, delivery ours, linked to the old order */}
+        <div data-testid="complaint-tick" style={{ background: replacement ? "rgba(201,167,245,0.12)" : "rgba(255,255,255,0.02)", border: `1px solid ${replacement ? "rgba(201,167,245,0.55)" : "rgba(255,255,255,0.18)"}`, borderRadius: 10, padding: "12px 14px" }}>
+          <label style={{ display: "flex", alignItems: "center", gap: 10, color: "#fff", fontSize: 15, fontWeight: 600, cursor: "pointer" }}>
+            <input type="checkbox" checked={replacement} onChange={(e) => setReplacement(e.target.checked)} style={{ width: 20, height: 20 }} />
+            Рекламация (замяна)
+            <span style={{ color: "rgba(255,255,255,0.5)", fontSize: 12, fontWeight: 400 }}>клиентът не плаща нищо, доставката е за наша сметка</span>
           </label>
           {replacement && (
             <>
@@ -273,7 +275,7 @@ export function CreateOrderForm({ onClose, from, fromCart, onlyNewCollection = f
                 style={{ ...field, marginTop: 8 }}
               />
               <p style={{ color: "rgba(255,255,255,0.4)", fontSize: 11, margin: "6px 0 0", lineHeight: 1.45 }}>
-                Сумата става <b>0</b> и оборотът не се пипа. Стоката пак излиза от наличността, защото реално я изпращаш.
+                Без наложен платеж (0), доставката я плащаме ние, оборотът не се пипа. Стоката пак излиза от наличността, защото реално я изпращаш.
                 На старата поръчка заведи рекламация с изход <b>„Замяна · нова стока"</b>.
               </p>
             </>
