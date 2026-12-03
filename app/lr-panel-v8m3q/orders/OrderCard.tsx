@@ -37,6 +37,7 @@ import { DuplicateStrip, DUP_BG, DUP_BORDER } from "./DuplicateStrip";
 import { hasJewelleryLines } from "@/lib/fulfillment-filter";
 import { hasPartnerPart } from "@/lib/shipment-split";
 import { actionText, actionLine, whoName, shortWhen, isEmailConfirm, EMAIL_CONFIRM_TEXT } from "@/lib/admin-names";
+import { FAKE_REASONS, isFakeMarkRow, fakeReasonOf } from "@/lib/fake-reason";
 import { LabelBox } from "./LabelBox";
 import { CallButton, useDialReturn, sofiaHM } from "./CallUi";
 import { ParcelsBox } from "./ParcelsBox";
@@ -115,6 +116,9 @@ export function OrderCard({
   const [tracking, setTracking] = useState(order.tracking_number ?? "");
   const [trackUrl, setTrackUrl] = useState("");
   const [noteDraft, setNoteDraft] = useState("");
+  const [fakeOpen, setFakeOpen] = useState(false);
+  const [fakeReason, setFakeReason] = useState("");
+  const [fakeNote, setFakeNote] = useState("");
   const [hoursOpen, setHoursOpen] = useState<number | null>(null);
   const [similarOpen, setSimilarOpen] = useState(false); // "Създай подобна": the manual-order form, filled from this order
   const [editOpen, setEditOpen] = useState(false);       // "✎ Редактирай данни" (EditOrderForm.tsx): customer data only
@@ -191,7 +195,8 @@ export function OrderCard({
   const badge = deadAttempt ? DEAD_ATTEMPT_BADGE : (STATUS_BADGE[order.status] ?? STATUS_BADGE.new);
   const excluded = order.excluded_from_stock;
   // Who marked it fake and when (order_status_log, owner only): the newest "маркиране → фалшива/тестова" row.
-  const fakeMark = excluded ? [...(log ?? [])].reverse().find((r) => r.old_status === "маркиране" && r.new_status === "фалшива/тестова") : undefined;
+  const fakeMark = excluded ? [...(log ?? [])].reverse().find(isFakeMarkRow) : undefined;
+  const fakeWhy = fakeMark ? fakeReasonOf(fakeMark) : null;
   // "📞 Звънни": the dial time lives in this browser only; on the return to the panel the result buttons come up (CallUi.tsx).
   const dial = useDialReturn(order.id, order.status === "new");
 
@@ -246,18 +251,40 @@ export function OrderCard({
     histBadge = { text: "Нов клиент", bg: "#173404", fg: "#97C459" };
   }
 
-  const fakeLink = (
+  // "Маркирай като фалшива / тестова" (owner, 03.12.2026): only the owner sees it, and it asks for a reason first (lib/fake-reason.ts).
+  // The picked reason goes into the history; "Друга" needs a few words. Nothing is marked until "Маркирай".
+  const fakeLink = role !== "owner" ? null : !fakeOpen ? (
     <button
       disabled={pending}
-      onClick={() => {
-        // A slip of the finger must not hide a real order from the turnover: ask first (owner, 16.11.2026).
-        if (!window.confirm("Сигурни ли сте? Поръчката ще бъде скрита от оборота.")) return;
-        run(() => setFake(order.id, true));
-      }}
+      data-testid="fake-open"
+      onClick={() => { setFakeOpen(true); setFakeReason(""); setFakeNote(""); }}
       style={{ background: "none", border: "none", color: "rgba(255,255,255,0.28)", fontSize: 11, borderBottom: "1px dotted rgba(255,255,255,0.25)", cursor: "pointer", padding: 0 }}
     >
       маркирай като фалшива / тестова
     </button>
+  ) : (
+    <div data-testid="fake-reason" style={{ display: "flex", flexDirection: "column", gap: 8, background: "rgba(255,255,255,0.03)", border: "0.5px solid rgba(255,255,255,0.15)", borderRadius: 10, padding: 10, maxWidth: 420 }}>
+      <div style={{ color: "rgba(255,255,255,0.6)", fontSize: 12 }}>Причина (поръчката ще бъде скрита от оборота):</div>
+      <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+        {FAKE_REASONS.map((r) => (
+          <button key={r.key} type="button" onClick={() => setFakeReason(r.key)}
+            style={{ ...outlineBtn(fakeReason === r.key ? "#F09595" : "rgba(255,255,255,0.2)", fakeReason === r.key ? "#F09595" : "rgba(255,255,255,0.7)"), fontSize: 12, padding: "6px 10px", background: fakeReason === r.key ? "rgba(240,149,149,0.12)" : "transparent" }}>
+            {r.label}
+          </button>
+        ))}
+      </div>
+      {fakeReason && (
+        <input value={fakeNote} onChange={(e) => setFakeNote(e.target.value)} maxLength={200}
+          placeholder={fakeReason === "other" ? "Напишете причината…" : "Бележка (по желание)"}
+          style={{ background: "rgba(255,255,255,0.04)", border: "0.5px solid rgba(255,255,255,0.12)", borderRadius: 8, padding: "7px 10px", color: "#fff", fontSize: 12 }} />
+      )}
+      <div style={{ display: "flex", gap: 8 }}>
+        <button disabled={pending || !fakeReason || (fakeReason === "other" && fakeNote.trim().length < 3)}
+          onClick={() => run(async () => { const e = await setFake(order.id, fakeReason, fakeNote); if (!e) setFakeOpen(false); return e; })}
+          style={{ ...outlineBtn("#A32D2D", "#F09595"), opacity: !fakeReason || (fakeReason === "other" && fakeNote.trim().length < 3) ? 0.45 : 1 }}>Маркирай</button>
+        <button type="button" onClick={() => setFakeOpen(false)} style={outlineBtn("rgba(255,255,255,0.2)", "rgba(255,255,255,0.7)")}>Откажи</button>
+      </div>
+    </div>
   );
 
   const dupHere = !!dup && !excluded && !readOnly;
@@ -517,7 +544,7 @@ export function OrderCard({
       ) : excluded ? (
         <div style={{ borderTop: "0.5px solid rgba(255,255,255,0.08)", marginTop: 14, paddingTop: 12, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
           <span style={{ color: "rgba(255,255,255,0.5)", fontSize: 12, lineHeight: 1.6 }}>
-            Маркирана като фалшива/тестова{fakeMark ? ` · ${fakeMark.changed_by_email ?? "—"} · ${fmtDate(fakeMark.changed_at)}` : ""}
+            Маркирана като фалшива/тестова{fakeMark ? ` · ${whoName(fakeMark.changed_by_email)} · ${fmtDate(fakeMark.changed_at)}` : ""}{fakeWhy ? ` · причина: ${fakeWhy}` : ""}
             <br />
             <span style={{ color: "rgba(255,255,255,0.35)" }}>не се брои в оборота и наличността · с „Върни“ става пак „{badge.label}“</span>
           </span>

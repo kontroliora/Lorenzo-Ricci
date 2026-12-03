@@ -1,4 +1,5 @@
 import { collapseEmailConfirm } from "@/lib/admin-names";
+import { collapseFakeTwin } from "@/lib/fake-reason";
 import { adminDb, getAdminSession } from "@/lib/supabase/admin-db";
 import { RESERVING_STATUSES, RESERVING_STATUSES_LEGACY, RETURN_STATUSES, isReturn, isUnpaidCardAttempt } from "./order-status";
 
@@ -269,7 +270,7 @@ export async function getStatusLog(orderIds: number[], refsById?: Record<number,
     }
     for (const k of Object.keys(map)) map[Number(k)].sort((a, b) => a.changed_at.localeCompare(b.changed_at));
   }
-  for (const k of Object.keys(map)) map[Number(k)] = collapseEmailConfirm(map[Number(k)]);   // e-mail confirmation = one row
+  for (const k of Object.keys(map)) map[Number(k)] = collapseFakeTwin(collapseEmailConfirm(map[Number(k)]));   // e-mail confirmation / fake mark with its reason = one row
   return map;
 }
 

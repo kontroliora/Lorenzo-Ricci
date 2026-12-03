@@ -18,7 +18,8 @@
     "test:carts": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-ext-hook.mjs scripts/test-abandoned-ordered.mjs",
     "prebuild": "node scripts/make-image-variants.mjs",
     "test:build-guard": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-ext-hook.mjs scripts/test-build-guard.mjs",
-    "test:tasks": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-ext-hook.mjs scripts/test-staff-tasks.mjs"
+    "test:tasks": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-ext-hook.mjs scripts/test-staff-tasks.mjs",
+    "test:fake": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-ext-hook.mjs scripts/test-fake-reason.mjs"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.0",

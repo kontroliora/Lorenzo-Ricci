@@ -24,6 +24,7 @@ import { isRoOrder, marketOf, type Market } from "@/lib/market";
 import { activeWindow, nextWindow, callTimer } from "@/lib/callSchedule";
 import { buildDuplicateGroups, countsForDuplicates } from "@/lib/duplicate-orders";
 import { riskLevel, type CustomerRisk } from "@/lib/customer-risk-shared";
+import { isFakeMarkRow } from "@/lib/fake-reason";
 
 const TABS: { key: Tab; label: string; accent: string; fg: string; bg: string }[] = [
   { key: "new",       label: "За обаждане",   accent: "#FAC775", fg: "#FAC775", bg: "rgba(250,199,117,0.14)" },
@@ -195,7 +196,7 @@ export function OrdersBoard({
   const markedCount = salesOrders.filter((o) => !!o.partner_mark).length;
   // "Фалшиви": every order marked fake/test, newest mark first (the time comes from order_status_log; without it, the order date).
   const markedAtMs = (o: AdminOrder) => {
-    const row = [...(log[o.id] ?? [])].reverse().find((r) => r.old_status === "маркиране" && r.new_status === "фалшива/тестова");
+    const row = [...(log[o.id] ?? [])].reverse().find(isFakeMarkRow);
     return new Date(row?.changed_at ?? o.created_at).getTime();
   };
   const fake = orders.filter((o) => o.excluded_from_stock && inMarket(o)).sort((a, b) => markedAtMs(b) - markedAtMs(a));

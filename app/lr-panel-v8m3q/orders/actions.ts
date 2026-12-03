@@ -31,6 +31,7 @@ import { createEcontLabel, cancelEcontLabel, labelMode, promoteAcceptedLabels } 
 import { lockCheck, CHANGED_JUST_NOW } from "@/lib/order-conflict";
 import { buildCustomerEmail, customerSubjects, sendCustomerEmail } from "@/lib/order-notify";
 import { langOf, mayEmail } from "@/lib/mail-policy";
+import { fakeReasonText, fakeLogStatus } from "@/lib/fake-reason";
 
 const ORDERS_PATH = "/lr-panel-v8m3q/orders";
 
@@ -800,10 +801,32 @@ export async function checkEcontStatuses(): Promise<{ ok: boolean; message: stri
   }
 }
 
-// Discrete "mark as fake / test" toggle — excludes the order from stock entirely.
-export async function setFake(id: number, fake: boolean): Promise<string | null> {
-  { const denied = await fulfillmentBlock([id]); if (denied) return denied; }
-  return patchOrder(id, { excluded_from_stock: fake });
+// "Маркирай като фалшива / тестова" (owner, 03.12.2026): ONLY the owner, and only with a reason (lib/fake-reason.ts). Excludes the order
+// from stock and turnover. The trigger writes its plain "маркиране -> фалшива/тестова" row with the admin's e-mail; this adds the reason
+// row right after it (same admin), and the history shows that one. Already fake = nothing written twice.
+export async function setFake(id: number, reason: string, note?: string): Promise<string | null> {
+  const me = await getAdminSession();
+  if (me?.role !== "owner") return "Само собственикът може да маркира поръчка като фалшива.";
+  const r = fakeReasonText(reason, note);
+  if (!r.ok) return r.error;
+  const supabase = await adminDb();
+  const { data, error } = await supabase.from("orders").update({ excluded_from_stock: true }).eq("id", id).not("excluded_from_stock", "is", true).select("id");
+  if (error) {
+    console.error("[orders] setFake error:", error.message);
+    return error.message;
+  }
+  if (!data?.length) { revalidatePath(ORDERS_PATH); return "Поръчката вече е маркирана като фалшива."; }
+  const n = (await supabase.from("order_status_log").select("order_id", { count: "exact", head: true }).eq("order_id", id)).count ?? 0;
+  const { error: logErr } = await supabase.from("order_status_log").insert({
+    order_id: id, old_status: "маркиране", new_status: fakeLogStatus(r.text),
+    changed_by: me.userId, changed_by_email: me.email, change_number: n + 1,
+  });
+  revalidatePath(ORDERS_PATH);
+  if (logErr) {
+    console.error("[orders] setFake reason log error:", logErr.message);
+    return `Маркирана, но причината не се записа в историята: ${logErr.message}`;
+  }
+  return null;
 }
 
 // "Върни" (owner, 16.11.2026): takes a wrongly marked order out of "Фалшиви". Marking only sets the flag - the status is never touched -
