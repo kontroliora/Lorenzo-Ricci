@@ -3,7 +3,7 @@
 // It never changes an order, a parcel or a waybill. Its only writes: its own memory in health_status, rows "_sg:<problem>" (the "_" prefix
 // is left untouched by the health checks and never shown in the health bar) + "_sg_run" (last run).
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { getEcontAuth, getRawStatuses, analyzeShipment, type RawStatus } from "./econt";
+import { getEcontAuth, getRawStatuses, analyzeShipment, arrivalAtCustomerOffice, type RawStatus } from "./econt";
 import { sendTelegram } from "./telegram";
 import { SITE_URL } from "./site";
 import {
@@ -106,13 +106,9 @@ export async function rawSample(day: string, awb?: string | null): Promise<unkno
 /** At the customer's office, not collected (check 12). Our account's tracking events say destinationType "office" (not
  *  "in_delivery_office" / "in_pickup_office", which analyzeShipment looks for, 04.12.2026): the first event AT the receiver's office
  *  code counts as the arrival too. */
+/** At the customer's office, not collected (check 12); the arrival also from Econt's "office" events (lib/econt.ts). */
 export function pickupOf(raw: RawStatus, a: ReturnType<typeof analyzeShipment>, returned: boolean): GuardStatus["pickup"] {
-  let arrived = a.arrivedAtFinalOfficeMs;
-  const roc = raw.receiverOfficeCode == null ? null : String(raw.receiverOfficeCode);
-  if (arrived == null && roc) {
-    const e = (raw.trackingEvents ?? []).find((x) => x?.officeCode != null && String(x.officeCode) === roc && /office/i.test(String(x.destinationType ?? "")));
-    arrived = e ? Number(e.time) || null : null;
-  }
+  const arrived = arrivalAtCustomerOffice(raw, a);
   const back = a.returning || returned;
   return { delivered: a.delivered, returning: back, atFinalOffice: arrived != null && !a.delivered && !back, arrivedAtFinalOfficeMs: arrived, officeName: a.officeName };
 }

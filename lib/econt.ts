@@ -118,6 +118,18 @@ const FINAL_OFFICE_TYPES = new Set(["in_delivery_office", "in_pickup_office"]);
 // Email-1 gate) and classifyReturn (the uncollected/refused split).
 const RETURN_EVENT_TYPES = new Set(["returned_to_sender", "is_returning_to_sender"]);
 
+/** When the parcel reached the customer's own office (04.12.2026): analyzeShipment's arrival, or - our account's events now say
+ *  destinationType "office" instead of "in_delivery_office" / "in_pickup_office" - the first event at the receiver's office code.
+ *  Used by the "Непотърсени" tab and the shipment guard; analyzeShipment itself is unchanged (the customer e-mails read it). */
+export function arrivalAtCustomerOffice(raw: unknown, a: ShipmentAnalysis): number | null {
+  if (a.arrivedAtFinalOfficeMs != null) return a.arrivedAtFinalOfficeMs;
+  const s = (raw ?? {}) as RawStatus;
+  const roc = s.receiverOfficeCode == null ? null : String(s.receiverOfficeCode);
+  if (!roc) return null;
+  const e = (Array.isArray(s.trackingEvents) ? s.trackingEvents : []).find((x) => x?.officeCode != null && String(x.officeCode) === roc && /office/i.test(String(x.destinationType ?? "")));
+  return e ? Number(e.time) || null : null;
+}
+
 export function analyzeShipment(raw: unknown): ShipmentAnalysis {
   const s = (raw ?? {}) as RawStatus;
   const events = Array.isArray(s.trackingEvents) ? s.trackingEvents : [];
