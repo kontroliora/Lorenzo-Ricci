@@ -103,6 +103,20 @@ export async function rawSample(day: string, awb?: string | null): Promise<unkno
   return { totalPages: d?.totalPages, count: all.length, zero, first, status: st };
 }
 
+/** At the customer's office, not collected (check 12). Our account's tracking events say destinationType "office" (not
+ *  "in_delivery_office" / "in_pickup_office", which analyzeShipment looks for, 04.12.2026): the first event AT the receiver's office
+ *  code counts as the arrival too. */
+export function pickupOf(raw: RawStatus, a: ReturnType<typeof analyzeShipment>, returned: boolean): GuardStatus["pickup"] {
+  let arrived = a.arrivedAtFinalOfficeMs;
+  const roc = raw.receiverOfficeCode == null ? null : String(raw.receiverOfficeCode);
+  if (arrived == null && roc) {
+    const e = (raw.trackingEvents ?? []).find((x) => x?.officeCode != null && String(x.officeCode) === roc && /office/i.test(String(x.destinationType ?? "")));
+    arrived = e ? Number(e.time) || null : null;
+  }
+  const back = a.returning || returned;
+  return { delivered: a.delivered, returning: back, atFinalOffice: arrived != null && !a.delivered && !back, arrivedAtFinalOfficeMs: arrived, officeName: a.officeName };
+}
+
 const toStatus = (raw: RawStatus): GuardStatus => {
   const a = analyzeShipment(raw);
   const r = raw as RawStatus & { senderOfficeCode?: unknown; shortDeliveryStatusEn?: unknown; nextShipments?: { reason?: string }[] | null; shipmentDescription?: unknown };
@@ -110,7 +124,7 @@ const toStatus = (raw: RawStatus): GuardStatus => {
   // plus the return waybill Econt chains to it (nextShipments reason "return").
   const returned = a.returning || /return|върн/i.test(`${raw.shortDeliveryStatus ?? ""} ${r.shortDeliveryStatusEn ?? ""}`) || (r.nextShipments ?? []).some((n) => n?.reason === "return");
   return { accepted: raw.sendTime != null, finished: a.delivered || returned, returned, senderOffice: r.senderOfficeCode == null ? null : String(r.senderOfficeCode), text: raw.shortDeliveryStatus ?? null,
-    pickup: { delivered: a.delivered, returning: a.returning || returned, atFinalOffice: a.atFinalOffice, arrivedAtFinalOfficeMs: a.arrivedAtFinalOfficeMs, officeName: a.officeName } };
+    pickup: pickupOf(raw, a, returned) };
 };
 
 async function chunked<T>(ids: (number | string)[], size: number, q: (part: (number | string)[]) => PromiseLike<{ data: unknown; error: { message: string } | null }>): Promise<T[]> {
