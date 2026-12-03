@@ -1,6 +1,7 @@
 "use client";
 import { useState, useEffect, useTransition } from "react";
 import { createPortal } from "react-dom";
+import { useBoardMoves } from "./board-moves";
 import { RiskBadge, RiskPanel, riskCardStyle } from "./RiskUi";
 import { riskLevel, type CustomerRisk } from "@/lib/customer-risk-shared";
 import { isRoOfficeMethod } from "@/lib/ro/config";
@@ -152,12 +153,15 @@ export function OrderCard({
 
   // Never let an action error bubble to React's error boundary (which shows the
   // "client-side exception" full-page crash). Always surface it as inline text.
-  const run = (fn: () => Promise<string | null>) =>
+  // `to`: the status the order moves to on success (the board shows it there at once, board-moves.tsx); every success refreshes.
+  const moved = useBoardMoves();
+  const run = (fn: () => Promise<string | null>, to?: string) =>
     start(async () => {
       setError("");
       try {
         const err = await fn();
         if (err) { setError(err); onNotice?.(`${order.order_ref ?? order.id}: ${err}`); }
+        else moved(to ? [{ id: order.id, status: to, seen }] : []);
       } catch (e) {
         setError(e instanceof Error ? e.message : "Възникна грешка. Опитай пак.");
       }
@@ -170,7 +174,7 @@ export function OrderCard({
       const err = await cancelOrder(order.id, category, reason, seen);
       if (!err) { setCancelStep("closed"); setCancelText(""); }
       return err;
-    });
+    }, "cancelled");
 
   // Card payments: an open card payment (pending_payment) is NOT an order yet - read-only card, no actions.
   const pendingPay = isPendingPayment(order);
@@ -530,7 +534,7 @@ export function OrderCard({
                 {dial.dialedAt ? `📞 Звъннато в ${sofiaHM(dial.dialedAt)} · как мина?` : "Резултат от обаждането"}
               </div>
               <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                <button disabled={pending} onClick={() => run(() => confirmOrder(order.id, seen))} style={primaryBtn}>✓ Потвърждава</button>
+                <button disabled={pending} onClick={() => run(() => confirmOrder(order.id, seen), "confirmed")} style={primaryBtn}>✓ Потвърждава</button>
                 <button disabled={pending} onClick={() => run(() => markNoAnswer(order.id, seen))} style={outlineBtn("#854F0B", "#FAC775")}>✆ Не вдига{order.call_attempts > 0 ? ` (${order.call_attempts})` : ""}</button>
                 <button onClick={() => setCancelStep("category")} style={outlineBtn("#A32D2D", "#F09595")}>✕ Отказва</button>
                 {/* the existing "Грешен / невалиден номер" cancel; a card-paid order goes through "Причина за отказ" so the refund warning is seen */}
@@ -547,7 +551,7 @@ export function OrderCard({
               <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
                 <input value={tracking} onChange={(e) => setTracking(e.target.value)} placeholder={ro ? "AWB номер на румънския куриер…" : "Тракинг номер от Еконт…"} style={{ flex: 1, minWidth: 150, background: "rgba(255,255,255,0.04)", border: "0.5px solid rgba(255,255,255,0.12)", borderRadius: 8, padding: "8px 12px", color: "#fff", fontSize: 13 }} />
                 {ro && <input value={trackUrl} onChange={(e) => setTrackUrl(e.target.value)} placeholder="Линк за проследяване (празно = Speedy с AWB)" style={{ flex: 1, minWidth: 150, background: "rgba(255,255,255,0.04)", border: "0.5px solid rgba(255,255,255,0.12)", borderRadius: 8, padding: "8px 12px", color: "#fff", fontSize: 13 }} />}
-                <button disabled={pending} onClick={() => run(() => (ro ? shipRoOrder(order.id, tracking, trackUrl) : shipOrder(order.id, tracking, seen)))} style={primaryBtn}>Маркирай изпратена</button>
+                <button disabled={pending} onClick={() => run(() => (ro ? shipRoOrder(order.id, tracking, trackUrl) : shipOrder(order.id, tracking, seen)), "shipped")} style={primaryBtn}>Маркирай изпратена</button>
                 <button onClick={() => setCancelStep("category")} style={outlineBtn("#A32D2D", "#F09595")}>Откажи</button>
               </div>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
@@ -562,7 +566,7 @@ export function OrderCard({
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
                 <span style={{ color: "rgba(255,255,255,0.45)", fontSize: 12 }}>{ro ? `AWB ${order.tracking_number} · следи се ръчно (няма автоматична проверка при румънския куриер)` : `Тракинг ${order.tracking_number} · чака Еконт да потвърди взимане`}</span>
                 <span style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                  <button disabled={pending} onClick={() => run(() => markCompleted(order.id, seen))} style={ro ? primaryBtn : outlineBtn("rgba(255,255,255,0.2)", "rgba(255,255,255,0.6)")}>{ro ? "Доставена" : "Ръчно завършена"}</button>
+                  <button disabled={pending} onClick={() => run(() => markCompleted(order.id, seen), "completed")} style={ro ? primaryBtn : outlineBtn("rgba(255,255,255,0.2)", "rgba(255,255,255,0.6)")}>{ro ? "Доставена" : "Ръчно завършена"}</button>
                   <button disabled={pending} onClick={() => run(() => markReturned(order.id, seen))} style={outlineBtn("#A32D2D", "#F09595")}>Върната / невзета</button>
                 </span>
               </div>
@@ -702,19 +706,20 @@ export function OrderCard({
                     : <span style={{ color: "#FAC775", fontSize: 12 }}>⚠ Платена с карта - отказът връща сумата автоматично през Stripe{ro ? " и праща на клиента имейл на румънски" : ""}.</span>)}
                   <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                     <button onClick={() => setCancelStep("refuse")} style={pillBtn}>Отказа по телефон</button>
-                    <button onClick={() => doCancel("unreachable", "не вдига 3+ опита")} style={pillBtn}>Не вдига 3+ опита</button>
-                    <button onClick={() => doCancel("wrong_number", "")} style={pillBtn}>Грешен / невалиден номер</button>
+                    <button disabled={pending} onClick={() => doCancel("unreachable", "не вдига 3+ опита")} style={pillBtn}>Не вдига 3+ опита</button>
+                    <button disabled={pending} onClick={() => doCancel("wrong_number", "")} style={pillBtn}>Грешен / невалиден номер</button>
                     <button onClick={() => setCancelStep("other")} style={pillBtn}>Друго</button>
                   </div>
                   <button onClick={() => setCancelStep("closed")} style={backLink}>← назад</button>
                 </>
               )}
+              {pending && <span style={{ color: "#FAC775", fontSize: 12 }}>Записвам отказа…</span>}
               {cancelStep === "refuse" && (
                 <>
                   <span style={{ color: "#F09595", fontSize: 10, letterSpacing: "0.16em", textTransform: "uppercase" }}>Защо отказа клиентът?</span>
                   <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                     {["размисли", "цена висока", "намерил по-евтино", "не помни да е поръчвал", "друго"].map((r) => (
-                      <button key={r} onClick={() => doCancel("refused", r)} style={pillBtn}>{r}</button>
+                      <button key={r} disabled={pending} onClick={() => doCancel("refused", r)} style={pillBtn}>{r}</button>
                     ))}
                   </div>
                   <button onClick={() => setCancelStep("category")} style={backLink}>← назад</button>
@@ -725,7 +730,7 @@ export function OrderCard({
                   <span style={{ color: "#F09595", fontSize: 10, letterSpacing: "0.16em", textTransform: "uppercase" }}>Причина (свободен текст)</span>
                   <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
                     <input value={cancelText} onChange={(e) => setCancelText(e.target.value)} placeholder="Опиши причината…" style={{ flex: 1, minWidth: 160, background: "rgba(255,255,255,0.04)", border: "0.5px solid rgba(255,255,255,0.12)", borderRadius: 8, padding: "8px 12px", color: "#fff", fontSize: 12 }} />
-                    <button onClick={() => doCancel("other", cancelText.trim() || "друго")} style={primaryBtn}>Запази отказа</button>
+                    <button disabled={pending} onClick={() => doCancel("other", cancelText.trim() || "друго")} style={primaryBtn}>Запази отказа</button>
                   </div>
                   <button onClick={() => setCancelStep("category")} style={backLink}>← назад</button>
                 </>

@@ -4,6 +4,7 @@ import { RiskBadge, RiskPanel, riskCardStyle } from "./RiskUi";
 import { riskLevel, type CustomerRisk } from "@/lib/customer-risk-shared";
 import { isRoOfficeMethod } from "@/lib/ro/config";
 import type { AdminOrder, CustomerHistory } from "@/lib/orders";
+import { useBoardMoves } from "./board-moves";
 import { confirmOrders, cancelOrders, markNoAnswerOrders, cancelAsDuplicate } from "./actions";
 import { PartnerMarkBadge } from "./PartnerMarkBadge";
 import { OrderItemsList } from "./OrderItemsList";
@@ -79,10 +80,12 @@ export function GroupedOrderCard({
   const groupSub  = allHaveBreakdown ? sorted.reduce((s, o) => s + Number(o.subtotal ?? 0), 0) : null;
   const groupShip = allHaveBreakdown ? sorted.reduce((s, o) => s + Number(o.shipping_cost ?? 0), 0) : 0;
 
-  const run = (fn: () => Promise<string | null>) =>
+  // `to` / `only`: the status the orders move to on success (all of them, or just `only`); every success refreshes (board-moves.tsx).
+  const moved = useBoardMoves();
+  const run = (fn: () => Promise<string | null>, to?: string, only?: AdminOrder[]) =>
     start(async () => {
       setError("");
-      try { const e = await fn(); if (e) { setError(e); onNotice?.(e); } }
+      try { const e = await fn(); if (e) { setError(e); onNotice?.(e); } else moved(to ? (only ?? sorted).map((o) => ({ id: o.id, status: to, seen: o.updated_at ?? null })) : []); }
       catch (e) { setError(e instanceof Error ? e.message : "Възникна грешка. Опитай пак."); }
     });
   const doCancel = (category: string, reason: string) =>
@@ -90,12 +93,12 @@ export function GroupedOrderCard({
       const err = await cancelOrders(ids, category, reason);
       if (!err) { setCancelStep("closed"); setCancelText(""); }
       return err;
-    });
+    }, "cancelled");
 
   // ✕ on ONE order of the merged card: cancelled as a duplicate (stock goes back, no e-mail to the customer); the card keeps the rest.
   const removeOne = (o: AdminOrder) => {
     if (!window.confirm(`Да махна ли поръчка #${o.order_ref ?? o.id} (${fmtDT(o.created_at)}) като дубликат?\n\nНаличността се връща. Клиентът НЕ получава имейл.`)) return;
-    run(() => cancelAsDuplicate(o.id));
+    run(() => cancelAsDuplicate(o.id), "cancelled", [o]);
   };
 
   let histBadge: { text: string; bg: string; fg: string };
@@ -196,7 +199,7 @@ export function GroupedOrderCard({
               {dial.dialedAt ? `📞 Звъннато в ${sofiaHM(dial.dialedAt)} · как мина? · за ${n}-те наведнъж` : `Резултат от обаждането · за ${n}-те наведнъж`}
             </div>
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
-              <button disabled={pending} onClick={() => run(() => confirmOrders(ids))} style={primaryBtn}>✓ Потвърждава {n}-те</button>
+              <button disabled={pending} onClick={() => run(() => confirmOrders(ids), "confirmed")} style={primaryBtn}>✓ Потвърждава {n}-те</button>
               <button disabled={pending} onClick={() => run(() => markNoAnswerOrders(ids))} style={outlineBtn("#854F0B", "#FAC775")}>✆ Не вдига</button>
               <button onClick={() => setCancelStep("category")} style={outlineBtn("#A32D2D", "#F09595")}>✕ Отказва</button>
               {/* the existing "Грешен / невалиден номер" cancel (grouped orders are cash on delivery only) */}
@@ -212,19 +215,20 @@ export function GroupedOrderCard({
                 <span style={{ color: "#F09595", fontSize: 10, letterSpacing: "0.16em", textTransform: "uppercase" }}>Причина за отказ · за {n}-те</span>
                 <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                   <button onClick={() => setCancelStep("refuse")} style={pillBtn}>Отказа по телефон</button>
-                  <button onClick={() => doCancel("unreachable", "не вдига 3+ опита")} style={pillBtn}>Не вдига 3+ опита</button>
-                  <button onClick={() => doCancel("wrong_number", "")} style={pillBtn}>Грешен / невалиден номер</button>
+                  <button disabled={pending} onClick={() => doCancel("unreachable", "не вдига 3+ опита")} style={pillBtn}>Не вдига 3+ опита</button>
+                  <button disabled={pending} onClick={() => doCancel("wrong_number", "")} style={pillBtn}>Грешен / невалиден номер</button>
                   <button onClick={() => setCancelStep("other")} style={pillBtn}>Друго</button>
                 </div>
                 <button onClick={() => setCancelStep("closed")} style={backLink}>← назад</button>
               </>
             )}
-            {cancelStep === "refuse" && (
+            {pending && <span style={{ color: "#FAC775", fontSize: 12 }}>Записвам отказа…</span>}
+              {cancelStep === "refuse" && (
               <>
                 <span style={{ color: "#F09595", fontSize: 10, letterSpacing: "0.16em", textTransform: "uppercase" }}>Защо отказа клиентът?</span>
                 <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                   {["размисли", "цена висока", "намерил по-евтино", "не помни да е поръчвал", "друго"].map((r) => (
-                    <button key={r} onClick={() => doCancel("refused", r)} style={pillBtn}>{r}</button>
+                    <button key={r} disabled={pending} onClick={() => doCancel("refused", r)} style={pillBtn}>{r}</button>
                   ))}
                 </div>
                 <button onClick={() => setCancelStep("category")} style={backLink}>← назад</button>
@@ -235,7 +239,7 @@ export function GroupedOrderCard({
                 <span style={{ color: "#F09595", fontSize: 10, letterSpacing: "0.16em", textTransform: "uppercase" }}>Причина (свободен текст)</span>
                 <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
                   <input value={cancelText} onChange={(e) => setCancelText(e.target.value)} placeholder="Опиши причината…" style={{ flex: 1, minWidth: 160, background: "rgba(255,255,255,0.04)", border: "0.5px solid rgba(255,255,255,0.12)", borderRadius: 8, padding: "8px 12px", color: "#fff", fontSize: 12 }} />
-                  <button onClick={() => doCancel("other", cancelText.trim() || "друго")} style={primaryBtn}>Запази отказа</button>
+                  <button disabled={pending} onClick={() => doCancel("other", cancelText.trim() || "друго")} style={primaryBtn}>Запази отказа</button>
                 </div>
                 <button onClick={() => setCancelStep("category")} style={backLink}>← назад</button>
               </>

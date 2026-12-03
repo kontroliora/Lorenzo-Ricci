@@ -1,5 +1,7 @@
 "use client";
-import { useState, useTransition, useEffect } from "react";
+import { useState, useTransition, useEffect, useCallback } from "react";
+import { useRouter } from "next/navigation";
+import { BoardMovesContext, withMove, type BoardMove } from "./board-moves";
 import { OrderCard } from "./OrderCard";
 import { NekorektenHealthButton } from "./RiskUi";
 import { GroupedOrderCard } from "./GroupedOrderCard";
@@ -112,7 +114,14 @@ export function OrdersBoard({
   extConfigured?: boolean;
 }) {
   // A PAID card order needs no confirmation call: it is shown under "За изпълнение" (also when its row still says "new"), never under "За обаждане".
-  const orders = ordersRaw.map(boardStatus);
+  // Just-moved orders (board-moves.tsx): shown under their new status at once, until the fresh page brings the order back.
+  const router = useRouter();
+  const [moves, setMoves] = useState<Map<number, BoardMove>>(() => new Map());
+  const onMoved = useCallback((list: BoardMove[]) => {
+    if (list.length) setMoves((m) => { const n = new Map(m); for (const x of list) n.set(x.id, x); return n; });
+    router.refresh();
+  }, [router]);
+  const orders = ordersRaw.map((o) => boardStatus(withMove(o, moves)));
   // Where the board opens (owner 02.12.2026; a ?status= in the URL wins): Коко -> "За изпълнение"; Деивид -> "За обаждане" when he has
   // new orders to call, else "За изпълнение"; everyone else -> "За обаждане".
   const hasNewToCall = ordersRaw.some((o) => o.status === "new" && !o.excluded_from_stock && !o.staff_part?.viewOnly);
@@ -315,6 +324,7 @@ export function OrdersBoard({
   };
 
   return (
+    <BoardMovesContext.Provider value={onMoved}>
     <>
       {/* Call-window timer — always visible; guidance only, no penalty */}
       <div className="max-w-5xl mx-auto px-4 sm:px-6 pt-4">
@@ -505,6 +515,7 @@ export function OrdersBoard({
 
       {showCreate && <CreateOrderForm onClose={() => setShowCreate(false)} onlyNewCollection={staffGroup === "womens_jewelry"} />}
     </>
+    </BoardMovesContext.Provider>
   );
 }
 
