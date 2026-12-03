@@ -1,6 +1,7 @@
 -- ============================================================================
--- Акаунтът на Павел в админ панела (owner, 03.12.2026). Role 'employee': every order of both groups (calls, confirm, Не вдига,
--- Отказва, labels / tracking, За пращане днес, Инвентар), but NOT the owner's pages (Оборот, Финанси, ROAS / реклами, Трафик,
+-- Акаунтът на Павел в админ панела (owner, 03.12.2026). Role 'employee': every order of both groups on Поръчки (calls,
+-- confirm, Не вдига, Отказва, labels / tracking); "За пращане днес" shows the Княжево group only (only the owner switches groups);
+-- Инвентар read-only (changes are owner-only). NOT the owner's pages (Оборот, Финанси, ROAS / реклами, Трафик,
 -- Партньор, Пратки / Пазач, Ревюта, Waitlist) and NOT "маркирай като фалшива". From now on every action of his is written
 -- with HIS e-mail, so the history shows him, not the owner.
 --
