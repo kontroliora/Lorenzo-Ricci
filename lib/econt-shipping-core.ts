@@ -359,7 +359,7 @@ export function buildLabel(o: LabelOrder, sender: Sender, categoryOf: CategoryOf
 
 // ── "Преглед" и "Тест" (owner, 04.12.2026) ─────────────────────────────────────
 /** Labels the panel made before this time were made WITHOUT Преглед / Тест (the fields were never sent before 04.12.2026). */
-export const PREGLED_SINCE = Date.parse("2026-12-04T10:20:00Z");   // just after the deploy that started sending them
+export const PREGLED_SINCE = Date.parse("2026-12-04T10:05:42Z");   // 809ba39 went live: labels from then on carry them
 export const PREGLED_MISSING = "СТОП: товарителница с наложен платеж без „Преглед“ и „Тест“: не се създава.";
 export const PREGLED_IGNORED = "Еконт не позволява „Преглед“ и „Тест“ за този адрес (Еконтомат): товарителница с наложен платеж не се прави. Звънни на клиента да избере офис на Еконт (не Еконтомат) и натисни „Опитай пак“.";
 
