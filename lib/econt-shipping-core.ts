@@ -368,6 +368,8 @@ export const PREGLED_MISSING = "СТОП: товарителница без „�
 export const PREGLED_IGNORED = "Еконт не позволява „Преглед“ и „Тест“ за този адрес (Еконтомат): товарителница не се прави. Звънни на клиента да избере офис на Еконт (не Еконтомат) и натисни „Опитай пак“.";
 /** Until this time labels WITHOUT cash on delivery (card / Revolut / €0) were made with "Преглед" only, no "Тест". Set to the deploy. */
 export const TEST_ALL_SINCE = Date.parse("2026-12-04T11:00:00Z");
+/** Labels with cash on delivery made before this were made WITHOUT the bank-payout agreement (8f6ef1c went live 15:28:02 UTC). */
+export const BANK_SINCE = Date.parse("2026-12-04T15:28:02Z");
 
 /** The last check before Econt is asked: a Lorenzo Ricci COD label must ask for both; card: "Преглед". null = fine. */
 export function pregledProblem(label: Record<string, unknown>, sourceSite: string | null | undefined): string | null {

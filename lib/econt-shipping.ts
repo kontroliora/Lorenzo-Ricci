@@ -39,7 +39,7 @@ import { ensureShipments, readShipment, readShipments, syncOrderFromShipments, t
 import { customerPaysDelivery, receiverGroupOf, splitOrder, SHIP_GROUP_LABEL, type ShipGroupKey, type SplitOrder } from "./shipment-split";
 import { hasCardMoney } from "./payments";
 import {
-  type ResolvedAddress, validateEcontPayload, payloadProblemText, type PayloadContext, pregledProblem, pregledIgnored, PREGLED_SINCE, TEST_ALL_SINCE, payerProblem, labelCodOf, codAmountOf, buildLabel, chronobgSenderLeak, codMismatch, econtErrorText, isOfficeDelivery, notForEcont, otherCourierIn, OTHER_COURIER_ERROR, labelBlockReason, matchOffice, officeCodeOf, senderGroupOf, senderGroupOfShipment, senderProblem,
+  type ResolvedAddress, BANK_SINCE, validateEcontPayload, payloadProblemText, type PayloadContext, pregledProblem, pregledIgnored, PREGLED_SINCE, TEST_ALL_SINCE, payerProblem, labelCodOf, codAmountOf, buildLabel, chronobgSenderLeak, codMismatch, econtErrorText, isOfficeDelivery, notForEcont, otherCourierIn, OTHER_COURIER_ERROR, labelBlockReason, matchOffice, officeCodeOf, senderGroupOf, senderGroupOfShipment, senderProblem,
   accountOfDb, dbOfAccount, NO_SENDER, RECEIVER_PAYS_COD, ACCOUNT_LABEL, OUR_COMPANY, type EcontAccount, type LabelOrder, type Sender, type SenderGroup, type SenderRow,
 } from "./econt-shipping-core";
 
@@ -985,6 +985,12 @@ export async function retryLabelsAuto(sb: SupabaseClient, opts: { shipmentId?: n
       }
     }
   }
+  // 5. COD labels of today / yesterday made before the bank-payout agreement (BANK_SINCE), not accepted by Econt: annulled and made
+  //    again WITH it (owner 04.12.2026). Only when our agreement is known (else the new label could not be made: nothing is touched).
+  if (opts.shipmentId == null) {
+    const r = await relabelForBank(sb, now).catch((e) => { console.error("[econt-shipping] bank relabel", e); return [] as AutoRetryResult["results"]; });
+    for (const x of r) { out.tried++; if (x.ok) out.made++; out.results.push(x); }
+  }
   // 4. Labels made BEFORE Преглед / Тест were sent (PREGLED_SINCE), not accepted by Econt yet: annulled and made again (owner 04.12.2026)
   if (opts.shipmentId == null) {
     const r = await relabelForPregled(sb, now).catch((e) => { console.error("[econt-shipping] relabel", e); return [] as AutoRetryResult["results"]; });
@@ -1070,4 +1076,41 @@ export async function probePregledEditions(sb: SupabaseClient): Promise<number> 
   }
   await sb.from("health_status").upsert({ key: "_pregled_probe", ok: true, title: "Преглед/Тест: възможни редакции (само четене)", detail: JSON.stringify({ at: new Date().toISOString(), count: rows.length, answer }), checked_at: new Date().toISOString() }, { onConflict: "key" });
   return rows.length;
+}
+
+// ── Bank payout: re-make today's / yesterday's COD labels made without the agreement (owner 04.12.2026) ──
+export const BANK_MARK = "с НП по банков път";
+async function relabelForBank(sb: SupabaseClient, now: number): Promise<AutoRetryResult["results"]> {
+  if (labelMode() !== "live") return [];
+  const ag = await cdAgreementOf("lorenzo-ricci");
+  await sb.from("health_status").upsert({ key: "_cd_agreement", ok: !!ag.num, title: "Споразумение за НП по банков път", detail: JSON.stringify({ at: new Date(now).toISOString(), num: ag.num, holder: ag.holder, why: ag.why ?? null, fromEnv: !!(process.env.ECONT_LR_CD_AGREEMENT ?? "").trim() }), checked_at: new Date(now).toISOString() }, { onConflict: "key" });
+  if (!ag.num) return [];
+  const since = new Date(now - 2 * 86_400_000).toISOString();
+  const { data, error } = await sb.from("order_shipments").select("*").eq("status", "pending").eq("econt_label_status", "created")
+    .is("handed_over_at", null).is("tracking_number", null).not("econt_label_pdf_url", "is", null).eq("econt_label_account", "lr").gt("cod_amount", 0)
+    .gte("econt_label_created_at", since).lt("econt_label_created_at", new Date(BANK_SINCE).toISOString()).limit(80);
+  if (error || !data?.length) return [];
+  const out: AutoRetryResult["results"] = [];
+  for (const s of data as ShipmentRow[]) {
+    const o = await readOrder(sb, s.order_id);
+    if (!o || o.status !== "confirmed" || o.source_site === "chronobg" || hasCardMoney(o)) continue;
+    const old = String(s.econt_shipment_number);
+    const { count } = await sb.from("order_status_log").select("order_id", { count: "exact", head: true }).eq("order_id", o.id).eq("old_status", `товарителница ${old}`).ilike("new_status", `%${BANK_MARK}%`);
+    if (count) continue;
+    // only when Econt ANSWERS that it has not taken the parcel
+    const st = await getRawStatuses([old], "lorenzo-ricci").catch(() => null);
+    const raw = st?.get(old);
+    if (!raw || raw.sendTime != null) continue;
+    const del = await deleteInEcont("lorenzo-ricci", old).catch((e) => ({ ok: false, error: String(e) }));
+    if (!del.ok) { out.push({ shipmentId: s.id, ok: false, text: `${old}: анулирането не успя: ${del.error ?? ""}` }); continue; }
+    await sb.from("order_shipments").update({ econt_label_status: "cancelled", econt_label_error: null }).eq("id", s.id).eq("econt_label_status", "created");
+    const r = await createShipmentLabel(sb, s.id).catch((e) => ({ ok: false as const, error: String(e) }));
+    const { count: n } = await sb.from("order_status_log").select("order_id", { count: "exact", head: true }).eq("order_id", o.id);
+    await sb.from("order_status_log").insert({
+      order_id: o.id, old_status: `товарителница ${old}`, changed_by: null, changed_by_email: null, change_number: (n ?? 0) + 1,
+      new_status: r.ok ? `анулирана (НП в брой), нова ${r.shipmentNumber} ${BANK_MARK}: принтирай новия етикет` : `анулирана (НП в брой); новата не се създаде: ${r.error.slice(0, 200)} (${BANK_MARK})`,
+    });
+    out.push({ shipmentId: s.id, ok: r.ok, text: r.ok ? `${old} -> ${r.shipmentNumber}` : `${old}: ${r.error}` });
+  }
+  return out;
 }

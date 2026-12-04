@@ -7,6 +7,14 @@
 /scripts/*
 !/scripts/make-image-variants.mjs
 !/scripts/image-variant-hashes.json
+# the label gate (owner 04.12.2026, rule 3) and the tests it runs before every build
+!/scripts/label-gate.mjs
+!/scripts/ts-ext-hook.mjs
+!/scripts/test-econt-payload.mjs
+!/scripts/test-econt-address.mjs
+!/scripts/test-econt-payer.mjs
+!/scripts/test-shipment-guard.mjs
+!/scripts/test-label-check.mjs
 *.jsonl
 /Logo-Lorenzo-Ricci-FINAL white png.png
 
