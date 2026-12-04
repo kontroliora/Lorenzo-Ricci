@@ -1039,6 +1039,7 @@ async function relabelForPregled(sb: SupabaseClient, now: number): Promise<AutoR
     const st = await getRawStatuses([old], account === "partner" ? null : account).catch(() => null);
     const raw = st?.get(old);
     if (!raw || raw.sendTime != null) continue;
+    { const pre = await preflightLabel(sb, o, s); if (pre) { out.push({ shipmentId: s.id, ok: false, text: `${old}: не е пипана - новата не минава: ${pre}` }); continue; } }
     const del = await deleteInEcont(account, old).catch((e) => ({ ok: false, error: String(e) }));
     if (!del.ok) { out.push({ shipmentId: s.id, ok: false, text: `${old}: анулирането не успя: ${del.error ?? ""}` }); continue; }
     await sb.from("order_shipments").update({ econt_label_status: "cancelled", econt_label_error: null }).eq("id", s.id).eq("econt_label_status", "created");
@@ -1101,6 +1102,9 @@ async function relabelForBank(sb: SupabaseClient, now: number): Promise<AutoRetr
     const st = await getRawStatuses([old], "lorenzo-ricci").catch(() => null);
     const raw = st?.get(old);
     if (!raw || raw.sendTime != null) continue;
+    // the NEW label must pass Econt's validate (and our check) BEFORE the old one is annulled: else nothing is touched
+    const pre = await preflightLabel(sb, o, s);
+    if (pre) { out.push({ shipmentId: s.id, ok: false, text: `${old}: не е пипана - новата не минава: ${pre}` }); continue; }
     const del = await deleteInEcont("lorenzo-ricci", old).catch((e) => ({ ok: false, error: String(e) }));
     if (!del.ok) { out.push({ shipmentId: s.id, ok: false, text: `${old}: анулирането не успя: ${del.error ?? ""}` }); continue; }
     await sb.from("order_shipments").update({ econt_label_status: "cancelled", econt_label_error: null }).eq("id", s.id).eq("econt_label_status", "created");
@@ -1113,4 +1117,20 @@ async function relabelForBank(sb: SupabaseClient, now: number): Promise<AutoRetr
     out.push({ shipmentId: s.id, ok: r.ok, text: r.ok ? `${old} -> ${r.shipmentNumber}` : `${old}: ${r.error}` });
   }
   return out;
+}
+
+/** Would a NEW label for this parcel be accepted? Built as for real, checked by our gate and by Econt's "validate" (creates nothing).
+ *  null = yes; else why not. Used before an old label is annulled to be made again. */
+async function preflightLabel(sb: SupabaseClient, o: LabelRow, s: ShipmentRow): Promise<string | null> {
+  const prep = await prepareLabel(sb, o, s, customerPaysDelivery(s));
+  if (!prep.ok) return prep.error;
+  const fresh = splitOrder(o as LabelRow & SplitOrder).find((p) => p.group === s.ship_group);
+  const bad = validateEcontPayload(prep.built.label, {
+    sourceSite: o.source_site, account: prep.account, expectedOffice: prep.expectedOffice, paidOnline: hasCardMoney(o),
+    expectedCod: hasCardMoney(o) || !fresh ? 0 : labelCodOf({ cod_amount: fresh.cod, shipping_amount: fresh.shipping }), receiverPays: customerPaysDelivery(s),
+    cdAgreement: prep.cdAgreement,
+  });
+  if (bad.length) return bad.join("; ");
+  try { await firstAccepted(prep.account, prep.variants, "validate"); return null; }
+  catch (e) { return e instanceof Error ? e.message : String(e); }
 }

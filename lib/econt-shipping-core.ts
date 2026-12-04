@@ -348,6 +348,12 @@ export function buildLabel(o: LabelOrder, sender: Sender, categoryOf: CategoryOf
 
   const cod = codAmountOf(o);
   if (cod > 0) label.services = { cdAmount: cod, cdType: "get", cdCurrency: "EUR", ...(String(sender.cdAgreement ?? "").trim() ? { cdPayOptionsTemplate: String(sender.cdAgreement).trim() } : {}) };
+  // Our bank-payout agreement is "по департамент": Econt wants a packing list (опис) with it (live, 04.12.2026). One entry per piece,
+  // prices spread so they add up to the COD to the cent; gifts at 0.
+  if (cod > 0 && String(sender.cdAgreement ?? "").trim() && o.source_site !== "chronobg") {
+    label.packingListType = "digital";
+    label.packingList = packingListOf(o, cod, categoryOf);
+  }
   // "Преглед" и "Тест" (owner, 04.12.2026, МНОГО ВАЖНО): every Lorenzo Ricci label with cash on delivery may be opened AND tried before
   // paying (Econt: payAfterAccept / payAfterTest); paid by card: "Преглед". Checked again before Econt is asked (pregledProblem).
   if (o.source_site !== "chronobg") {
@@ -382,6 +388,24 @@ export function pregledIgnored(answer: unknown, label: Record<string, unknown>, 
   if (sourceSite === "chronobg") return null;
   const why = String((answer as { payAfterAcceptIgnored?: unknown } | null)?.payAfterAcceptIgnored ?? "").trim();
   return why ? PREGLED_IGNORED : null;   // card too (rule 1, без изключение): Еконтомат = no label, pick an office
+}
+
+/** The опис of a COD parcel: one entry per piece (count 1), its share of the COD by list price, to the cent; gifts at 0. */
+export type PackingEntry = { inventoryNum: string; description: string; weight: number; count: number; price: number };
+export function packingListOf(o: Pick<LabelOrder, "items">, cod: number, categoryOf: CategoryOf): PackingEntry[] {
+  const pieces: { slug: string; name: string; w: number; list: number }[] = [];
+  for (const l of (o.items ?? []).filter((x) => x && typeof x === "object")) {
+    const q = qtyOf(l);
+    for (let i = 0; i < q; i++) pieces.push({ slug: String(l.slug ?? ""), name: String(l.name ?? "Аксесоари").slice(0, 80), w: lineWeight(l, categoryOf), list: l.gift ? 0 : Math.max(0, Number(l.price) || 0) });
+  }
+  const cents = Math.round(cod * 100);
+  const paid = pieces.filter((p) => p.list > 0);
+  if (!paid.length) return [{ inventoryNum: "", description: LABEL_DESCRIPTION, weight: LABEL_WEIGHT_KG.unknown, count: 1, price: cents / 100 }];
+  const sumList = paid.reduce((t, p) => t + p.list, 0);
+  let left = cents;
+  const share = new Map<object, number>();
+  paid.forEach((p, i) => { const c = i === paid.length - 1 ? left : Math.round((cents * p.list) / sumList); share.set(p, c); left -= c; });
+  return pieces.map((p) => ({ inventoryNum: p.slug, description: p.name, weight: Math.round(p.w * 100) / 100, count: 1, price: (share.get(p) ?? 0) / 100 }));
 }
 
 // ── THE central check (owner 04.12.2026, rule 3) ───────────────────────────────
@@ -429,6 +453,10 @@ export function validateEcontPayload(label: Record<string, unknown>, ctx: Payloa
     if (!String(ctx.cdAgreement ?? "").trim()) bad.push("няма споразумение за изплащане на наложения платеж по банков път (ECONT_LR_CD_AGREEMENT)");
     else if (tpl !== String(ctx.cdAgreement).trim()) bad.push(tpl ? `споразумението за НП е ${tpl}, а трябва ${ctx.cdAgreement}` : "наложеният платеж е без споразумение: Еконт би го изплатил в брой");
     if (tpl && (ctx.foreignAgreements ?? []).map((x) => x.trim()).includes(tpl)) bad.push(`споразумението ${tpl} е на друг акаунт (CHRONOBG)`);
+    const pl = Array.isArray(label.packingList) ? (label.packingList as PackingEntry[]) : [];
+    const plSum = pl.reduce((t, e) => t + c(e.price) * (Number(e.count) || 0), 0);
+    if (!pl.length) bad.push("няма опис (споразумението по департамент го изисква)");
+    else if (plSum !== cod) bad.push(`описът е за €${(plSum / 100).toFixed(2)}, а наложеният платеж е €${(cod / 100).toFixed(2)}`);
     if (sv?.cdCurrency !== "EUR" || sv?.cdType !== "get") bad.push("наложеният платеж не е в EUR / за събиране");
     if (ctx.receiverPays && payer !== RECEIVER_PAYS_COD) bad.push("наложен платеж, а доставката НЕ е за получателя");
     if (!ctx.receiverPays && payer != null) bad.push("тази пратка от смесената поръчка е за наша сметка, а доставката е за получателя");

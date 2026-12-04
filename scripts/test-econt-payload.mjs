@@ -78,6 +78,8 @@ for (const pay of [...Object.keys(PAY), "€0 рекламация"]) for (const
     if (pay === "НП") {
       ok(cod > 0 && label.services.cdCurrency === "EUR", `${tag}: НП в EUR`);
       ok(label.services.cdPayOptionsTemplate === AGREEMENT, `${tag}: НП по банков път (споразумение ${AGREEMENT})`);
+      ok(label.packingListType === "digital" && Array.isArray(label.packingList) && label.packingList.length > 0, `${tag}: опис`);
+      ok(Math.round(label.packingList.reduce((t, e) => t + e.price * e.count, 0) * 100) === Math.round(cod * 100), `${tag}: описът = НП`);
       if (label.paymentReceiverMethod === RECEIVER_PAYS_COD) customerPays++;
     } else {
       ok(cod === 0 && !label.services, `${tag}: без НП`);
@@ -98,6 +100,8 @@ for (const pay of [...Object.keys(PAY), "€0 рекламация"]) for (const
       refuse((l) => { l.services.cdCurrency = "BGN"; }, "НП в лева");
       refuse((l) => { if (l.paymentReceiverMethod) delete l.paymentReceiverMethod; else l.paymentReceiverMethod = RECEIVER_PAYS_COD; }, "грешен платец");
       refuse((l) => { delete l.services.cdPayOptionsTemplate; }, "НП без споразумение (в брой)");
+      refuse((l) => { delete l.packingList; }, "без опис");
+      refuse((l) => { l.packingList[0].price += 1; }, "опис ≠ НП");
       refuse((l) => { l.services.cdPayOptionsTemplate = "CD00001"; }, "чуждо споразумение");
       refuse((l) => { l.services.cdPayOptionsTemplate = CHRONOBG_AGREEMENT; }, "споразумението на CHRONOBG");
       { const bad = validateEcontPayload(label, { ...ctx, cdAgreement: null }); ok(bad.some((x) => /споразумение/.test(x)), `${tag}: без зададено споразумение -> отказ`); }
