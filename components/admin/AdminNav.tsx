@@ -4,6 +4,7 @@ import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { RESULTS_PATHS } from "./ResultsNav";
+import { StaffTasks } from "./StaffTasks";
 
 const TABS: { href: string; label: string; match?: string[] }[] = [
   { href: "/lr-panel-v8m3q/inventory", label: "Инвентар" },
@@ -70,6 +71,7 @@ export function AdminNav({ role: serverRole }: { role?: string } = {}) {
   }, [tabs.length]);
 
   return (
+    <>
     <nav className="border-b border-white/10 bg-[#0a0e1f] sticky top-0 z-30">
       <div className="relative max-w-5xl mx-auto">
       <div ref={row} className="px-2 sm:px-6 flex items-stretch overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
@@ -94,5 +96,8 @@ export function AdminNav({ role: serverRole }: { role?: string } = {}) {
       <div aria-hidden className={`pointer-events-none absolute inset-y-0 right-0 w-10 bg-gradient-to-l from-[#0a0e1f] to-transparent transition-opacity ${more ? "opacity-100" : "opacity-0"}`} />
       </div>
     </nav>
+    {/* "Задачи за теб" right under the menu (05.12.2026), collapsed to one thin bar; it loads nothing for other roles */}
+    {(role === "fulfillment" || owner) && <StaffTasks />}
+    </>
   );
 }
