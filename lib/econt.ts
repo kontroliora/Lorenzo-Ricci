@@ -130,6 +130,24 @@ export function arrivalAtCustomerOffice(raw: unknown, a: ShipmentAnalysis): numb
   return e ? Number(e.time) || null : null;
 }
 
+/** Is the parcel waiting for the customer at an Econt office RIGHT NOW (04.12.2026, the "пратката ви чака" e-mail)? Not delivered,
+ *  not collected, not on its way back, it reached the customer's office (arrivalAtCustomerOffice, or the door-delivery fallback's
+ *  office) AND the latest tracking event is still at that very office - so a parcel that was handed over, moved on or is going back
+ *  never counts, even when Econt's other fields lag. null = not waiting. */
+export function waitingAtOffice(raw: unknown, a: ShipmentAnalysis): { sinceMs: number; officeCode: string } | null {
+  const s = (raw ?? {}) as RawStatus;
+  if (a.delivered || a.returning || a.returned || s.deliveryTime != null || s.cdCollectedTime != null) return null;
+  const since = arrivalAtCustomerOffice(raw, a);
+  const code = a.finalOfficeCode ?? (s.receiverOfficeCode == null ? null : String(s.receiverOfficeCode));
+  if (since == null || !code) return null;
+  const events = Array.isArray(s.trackingEvents) ? s.trackingEvents : [];
+  const last = events[events.length - 1];
+  if (!last || last.officeCode == null || String(last.officeCode) !== code) return null;
+  const t = String(last.destinationType ?? "");
+  if (t === "client" || RETURN_EVENT_TYPES.has(t)) return null;
+  return { sinceMs: since, officeCode: code };
+}
+
 export function analyzeShipment(raw: unknown): ShipmentAnalysis {
   const s = (raw ?? {}) as RawStatus;
   const events = Array.isArray(s.trackingEvents) ? s.trackingEvents : [];

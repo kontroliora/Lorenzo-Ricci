@@ -14,6 +14,8 @@ registerHooks({
       return next(specifier, context);
     } catch (e) {
       const local = /^(\.{1,2}\/|file:)/.test(specifier);
+      // a package subpath without "exports" (next/cache): Node ESM wants the file name
+      if (!local && !/\.[cm]?js$/.test(specifier) && specifier.includes("/")) { try { return next(specifier + ".js", context); } catch { /* fall through */ } }
       if (!local || /\.[cm]?[jt]sx?$|\.json$/.test(specifier)) throw e;
       for (const ext of [".ts", ".tsx", "/index.ts"]) { try { return next(specifier + ext, context); } catch { /* next one */ } }
       throw e;

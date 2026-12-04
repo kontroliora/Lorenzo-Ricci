@@ -7,6 +7,7 @@
 //   dry     {}                   the shipment guard's problems right now, nothing written / sent  (read)
 //   refresh {}                   the guard re-reads Econt and stores its list, sends nothing
 //   annul   {numbers, confirm}   cancel NEVER-HANDED-OVER waybills that no order / parcel uses (Econt refuses nothing else here)
+//   reminders {}                 who would get the "пратката ви чака в офиса" e-mail right now - nothing claimed or sent  (read)
 //   report  {text}               one Telegram message to the owner's group ("Техник · HH:MM: …")
 import { NextRequest, NextResponse } from "next/server";
 import { createHash, timingSafeEqual } from "node:crypto";
@@ -15,6 +16,7 @@ import { getEcontAuth, getRawStatuses } from "@/lib/econt";
 import { runShipmentGuard, scanDay, toStatus } from "@/lib/shipment-guard-server";
 import { pickupInfoOf } from "@/lib/partner/pickup";
 import { sendTelegram } from "@/lib/telegram";
+import { sendReminders } from "@/lib/shipment-notify";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -91,6 +93,7 @@ export async function POST(req: NextRequest) {
         return json(numsOf(b.numbers).map((n) => { const r = m.get(n); if (!r) return { n, found: false }; const g = toStatus(r); return { n, status: g, pickupInfo: pickupInfoOf(g.pickup ?? null) }; }));
       }
       case "dry": return json(await runShipmentGuard(supabaseAdmin(), "dry"));
+      case "reminders": return json(await sendReminders(supabaseAdmin(), { dry: true }));
       case "refresh": return json(await runShipmentGuard(supabaseAdmin(), "refresh"));
       case "annul": {
         const res = await annulCheck(numsOf(b.numbers));

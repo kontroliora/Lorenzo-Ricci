@@ -7,7 +7,7 @@ import { Resend } from "resend";
 import { ORDER_REPLY_TO } from "@/lib/email-layout";
 import { langOf, mayEmail } from "@/lib/mail-policy";
 import { hasCardMoney } from "@/lib/payments";
-import { getRawStatusesFor, analyzeShipment } from "./econt";
+import { getRawStatusesFor, analyzeShipment, waitingAtOffice } from "./econt";
 import { getOfficeList, type OfficeList } from "./econt-offices";
 import { currentNameBg } from "./email-names";
 import { MAIN_SITE_FILTER, isMainSite } from "./source-site";
@@ -106,7 +106,7 @@ async function parcelTargets(sb: SupabaseClient, sentCol: "ship_email_sent_at" |
     .eq("status", "shipped").not("tracking_number", "is", null).is(sentCol, null);
   if (error || !data?.length) return [];
   const parcels = data as ParcelDb[];
-  const { data: ords } = await sb.from("orders").select(`${SELECT_PAID}, ${orderSentCol}, is_international, ship_country, lang`).in("id", [...new Set(parcels.map((p) => p.order_id))]);
+  const { data: ords } = await sb.from("orders").select(`${SELECT_PAID}, ${orderSentCol}, is_international, ship_country, lang, status`).in("id", [...new Set(parcels.map((p) => p.order_id))]);
   const byId = new Map(((ords ?? []) as (OrderRow & Record<string, unknown>)[]).map((o) => [o.id, o]));
   const siblings = new Map<number, ParcelDb[]>();
   for (const p of parcels) siblings.set(p.order_id, [...(siblings.get(p.order_id) ?? []), p]);
@@ -114,6 +114,7 @@ async function parcelTargets(sb: SupabaseClient, sentCol: "ship_email_sent_at" |
     const o = byId.get(p.order_id);
     if (!o || !o.email || o.is_international || !isMainSite(o as { source_site?: string | null })) return [];   // a CHRONOBG parcel never gets Lorenzo Ricci's e-mail
     if (!p.mixed && o[orderSentCol]) return [];          // a one-parcel order already e-mailed the old (order-level) way
+    if (o.status !== "shipped" && o.status !== "confirmed") return [];   // order cancelled / returned / completed: no shipment e-mail for its parcel
     const paid = hasCardMoney(o);
     const value = Number(p.goods_amount) + Number(p.shipping_amount);
     return [{
@@ -189,9 +190,14 @@ export async function sendShipConfirmations(sb: SupabaseClient): Promise<{ sent:
 
 // ── EMAIL 2 — single reminder (per parcel too). Weekday gating is the CALLER's job (the cron
 // skips this on weekends; Email 1 above never does).
-export async function sendReminders(sb: SupabaseClient): Promise<{ sent: number; scanned: number }> {
+// Who counts as waiting (04.12.2026, owner: "само на такива, на които наистина пратката ги чака в офис"): waitingAtOffice() in
+// lib/econt.ts - not delivered / collected / going back, and Econt's LATEST event is still at the customer's office. It also reads
+// Econt's newer "office" events, which analyzeShipment's atFinalOffice misses (so these reminders had silently stopped).
+// `dry`: nothing is claimed or sent; the list of who WOULD get it now is returned (ops route "reminders", to look before it goes).
+export type ReminderPreview = { ref: string; parcel: string; email: string; tracking: string; office: string; days: number; kind: "office" | "door" };
+export async function sendReminders(sb: SupabaseClient, opts: { dry?: boolean } = {}): Promise<{ sent: number; scanned: number; would?: ReminderPreview[] }> {
   const resend = getResend();
-  if (!resend) return { sent: 0, scanned: 0 };
+  if (!resend && !opts.dry) return { sent: 0, scanned: 0 };
   const { data, error } = await readOrders((cols) => sb.from("orders").select(cols)
     .eq("status", "shipped").eq("is_international", false).not("tracking_number", "is", null).not("email", "is", null).neq("email", "")
     .or(MAIN_SITE_FILTER)   // never to a CHRONOBG customer
@@ -209,6 +215,7 @@ export async function sendReminders(sb: SupabaseClient): Promise<{ sent: number;
   const now = Date.now();
   const nowIso = new Date(now).toISOString();
   let sent = 0;
+  const would: ReminderPreview[] = [];
   for (const t of targets) {
     const o = t.o;
     if (!mayEmail("shipment_reminder", langOf(o), "bg")) continue;
@@ -224,12 +231,19 @@ export async function sendReminders(sb: SupabaseClient): Promise<{ sent: number;
     // already started sending back still reads "Връща се към подател" and still
     // looks "at the final office", so the narrow flag let a "your parcel is
     // waiting for you" reminder go out for a parcel travelling back to us.
-    if (a.delivered || a.returning || !a.atFinalOffice || !a.arrivedAtFinalOfficeMs) continue;
-    if ((now - a.arrivedAtFinalOfficeMs) / DAY < MIN_DAYS_AT_OFFICE) continue;
+    const wait = waitingAtOffice(raw, a);
+    if (!wait) continue;
+    if ((now - wait.sinceMs) / DAY < MIN_DAYS_AT_OFFICE) continue;
     const officeCase = a.deliveryType === "office";
     const doorCase = a.deliveryType === "door" && a.deliveryAttemptCount > 0;
     if (!officeCase && !doorCase) continue;
-    const base = toEmailData(o, clean(o.tracking_number), a.officeName);
+    const office = a.officeName || await officeText(wait.officeCode, "");
+    if (opts.dry) {
+      would.push({ ref: o.order_ref ?? String(o.id), parcel: `${t.table}:${t.id}`, email: String(o.email ?? "").replace(/^(.).*(@.*)$/, "$1…$2"), tracking: clean(o.tracking_number), office, days: Math.floor((now - wait.sinceMs) / DAY), kind: doorCase ? "door" : "office" });
+      continue;
+    }
+    if (!resend) continue;
+    const base = toEmailData(o, clean(o.tracking_number), office);
     const d = t.partNote ? { ...base, partNote: t.partNote } : base;
     const html = doorCase ? buildReminderDoorEmail(d) : buildReminderOfficeEmail(d);
     // claim first (as Email 1): the parcel / order column moves from NULL once, so two runs never both send
@@ -240,5 +254,5 @@ export async function sendReminders(sb: SupabaseClient): Promise<{ sent: number;
     if (e) { console.error("[reminder] email failed", t.table, t.id, e.message); await sb.from(t.table).update({ [col]: null }).eq("id", t.id).eq(col, nowIso); continue; }
     sent++;
   }
-  return { sent, scanned: targets.length };
+  return opts.dry ? { sent: 0, scanned: targets.length, would } : { sent, scanned: targets.length };
 }
