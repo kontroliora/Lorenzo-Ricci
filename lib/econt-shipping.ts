@@ -976,3 +976,28 @@ async function relabelForPregled(sb: SupabaseClient, now: number): Promise<AutoR
   }
   return out;
 }
+
+// ── READ-ONLY probe (owner 04.12.2026): can Econt still add "Преглед" / "Тест" to shipments already on their way? ──
+// Runs once from the retry cron: asks LabelService.checkPossibleShipmentEditions for every panel COD label of the last 7 days made
+// before PREGLED_SINCE that Econt has accepted, and stores Econt's answer in health_status "_pregled_probe". Changes nothing.
+export async function probePregledEditions(sb: SupabaseClient): Promise<number> {
+  if (labelMode() !== "live") return 0;
+  const { data: done } = await sb.from("health_status").select("key").eq("key", "_pregled_probe").maybeSingle();
+  if (done) return 0;
+  const since = new Date(PREGLED_SINCE - 7 * 86_400_000).toISOString();
+  const { data } = await sb.from("order_shipments").select("econt_shipment_number, econt_label_account, status, cod_amount")
+    .in("status", ["shipped", "returning"]).eq("econt_label_status", "created").in("econt_label_account", ["lr", "partner"])
+    .gte("econt_label_created_at", since).lt("econt_label_created_at", new Date(PREGLED_SINCE).toISOString()).limit(200);
+  const rows = ((data ?? []) as { econt_shipment_number: string | null; econt_label_account: string }[]).filter((r) => r.econt_shipment_number);
+  const answer: Record<string, unknown> = {};
+  for (let i = 0; i < rows.length; i += 20) {
+    const part = rows.slice(i, i + 20);
+    const acc = accountOfDb(part[0].econt_label_account);
+    try {
+      const r = await econtCall<{ possibleShipmentEditions?: { shipmentNum?: number; possibleShipmentEditions?: string[] }[] }>(acc, "Shipments/LabelService.checkPossibleShipmentEditions", { shipmentNums: part.map((p) => Number(p.econt_shipment_number)) });
+      for (const x of r.possibleShipmentEditions ?? []) answer[String(x.shipmentNum)] = x.possibleShipmentEditions ?? [];
+    } catch (e) { answer[`error_${i}`] = e instanceof Error ? e.message : String(e); }
+  }
+  await sb.from("health_status").upsert({ key: "_pregled_probe", ok: true, title: "Преглед/Тест: възможни редакции (само четене)", detail: JSON.stringify({ at: new Date().toISOString(), count: rows.length, answer }), checked_at: new Date().toISOString() }, { onConflict: "key" });
+  return rows.length;
+}

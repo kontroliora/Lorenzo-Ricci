@@ -5,7 +5,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import { cronAuthorized } from "@/lib/cron-auth";
-import { retryLabelsAuto } from "@/lib/econt-shipping";
+import { probePregledEditions, retryLabelsAuto } from "@/lib/econt-shipping";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -16,6 +16,8 @@ export async function GET(req: NextRequest) {
   const id = Number(req.nextUrl.searchParams.get("shipment") ?? "");
   try {
     const r = await retryLabelsAuto(supabaseAdmin(), Number.isInteger(id) && id > 0 ? { shipmentId: id } : {});
+    // once, read-only (04.12.2026): which editions Econt allows on the shipments already on their way without Преглед / Тест
+    if (!(id > 0)) await probePregledEditions(supabaseAdmin()).catch((e) => console.error("[econt-label-retry] probe", e));
     console.log("[econt-label-retry]", JSON.stringify(r));
     return NextResponse.json({ ok: true, ...r }, { headers: { "Cache-Control": "no-store" } });
   } catch (e) {
