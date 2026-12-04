@@ -46,10 +46,6 @@
     {
       "path": "/api/cron/econt-label-retry",
       "schedule": "15,45 * * * *"
-    },
-    {
-      "path": "/api/cron/label-check",
-      "schedule": "0 5 * * *"
     }
   ]
 }
