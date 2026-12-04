@@ -5,11 +5,15 @@
 //   then, and always for the owner: a red bar "Има нова версия, презареди" with a button.
 // Why: Vercel keeps answering an open page with its OLD deployment; on 02.12 an old tab made Econt labels with old code.
 // The server refuses to make a label from an old build anyway (lib/latest-build.ts); this only gets people onto the new one.
+// 04.12.2026: a tap never reloads any more - it only checks. The reload waits for a quiet screen (lib/auto-reload.ts): a reload
+// between "✕ Отказва" and the reason lost Деивид's refusals.
 import { useEffect, useRef, useState } from "react";
 import { BUILD_ID } from "@/lib/build-version";
+import { mayAutoReload } from "@/lib/auto-reload";
 
 const EVERY_MS = 60_000;
 const CLICK_MIN_GAP_MS = 15_000;
+const TRY_RELOAD_EVERY_MS = 5_000;
 
 function formOpen(): boolean {
   if (document.querySelector("dialog[open], [aria-modal='true'], [data-form-open]")) return true;
@@ -27,6 +31,8 @@ export function VersionWatch({ autoReload }: { autoReload: boolean }) {
   const [stale, setStale] = useState(false);
   const last = useRef(0);
   const busy = useRef(false);
+  const newer = useRef(false);          // production serves a newer build than this page
+  const lastInput = useRef(Date.now()); // the last tap / key / scroll on this page
 
   useEffect(() => {
     if (BUILD_ID === "dev" || BUILD_ID.startsWith("local-")) return;   // local dev: nothing to compare with
@@ -38,20 +44,30 @@ export function VersionWatch({ autoReload }: { autoReload: boolean }) {
         // no cookies, no deployment pin: production answers with the build it serves NOW
         const r = await fetch(`/api/version?t=${Date.now()}`, { cache: "no-store", credentials: "omit" });
         const d = (await r.json().catch(() => null)) as { build?: string } | null;
-        if (r.ok && d?.build && d.build !== BUILD_ID) {
-          if (autoReload && !formOpen()) { window.location.reload(); return; }
-          setStale(true);
-        }
+        if (r.ok && d?.build && d.build !== BUILD_ID) { newer.current = true; setStale(true); }
       } catch { /* offline: try again later */ } finally { busy.current = false; }
     };
     const id = window.setInterval(() => { if (document.visibilityState === "visible") void check(); }, EVERY_MS);
-    const onVisible = () => { if (document.visibilityState === "visible") void check(); };
-    const onClick = () => { if (Date.now() - last.current > CLICK_MIN_GAP_MS) void check(); };
+    // the reload itself: only on a quiet screen with nothing open on any card (never in the middle of an action)
+    const tryReload = window.setInterval(() => {
+      if (!autoReload || !newer.current || document.visibilityState !== "visible") return;
+      if (mayAutoReload({ formOpen: formOpen(), lastInputMs: lastInput.current, nowMs: Date.now() })) window.location.reload();
+    }, TRY_RELOAD_EVERY_MS);
+    const onVisible = () => { if (document.visibilityState === "visible") { lastInput.current = Date.now(); void check(); } };
+    const onInput = () => { lastInput.current = Date.now(); };
+    const onClick = () => { onInput(); if (Date.now() - last.current > CLICK_MIN_GAP_MS) void check(); };
     document.addEventListener("visibilitychange", onVisible);
     window.addEventListener("focus", onVisible);
     document.addEventListener("pointerdown", onClick, true);
+    document.addEventListener("keydown", onInput, true);
+    window.addEventListener("scroll", onInput, { capture: true, passive: true });
     void check();
-    return () => { stop = true; window.clearInterval(id); document.removeEventListener("visibilitychange", onVisible); window.removeEventListener("focus", onVisible); document.removeEventListener("pointerdown", onClick, true); };
+    return () => {
+      stop = true; window.clearInterval(id); window.clearInterval(tryReload);
+      document.removeEventListener("visibilitychange", onVisible); window.removeEventListener("focus", onVisible);
+      document.removeEventListener("pointerdown", onClick, true); document.removeEventListener("keydown", onInput, true);
+      window.removeEventListener("scroll", onInput, { capture: true });
+    };
   }, [autoReload]);
 
   if (!stale) return null;

@@ -291,8 +291,11 @@ export function OrderCard({
   );
 
   const dupHere = !!dup && !excluded && !readOnly;
+  // An action picker or a running action on this card: the panel must not reload itself now (components/admin/VersionWatch.tsx).
+  // 04.12.2026: the auto-reload for a new build landed between "✕ Отказва" and the reason, and the refusal was never sent.
+  const busyHere = pending || cancelStep !== "closed" || fakeOpen || complaintStep !== "closed" || editOpen || similarOpen || manualTrack || noteDraft.trim() !== "" || tracking.trim() !== (order.tracking_number ?? "");
   return (
-    <div data-dup={dupHere ? "1" : undefined} style={{ background: dupHere ? DUP_BG : isDue ? "rgba(151,196,89,0.06)" : "rgba(255,255,255,0.03)", border: `${isDue || dupHere ? "1px" : "0.5px"} solid ${excluded ? "rgba(255,255,255,0.06)" : dupHere ? DUP_BORDER : isDue ? "#97C459" : "rgba(255,255,255,0.1)"}`, borderRadius: 12, padding: "16px 18px", opacity: excluded ? 0.55 : waitingRecall ? 0.62 : 1, ...riskCardStyle(excluded ? null : riskLevel(risk)) }}>
+    <div data-dup={dupHere ? "1" : undefined} data-form-open={busyHere ? "1" : undefined} style={{ background: dupHere ? DUP_BG : isDue ? "rgba(151,196,89,0.06)" : "rgba(255,255,255,0.03)", border: `${isDue || dupHere ? "1px" : "0.5px"} solid ${excluded ? "rgba(255,255,255,0.06)" : dupHere ? DUP_BORDER : isDue ? "#97C459" : "rgba(255,255,255,0.1)"}`, borderRadius: 12, padding: "16px 18px", opacity: excluded ? 0.55 : waitingRecall ? 0.62 : 1, ...riskCardStyle(excluded ? null : riskLevel(risk)) }}>
       {/* Header */}
       <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
         <div>

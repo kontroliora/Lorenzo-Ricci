@@ -113,7 +113,7 @@ export function GroupedOrderCard({
   }
 
   return (
-    <div data-dup={dup ? "1" : undefined} style={{ background: dup ? DUP_BG : "rgba(255,255,255,0.03)", border: `0.5px solid ${dup ? DUP_BORDER : "rgba(93,202,165,0.4)"}`, borderRadius: 12, padding: "16px 18px", boxShadow: "5px 5px 0 -2px rgba(255,255,255,0.03), 3px 3px 0 -1px rgba(93,202,165,0.15)", ...riskCardStyle(riskLevel(risk)) }}>
+    <div data-dup={dup ? "1" : undefined} data-form-open={pending || cancelStep !== "closed" ? "1" : undefined} style={{ background: dup ? DUP_BG : "rgba(255,255,255,0.03)", border: `0.5px solid ${dup ? DUP_BORDER : "rgba(93,202,165,0.4)"}`, borderRadius: 12, padding: "16px 18px", boxShadow: "5px 5px 0 -2px rgba(255,255,255,0.03), 3px 3px 0 -1px rgba(93,202,165,0.15)", ...riskCardStyle(riskLevel(risk)) }}>
       {/* Header */}
       <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
         <div>

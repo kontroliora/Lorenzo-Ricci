@@ -374,10 +374,35 @@ const safe = async (name: string, fn: () => Promise<Out | Out[]>): Promise<Out[]
   catch (e) { return [{ key: `check:${name}`, ok: true, unknown: true, title: name, detail: e instanceof Error ? e.message.slice(0, 160) : "грешка" }]; }
 };
 
+// ── Отказана остава отказана (owner, 04.12.2026) ─────────────────────────────
+// Any order that left "Отказана" in the last 48 h (order_status_log: cancelled -> another status), except a late CARD payment that
+// re-took an expired checkout (lib/payment-orders.ts: paid_at at that moment). Shown on the panel's bar + the 09:00 / 18:00 summary.
+const ORDER_STATUSES = new Set(["new", "confirmed", "shipped", "completed", "returning", "returned", "restocked", "pending_payment"]);
+export async function checkCancelledStay(sb: SupabaseClient): Promise<Check> {
+  const title = "Отказана поръчка излезе от „Отказани“";
+  const since = new Date(Date.now() - 48 * 3_600_000).toISOString();
+  const q = await sb.from("order_status_log").select("order_id, new_status, changed_at, changed_by_email").eq("old_status", "cancelled").gte("changed_at", since).limit(500);
+  if (q.error) return { key: "cancelled_stay", ok: true, unknown: true, title, detail: "order_status_log не може да се прочете" };
+  const rows = ((q.data ?? []) as { order_id: number; new_status: string; changed_at: string; changed_by_email: string | null }[]).filter((r) => ORDER_STATUSES.has(r.new_status));
+  if (!rows.length) return { key: "cancelled_stay", ok: true, title, detail: "няма за последните 48 ч" };
+  const o = await sb.from("orders").select("id, order_ref, payment_method, paid_at").in("id", [...new Set(rows.map((r) => r.order_id))]);
+  const by = new Map(((o.data ?? []) as { id: number; order_ref: string | null; payment_method: string | null; paid_at: string | null }[]).map((x) => [x.id, x]));
+  const bad = rows.filter((r) => {
+    const x = by.get(r.order_id);
+    const latePay = x?.payment_method === "card" && !!x.paid_at && Math.abs(Date.parse(x.paid_at) - Date.parse(r.changed_at)) < 5 * 60_000;
+    return !latePay;
+  });
+  return {
+    key: "cancelled_stay", ok: bad.length === 0, title,
+    detail: bad.length ? bad.map((r) => `${by.get(r.order_id)?.order_ref ?? `#${r.order_id}`} → ${r.new_status} (${r.changed_by_email ?? "автоматично"})`).join(", ").slice(0, 600) : "само късни плащания с карта",
+  };
+}
+
 export async function runChecks(sb: SupabaseClient): Promise<{ checks: Check[]; keep: Set<string> }> {
   const groups = await Promise.all([
     safe("site", checkSite), safe("checkout_errors", () => checkCheckoutErrors(sb)), safe("stripe", checkStripe), safe("econt", checkEcont), safe("ads", () => checkAds(sb)),
     safe("client_errors", () => checkClientErrors(sb)), safe("images", () => checkImages(sb)), safe("synthetic", checkSynthetic), safe("email", () => checkEmail(sb)), safe("schema", () => checkSchema(sb)),
+    safe("cancelled_stay", () => checkCancelledStay(sb)),
   ]);
   const all = groups.flat();
   return { checks: all.filter((x): x is Check => !isSkip(x)), keep: new Set(all.filter(isSkip).map((x) => x.skip)) };

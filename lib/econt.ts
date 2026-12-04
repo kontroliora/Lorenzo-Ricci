@@ -289,10 +289,11 @@ export function rawVerdict(raw: RawStatus): EcontVerdict {
 // the enum migration hasn't been applied yet, so a return is never dropped.
 async function markReturnedWithKind(sb: SupabaseClient, id: number, kind: ReturnKind, dwellDays: number | null): Promise<void> {
   const nowIso = new Date().toISOString();
-  let { error } = await sb.from("orders").update({ status: "returning", returning_at: nowIso, return_kind: kind, return_dwell_days: dwellDays }).eq("id", id);
+  // never on a refused order (owner, 04.12.2026: "Отказана" stays "Отказана"); the caller only passes shipped ones anyway
+  let { error } = await sb.from("orders").update({ status: "returning", returning_at: nowIso, return_kind: kind, return_dwell_days: dwellDays }).eq("id", id).neq("status", "cancelled");
   if (error && /returning|returning_at|return_kind|return_dwell_days|column|schema cache|enum|invalid input/i.test(error.message)) {
-    ({ error } = await sb.from("orders").update({ status: "returning", returning_at: nowIso }).eq("id", id));
-    if (error) ({ error } = await sb.from("orders").update({ status: "returned" }).eq("id", id)); // pre-migration
+    ({ error } = await sb.from("orders").update({ status: "returning", returning_at: nowIso }).eq("id", id).neq("status", "cancelled"));
+    if (error) ({ error } = await sb.from("orders").update({ status: "returned" }).eq("id", id).neq("status", "cancelled")); // pre-migration
   }
   if (error) console.error("[econt] mark returning error:", error.message);
 }
@@ -482,7 +483,7 @@ export async function reconcileShippedOrders(sb: SupabaseClient): Promise<Reconc
         // the Оборот tab buckets months by completed_at, so a parcel delivered on the 31st must not land in the next month (14.11.2026).
         const deliveredMs = raw ? (raw.deliveryTime ?? raw.cdCollectedTime ?? null) : null;
         const completedAt = deliveredMs != null && Number(deliveredMs) > 0 && Number(deliveredMs) <= Date.now() ? new Date(Number(deliveredMs)).toISOString() : now;
-        await sb.from("orders").update({ status: "completed", completed_at: completedAt, completed_source: "econt" }).eq("id", o.id);
+        await sb.from("orders").update({ status: "completed", completed_at: completedAt, completed_source: "econt" }).eq("id", o.id).eq("status", "shipped");
         await mirrorOnlyParcel(sb, o.id, { status: "delivered", delivered_at: completedAt });
         completed++;
       } else if (verdict === "returned" && raw) {
@@ -670,7 +671,7 @@ export async function matchTrackingNumbers(sb: SupabaseClient, opts: { group?: S
     if (!mixedOrder && cands.length === 1 && !cardMoneyMissing({ ...o, status: "confirmed" }) && amountOk(cands[0].cdAmount)) {
       const awb = cands[0].shipmentNumber;
       claimed.add(awb);
-      await sb.from("orders").update({ tracking_number: awb, status: "shipped" }).eq("id", o.id);
+      await sb.from("orders").update({ tracking_number: awb, status: "shipped" }).eq("id", o.id).eq("status", "confirmed");   // never a refused one
       await markOnlyParcelShipped(sb, o.id, awb);
       autoFilled.push({ orderId: o.id, ref: o.order_ref, name: o.name, awb });
     } else {

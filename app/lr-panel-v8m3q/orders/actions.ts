@@ -54,14 +54,22 @@ async function fulfillmentBlock(ids: number[]): Promise<string | null> {
 }
 
 // token: the row's updated_at from lockCheck - the write only lands while nobody changed the order since (optimistic lock).
+// A refused order stays refused (owner, 04.12.2026): a status write never lands on a "cancelled" row (.neq below), whatever screen
+// it comes from (a stale card, a second tab, an old build). Only an explicit "return the refused order" action may do that.
 async function patchOrder(id: number, patch: Record<string, unknown>, token?: string | null): Promise<string | null> {
   const supabase = await adminDb();
+  const movesStatus = typeof patch.status === "string" && patch.status !== "cancelled";
   let q = supabase.from("orders").update(patch).eq("id", id);
   if (token) q = q.eq("updated_at", token);
+  if (movesStatus) q = q.neq("status", "cancelled");
   const { data, error } = await q.select("id");
   if (error) {
     console.error("[orders] update error:", error.message);
     return error.message;
+  }
+  if (movesStatus && !data?.length) {
+    const { data: now } = await supabase.from("orders").select("status, order_ref").eq("id", id).maybeSingle();
+    if ((now as { status?: string } | null)?.status === "cancelled") return cancelledBlock([now as Snap]);
   }
   if (token && !data?.length) return CHANGED_JUST_NOW;
   revalidatePath(ORDERS_PATH);
@@ -186,7 +194,7 @@ export async function confirmOrder(id: number, expected?: string | null): Promis
   const lock = await guard(id, expected);
   if (lock.conflict) return lock.conflict;
   const before = await snapshot(supabase, [id]);
-  const blocked = refundedBlock(before) ?? roUnpaidBlock(before);
+  const blocked = cancelledBlock(before) ?? refundedBlock(before) ?? roUnpaidBlock(before);
   if (blocked) return blocked;
   const err = await patchOrder(id, { status: "confirmed", call_state: "confirmed" }, lock.token);
   if (err) return err;
@@ -310,11 +318,11 @@ export async function confirmOrders(ids: number[]): Promise<string | null> {
   if (!ids.length) return null;
   const supabase = await adminDb();
   const before = await snapshot(supabase, ids);
-  const blocked = refundedBlock(before) ?? roUnpaidBlock(before);
+  const blocked = cancelledBlock(before) ?? refundedBlock(before) ?? roUnpaidBlock(before);
   if (blocked) return blocked;
   const { error } = await supabase.from("orders")
     .update({ status: "confirmed", call_state: "confirmed" })
-    .in("id", ids);
+    .in("id", ids).neq("status", "cancelled");
   if (error) { console.error("[orders] bulk confirm error:", error.message); return error.message; }
   revalidatePath(ORDERS_PATH);
   autoLabels(supabase, ids);
@@ -523,7 +531,7 @@ export async function shipRoOrder(id: number, awb: string, trackUrl: string): Pr
   if (blocked) return blocked;
 
   const now = new Date().toISOString();
-  const { error } = await supabase.from("orders").update({ tracking_number: tracking, status: "shipped", shipped_at: now }).eq("id", id);
+  const { error } = await supabase.from("orders").update({ tracking_number: tracking, status: "shipped", shipped_at: now }).eq("id", id).neq("status", "cancelled");
   if (error) { console.error("[orders] ship RO error:", error.message); return error.message; }
   revalidatePath(ORDERS_PATH);
 
@@ -591,9 +599,9 @@ export async function markReturned(id: number, expected?: string | null): Promis
   const supabase = await adminDb();
   const before = await snapshot(supabase, [id]);
   const nowIso = new Date().toISOString();
-  let { error } = await supabase.from("orders").update({ status: "returning", returning_at: nowIso }).eq("id", id);
+  let { error } = await supabase.from("orders").update({ status: "returning", returning_at: nowIso }).eq("id", id).neq("status", "cancelled");
   if (error && /returning|returning_at|column|schema cache|enum|invalid input/i.test(error.message)) {
-    ({ error } = await supabase.from("orders").update({ status: "returned" }).eq("id", id)); // pre-migration
+    ({ error } = await supabase.from("orders").update({ status: "returned" }).eq("id", id).neq("status", "cancelled")); // pre-migration
   }
   if (error) { console.error("[orders] return error:", error.message); return error.message; }
   await mirrorOnlyParcel(supabase, id, { status: "returning" });

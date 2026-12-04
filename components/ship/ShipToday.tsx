@@ -128,7 +128,7 @@ export function ShipToday({ api, initial, footer, afterSteps, owner = false, emb
   const printWhy = toPrint.length ? "" : !created.length ? "Първо създай товарителниците." : "Всички етикети са принтирани: занеси пратките в Еконт.";
 
   return (
-    <main style={{ maxWidth: 640, margin: "0 auto", padding: "16px 16px 48px", color: "#0a0e1f", fontSize: 17 }}>
+    <main data-form-open={busy ? "1" : undefined} style={{ maxWidth: 640, margin: "0 auto", padding: "16px 16px 48px", color: "#0a0e1f", fontSize: 17 }}>
       {!embedded && <h1 style={{ fontSize: 26, fontWeight: 800, margin: "4px 0 2px" }}>За пращане днес</h1>}
       <p style={{ margin: 0, color: "#6b6456", fontSize: 15 }}>{today()}</p>
       {!sender.missing && (
@@ -218,7 +218,7 @@ function Parcel({ r, api, disabled, run, printErr, onPrint }: { r: ShipRow; api:
   });
 
   return (
-    <article data-testid={`parcel-${r.ref}`} style={{ background: red ? "#fdecea" : "#fff", border: `${red ? 2 : 1}px solid ${red ? "#E24B4A" : r.mixed ? "#E8730C" : "#e3d9c4"}`, borderRadius: 14, padding: "14px 16px" }}>
+    <article data-testid={`parcel-${r.ref}`} data-form-open={cancelStep !== "closed" || office !== "" ? "1" : undefined} style={{ background: red ? "#fdecea" : "#fff", border: `${red ? 2 : 1}px solid ${red ? "#E24B4A" : r.mixed ? "#E8730C" : "#e3d9c4"}`, borderRadius: 14, padding: "14px 16px" }}>
       {r.mixed && <div data-testid="parcel-mixed" style={{ marginBottom: 8 }}><MixedBlock info={r.mixed} /></div>}
       <p style={{ margin: 0, fontSize: 19, fontWeight: 800 }}>{r.name}</p>
       <p style={{ margin: "4px 0 0", fontSize: 16 }}>{r.products.join(", ") || "—"}</p>
