@@ -379,6 +379,52 @@ export function pregledIgnored(answer: unknown, label: Record<string, unknown>, 
   return why ? PREGLED_IGNORED : null;   // card too (rule 1, без изключение): Еконтомат = no label, pick an office
 }
 
+// ── THE central check (owner 04.12.2026, rule 3) ───────────────────────────────
+// Every Lorenzo Ricci label passes here right before Econt is asked (validate) AND right before "create". Anything wrong = the label
+// is NOT made and the parcel is red in the panel. Pure: the facts come from the caller, independent of how the label was built.
+export type PayloadContext = {
+  sourceSite: string | null | undefined;
+  account: EcontAccount;
+  /** the sender office of the parcel's group as stored now (shipping_senders): Коко = main, Деивид = womens_jewelry */
+  expectedOffice: string;
+  /** money already taken online (card / Revolut Pay through Stripe): no cash on delivery, WE pay the delivery */
+  paidOnline: boolean;
+  /** cash on delivery this parcel must collect: its goods (parcel amount minus its delivery fee); 0 = nothing to collect */
+  expectedCod: number;
+  /** COD: the customer pays the delivery to Econt (false only for the cheaper parcel of a mixed order) */
+  receiverPays: boolean;
+};
+
+export function validateEcontPayload(label: Record<string, unknown>, ctx: PayloadContext): string[] {
+  if (ctx.sourceSite === "chronobg") return [];   // CHRONOBG: its own rules (chronobgSenderLeak)
+  const bad: string[] = [];
+  const c = (n: unknown) => Math.round((Number(n) || 0) * 100);
+  if (label.payAfterAccept !== true || label.payAfterTest !== true) bad.push("няма „Преглед“ и „Тест“");
+  const client = (label.senderClient ?? {}) as { name?: string };
+  if (ctx.account === "lorenzo-ricci" && String(client.name ?? "").trim() !== OUR_COMPANY) bad.push(`подателят е „${client.name ?? "—"}“, а трябва „${OUR_COMPANY}“`);
+  if (!String(ctx.expectedOffice ?? "").trim() || String(label.senderOfficeCode ?? "") !== String(ctx.expectedOffice).trim()) bad.push(`офисът на подателя е ${String(label.senderOfficeCode ?? "—")}, а за тази група е ${ctx.expectedOffice || "—"}`);
+  const sv = (label.services ?? null) as { cdAmount?: number; cdCurrency?: string; cdType?: string } | null;
+  const cod = c(sv?.cdAmount);
+  const payer = label.paymentReceiverMethod;
+  if (ctx.paidOnline) {
+    if (cod !== 0) bad.push(`платена онлайн, а има наложен платеж €${(cod / 100).toFixed(2)}`);
+    if (payer != null) bad.push("платена онлайн, а доставката е за получателя (трябва за наша сметка)");
+  } else if (c(ctx.expectedCod) <= 0) {
+    if (cod !== 0) bad.push(`без сума за събиране, а има наложен платеж €${(cod / 100).toFixed(2)}`);
+    if (payer != null) bad.push("без наложен платеж, а доставката е за получателя (трябва за наша сметка)");
+  } else {
+    if (cod !== c(ctx.expectedCod)) bad.push(`наложеният платеж е €${(cod / 100).toFixed(2)}, а трябва €${(c(ctx.expectedCod) / 100).toFixed(2)} (стоката)`);
+    if (sv?.cdCurrency !== "EUR" || sv?.cdType !== "get") bad.push("наложеният платеж не е в EUR / за събиране");
+    if (ctx.receiverPays && payer !== RECEIVER_PAYS_COD) bad.push("наложен платеж, а доставката НЕ е за получателя");
+    if (!ctx.receiverPays && payer != null) bad.push("тази пратка от смесената поръчка е за наша сметка, а доставката е за получателя");
+  }
+  const rc = (label.receiverClient ?? {}) as { name?: string; phones?: string[] };
+  if (!String(rc.name ?? "").trim() || !String(rc.phones?.[0] ?? "").replace(/\D/g, "")) bad.push("липсва име или телефон на получателя");
+  if (!label.receiverOfficeCode && !label.receiverAddress) bad.push("липсва офис или адрес на получателя");
+  return bad;
+}
+export const payloadProblemText = (bad: string[]) => `СТОП, проверка преди Еконт: ${bad.join("; ")}. Товарителница не е създадена. Кажи на Давид.`;
+
 // ── Econt errors -> one Bulgarian line ──────────────────────────────────────
 
 type EcontErr = { type?: string; message?: string; innerErrors?: EcontErr[] };

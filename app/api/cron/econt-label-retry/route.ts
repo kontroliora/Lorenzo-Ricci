@@ -6,6 +6,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import { cronAuthorized } from "@/lib/cron-auth";
 import { probePregledEditions, retryLabelsAuto } from "@/lib/econt-shipping";
+import { runLabelCheck } from "@/lib/label-check";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -18,6 +19,12 @@ export async function GET(req: NextRequest) {
     const r = await retryLabelsAuto(supabaseAdmin(), Number.isInteger(id) && id > 0 ? { shipmentId: id } : {});
     // once, read-only (04.12.2026): which editions Econt allows on the shipments already on their way without Преглед / Тест
     if (!(id > 0)) await probePregledEditions(supabaseAdmin()).catch((e) => console.error("[econt-label-retry] probe", e));
+    // once (04.12.2026): the morning label check as a DRY run (no e-mail), so its answer can be checked before the first 07:00 run
+    if (!(id > 0)) {
+      const sb = supabaseAdmin();
+      const { data: dry } = await sb.from("health_status").select("key").eq("key", "_label_check").maybeSingle();
+      if (!dry) await runLabelCheck(sb, { send: false }).catch((e) => console.error("[econt-label-retry] label-check dry run", e));
+    }
     console.log("[econt-label-retry]", JSON.stringify(r));
     return NextResponse.json({ ok: true, ...r }, { headers: { "Cache-Control": "no-store" } });
   } catch (e) {

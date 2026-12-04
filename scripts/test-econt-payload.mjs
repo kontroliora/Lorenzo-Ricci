@@ -1,0 +1,112 @@
+// npm run test:payload - THE label gate (owner 04.12.2026, rule 3). Runs before every build (package.json "prebuild"): if any check
+// here fails, nothing is deployed. Pure: no Econt, no database.
+// Every combination a Lorenzo Ricci label can have:
+//   payment   НП (cash on delivery) / карта / Revolut Pay (through Stripe) / €0 рекламация
+//   delivery  офис / адрес
+//   content   само бижута (Деивид) / само друго (Коко: часовник) / смесена (2 пратки; the customer pays the delivery of ONE)
+// For each: the label as the server builds it must pass validateEcontPayload and carry exactly the right fields; and every wrong
+// variant of it (no Преглед, no Тест, wrong payer, wrong COD, wrong sender, wrong office...) must be refused.
+import assert from "node:assert";
+import { buildLabel, labelCodOf, validateEcontPayload, pregledIgnored, OUR_COMPANY, RECEIVER_PAYS_COD } from "../lib/econt-shipping-core.ts";
+import { splitOrder, withReceiver, customerPaysDelivery } from "../lib/shipment-split.ts";
+import { hasCardMoney } from "../lib/payments.ts";
+
+let n = 0;
+const ok = (c, m) => { assert.ok(c, m); n++; };
+const OFFICE = { partner: "4640", fulfillment: "1164" };
+const JEWEL = (q = 1) => ({ slug: "necklace-noctis-gold", name: "Колие Noctis Gold", quantity: q, price: 104, currency: "€" });
+const WATCH = () => ({ slug: "yachting-black", name: "Yachting Black", quantity: 1, price: 74, currency: "€" });
+const CATEGORY = (slug) => (slug.startsWith("yachting") ? "watches" : "jewellery");
+
+const PAY = {
+  "НП": { payment_method: "cod", payment_status: "unpaid" },
+  "карта": { payment_method: "card", payment_status: "paid", stripe_payment_intent: "pi_card" },
+  "Revolut Pay": { payment_method: "card", payment_status: "paid", stripe_payment_intent: "pi_revolut" },
+};
+const DELIVERY = {
+  "офис": { courier: "econt", econt_office_code: "1080", address: "Офис на Еконт: София кв.Витоша (код 1080)", city: "София" },
+  "адрес": { courier: "home", city: "Русе", address: "ул. Зайчар 21" },
+};
+const CONTENT = { "само бижута": [JEWEL()], "само друго": [WATCH()], "смесена": [WATCH(), JEWEL()] };
+
+/** The parcels as the server stores them (order_shipments): splitOrder + the mixed-payer decision (the dearer one = the customer's). */
+function parcelsOf(o) {
+  const parts = splitOrder(o);
+  const receiver = parts.length === 2 ? [...parts].sort((a, b) => b.goods - a.goods)[0].group : null;
+  return (receiver ? withReceiver(parts, receiver) : parts).map((p) => ({ ship_group: p.group, items: p.items, cod_amount: p.cod, shipping_amount: p.shipping, mixed: parts.length === 2 }));
+}
+/** The label of one parcel exactly as lib/econt-shipping.ts builds it (parcelView + sender of the group), and the facts the gate uses. */
+function labelOf(o, s) {
+  const view = { ...o, items: s.items, cod_override: labelCodOf(s), receiver_pays: customerPaysDelivery(s) };
+  const sender = { client: { name: OUR_COMPANY, phones: ["+359883300067"] }, agent: { name: "Лице", phones: ["+359883300067"] }, officeCode: OFFICE[s.ship_group] };
+  const b = buildLabel(view, sender, CATEGORY, o.courier === "econt" ? o.econt_office_code : null, o.courier === "home" ? { city: { id: 35 }, shape: { street: "ул. Зайчар", num: "21" } } : null);
+  assert.ok(!("error" in b), `build: ${JSON.stringify(b)}`);
+  const fresh = splitOrder(o).find((p) => p.group === s.ship_group);
+  const ctx = { sourceSite: o.source_site, account: "lorenzo-ricci", expectedOffice: OFFICE[s.ship_group], paidOnline: hasCardMoney(o),
+    expectedCod: hasCardMoney(o) || !fresh ? 0 : labelCodOf({ cod_amount: fresh.cod, shipping_amount: fresh.shipping }), receiverPays: customerPaysDelivery(s) };
+  return { label: b.label, ctx };
+}
+
+let combos = 0;
+const orderOf = (pay, del, items, extra = {}) => {
+  const goods = items.reduce((t, l) => t + l.price * l.quantity, 0);
+  return { id: 1, order_ref: "T-1", status: "confirmed", name: "Иван Иванов", phone: "0888111222", email: "i@abv.bg", source_site: "lorenzo-ricci", items, subtotal: goods, shipping_cost: 5, total: goods + 5, ...PAY[pay], ...DELIVERY[del], ...extra };
+};
+
+for (const pay of [...Object.keys(PAY), "€0 рекламация"]) for (const del of Object.keys(DELIVERY)) for (const [what, items] of Object.entries(CONTENT)) {
+  const o = pay === "€0 рекламация" ? orderOf("НП", del, items, { subtotal: 0, shipping_cost: 0, total: 0 }) : orderOf(pay, del, items);
+  const name = `${pay} · ${del} · ${what}`;
+  const parcels = parcelsOf(o);
+  ok(parcels.length === (what === "смесена" ? 2 : 1), `${name}: ${parcels.length} пратки`);
+  let codSum = 0, customerPays = 0;
+  for (const s of parcels) {
+    const { label, ctx } = labelOf(o, s);
+    const tag = `${name} [${s.ship_group === "partner" ? "Деивид" : "Коко"}]`;
+    combos++;
+    // the gate lets the right label through
+    ok(validateEcontPayload(label, ctx).length === 0, `${tag}: gate refused a correct label: ${validateEcontPayload(label, ctx).join("; ")}`);
+    // rule 1: Преглед AND Тест on every one
+    ok(label.payAfterAccept === true && label.payAfterTest === true, `${tag}: Преглед + Тест`);
+    // sender: the company, the group's own office
+    ok(label.senderClient.name === OUR_COMPANY && label.senderOfficeCode === OFFICE[s.ship_group], `${tag}: подател / офис`);
+    // rule 2: money and payer
+    const cod = Number(label.services?.cdAmount ?? 0);
+    codSum += cod;
+    if (pay === "НП") {
+      ok(cod > 0 && label.services.cdCurrency === "EUR", `${tag}: НП в EUR`);
+      if (label.paymentReceiverMethod === RECEIVER_PAYS_COD) customerPays++;
+    } else {
+      ok(cod === 0 && !label.services, `${tag}: без НП`);
+      ok(label.paymentReceiverMethod === undefined, `${tag}: доставката е за наша сметка`);
+    }
+    ok(o.courier === "econt" ? label.receiverOfficeCode === "1080" : !!label.receiverAddress, `${tag}: получател`);
+    // every wrong variant is refused
+    const refuse = (mut, why) => { const l = structuredClone(label); mut(l); ok(validateEcontPayload(l, ctx).length > 0, `${tag}: gate must refuse ${why}`); };
+    refuse((l) => delete l.payAfterAccept, "без Преглед");
+    refuse((l) => delete l.payAfterTest, "без Тест");
+    refuse((l) => { l.senderClient.name = "Друга фирма ЕООД"; }, "чужд подател");
+    refuse((l) => { l.senderOfficeCode = s.ship_group === "partner" ? "1164" : "4640"; }, "офиса на другата група");
+    refuse((l) => { delete l.receiverOfficeCode; delete l.receiverAddress; }, "без офис/адрес на получателя");
+    if (pay === "НП") {
+      refuse((l) => { l.services.cdAmount = cod + 5; }, "НП с доставката (€5 отгоре)");
+      refuse((l) => { l.services.cdAmount = cod - 1; }, "по-малък НП");
+      refuse((l) => { delete l.services; }, "без НП");
+      refuse((l) => { l.services.cdCurrency = "BGN"; }, "НП в лева");
+      refuse((l) => { if (l.paymentReceiverMethod) delete l.paymentReceiverMethod; else l.paymentReceiverMethod = RECEIVER_PAYS_COD; }, "грешен платец");
+    } else {
+      refuse((l) => { l.services = { cdAmount: 10, cdType: "get", cdCurrency: "EUR" }; }, "НП при платена / €0");
+      refuse((l) => { l.paymentReceiverMethod = RECEIVER_PAYS_COD; }, "клиентът плаща доставката при платена / €0");
+    }
+    // Еконтомат: Econt drops Преглед / Тест -> no label, whatever the payment
+    ok(!!pregledIgnored({ payAfterAcceptIgnored: "APS" }, label, o.source_site), `${tag}: Еконтомат се отказва`);
+  }
+  if (pay === "НП") {
+    ok(Math.round(codSum * 100) === Math.round(o.subtotal * 100), `${name}: сборът на НП = стоката (${codSum} / ${o.subtotal})`);
+    ok(customerPays === 1, `${name}: клиентът плаща точно една доставка (${customerPays})`);
+  }
+}
+
+// CHRONOBG keeps its own rules (no LR checks)
+ok(validateEcontPayload({}, { sourceSite: "chronobg", account: "chronobg", expectedOffice: "", paidOnline: false, expectedCod: 0, receiverPays: true }).length === 0, "CHRONOBG: not ours");
+
+console.log(`test:payload OK (${combos} етикета в ${n} проверки)`);

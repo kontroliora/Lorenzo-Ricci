@@ -39,7 +39,7 @@ import { ensureShipments, readShipment, readShipments, syncOrderFromShipments, t
 import { customerPaysDelivery, receiverGroupOf, splitOrder, SHIP_GROUP_LABEL, type ShipGroupKey, type SplitOrder } from "./shipment-split";
 import { hasCardMoney } from "./payments";
 import {
-  type ResolvedAddress, pregledProblem, pregledIgnored, PREGLED_SINCE, TEST_ALL_SINCE, payerProblem, labelCodOf, codAmountOf, buildLabel, chronobgSenderLeak, codMismatch, econtErrorText, isOfficeDelivery, notForEcont, otherCourierIn, OTHER_COURIER_ERROR, labelBlockReason, matchOffice, officeCodeOf, senderGroupOf, senderGroupOfShipment, senderProblem,
+  type ResolvedAddress, validateEcontPayload, payloadProblemText, type PayloadContext, pregledProblem, pregledIgnored, PREGLED_SINCE, TEST_ALL_SINCE, payerProblem, labelCodOf, codAmountOf, buildLabel, chronobgSenderLeak, codMismatch, econtErrorText, isOfficeDelivery, notForEcont, otherCourierIn, OTHER_COURIER_ERROR, labelBlockReason, matchOffice, officeCodeOf, senderGroupOf, senderGroupOfShipment, senderProblem,
   accountOfDb, dbOfAccount, NO_SENDER, RECEIVER_PAYS_COD, ACCOUNT_LABEL, OUR_COMPANY, type EcontAccount, type LabelOrder, type Sender, type SenderGroup, type SenderRow,
 } from "./econt-shipping-core";
 
@@ -323,6 +323,22 @@ async function createShipmentLabelInner(sb: SupabaseClient, shipmentId: number, 
     const prep = await prepareLabel(sb, ord, s1, receiverPays);
     if (!prep.ok) { await setShipError(sb, shipmentId, prep.error); return { ok: false, error: prep.error, ...(prep.skipped ? { skipped: true } : {}) }; }
     const { built, account, parcel } = prep;
+    // THE central check (rule 3): its facts are recomputed here from the order as it is now, never read off the label
+    const fresh = splitOrder(ord as LabelRow & SplitOrder).find((p) => p.group === s1.ship_group);
+    const payloadCtx: PayloadContext = {
+      sourceSite: ord.source_site, account, expectedOffice: prep.expectedOffice, paidOnline: hasCardMoney(ord),
+      expectedCod: hasCardMoney(ord) || !fresh ? 0 : labelCodOf({ cod_amount: fresh.cod, shipping_amount: fresh.shipping }),
+      receiverPays: receiverPays ?? customerPaysDelivery(s1),
+    };
+    const payloadStop = async (label: Record<string, unknown>): Promise<LabelResult | null> => {
+      const bad = validateEcontPayload(label, payloadCtx);
+      if (!bad.length) return null;
+      const t = payloadProblemText(bad);
+      await setShipError(sb, shipmentId, t);
+      if (labelMode() === "live") await alertLabelProblem(sb, shipmentId, "Товарителница спряна от проверката преди Еконт", t, true).catch(() => null);
+      return { ok: false, error: t };
+    };
+    { const stop = await payloadStop(built.label); if (stop) return stop; }
     // the cash-on-delivery amount is checked against the order as it is NOW, before anything goes to Econt
     const codBad = codMismatch(ord, s1, built.label);
     if (codBad) { await setShipError(sb, shipmentId, codBad); return { ok: false, error: codBad }; }
@@ -353,8 +369,10 @@ async function createShipmentLabelInner(sb: SupabaseClient, shipmentId: number, 
       return { ok: false, error: payer };
     }
     let made: LabelAnswer;
-    // the very last check before a real label: never one without Преглед / Тест (owner, 04.12.2026)
+    // the very last check before a real label: never one without Преглед / Тест (owner, 04.12.2026), and the whole central check again
+    // on the EXACT label that goes (the address shape / e-mail may have changed it since)
     { const stop = pregledProblem(built.label, ord.source_site); if (stop) { await setShipError(sb, shipmentId, stop); return { ok: false, error: stop }; } }
+    { const stop = await payloadStop(built.label); if (stop) return stop; }
     try {
       made = await econtCall<LabelAnswer>(account, "Shipments/LabelService.createLabel", { label: built.label, mode: "create" });
     } catch (e) {
@@ -403,7 +421,7 @@ async function createShipmentLabelInner(sb: SupabaseClient, shipmentId: number, 
 }
 
 type Prepared =
-  | { ok: true; built: { label: Record<string, unknown> }; variants: Record<string, unknown>[]; account: EcontAccount; parcel: LabelRow; senderOffice: string; place: CityPick | null }
+  | { ok: true; built: { label: Record<string, unknown> }; variants: Record<string, unknown>[]; account: EcontAccount; parcel: LabelRow; senderOffice: string; expectedOffice: string; place: CityPick | null }
   | { ok: false; error: string; skipped?: boolean };
 
 /** Door delivery: the place and the address shapes from Econt's own lists, best first. null = office delivery / lists not loaded. */
@@ -520,7 +538,7 @@ async function prepareLabel(sb: SupabaseClient, ord: LabelRow, s: ShipmentRow, r
   }
   // the text as it was typed (no post code) stays the very last try
   if (door) { const raw = buildLabel(parcel, sender, categoryOf, office.code, null); if (!("error" in raw)) variants.push(raw.label); }
-  return { ok: true, built, variants, account, parcel, senderOffice: sender.officeCode, place: door?.place ?? null };
+  return { ok: true, built, variants, account, parcel, senderOffice: sender.officeCode, expectedOffice: String(row.econt_office_code ?? "").trim(), place: door?.place ?? null };
 }
 
 /** A parcel whose label exists / that has moved: its side of the "who pays the delivery" decision is final. */
