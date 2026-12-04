@@ -78,7 +78,7 @@ async function annulCheck(nums: string[]) {
 
 export async function POST(req: NextRequest) {
   if (!(await authorized(req.headers.get("authorization")))) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
-  const b = (await req.json().catch(() => ({}))) as { action?: string; numbers?: unknown; day?: string; phones?: unknown; confirm?: boolean; text?: string };
+  const b = (await req.json().catch(() => ({}))) as { action?: string; numbers?: unknown; day?: string; phones?: unknown; confirm?: boolean; events?: boolean; text?: string };
   const json = (x: unknown, status = 200) => NextResponse.json(x, { status, headers: { "Cache-Control": "no-store" } });
   try {
     switch (b.action) {
@@ -90,7 +90,7 @@ export async function POST(req: NextRequest) {
       }
       case "probe": {   // what the guard concludes from Econt for these waybills (read only)
         const m = await getRawStatuses(numsOf(b.numbers), "lorenzo-ricci");
-        return json(numsOf(b.numbers).map((n) => { const r = m.get(n); if (!r) return { n, found: false }; const g = toStatus(r); return { n, status: g, pickupInfo: pickupInfoOf(g.pickup ?? null) }; }));
+        return json(numsOf(b.numbers).map((n) => { const r = m.get(n); if (!r) return { n, found: false }; const g = toStatus(r); return { n, status: g, pickupInfo: pickupInfoOf(g.pickup ?? null), ...(b.events ? { receiverOfficeCode: r.receiverOfficeCode ?? null, events: (r.trackingEvents ?? []).slice(-6).map((e) => ({ t: e.destinationType, o: e.officeCode ?? null, at: e.time })) } : {}) }; }));
       }
       case "dry": return json(await runShipmentGuard(supabaseAdmin(), "dry"));
       case "reminders": return json(await sendReminders(supabaseAdmin(), { dry: true }));

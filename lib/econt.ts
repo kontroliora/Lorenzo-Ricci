@@ -132,7 +132,7 @@ export function arrivalAtCustomerOffice(raw: unknown, a: ShipmentAnalysis): numb
 
 /** Is the parcel waiting for the customer at an Econt office RIGHT NOW (04.12.2026, the "пратката ви чака" e-mail)? Not delivered,
  *  not collected, not on its way back, it reached the customer's office (arrivalAtCustomerOffice, or the door-delivery fallback's
- *  office) AND the latest tracking event is still at that very office - so a parcel that was handed over, moved on or is going back
+ *  office) AND nothing after the arrival shows it moved: no hand-over, no return, no event at another office - so a parcel that was handed over, moved on or is going back
  *  never counts, even when Econt's other fields lag. null = not waiting. */
 export function waitingAtOffice(raw: unknown, a: ShipmentAnalysis): { sinceMs: number; officeCode: string } | null {
   const s = (raw ?? {}) as RawStatus;
@@ -140,11 +140,15 @@ export function waitingAtOffice(raw: unknown, a: ShipmentAnalysis): { sinceMs: n
   const since = arrivalAtCustomerOffice(raw, a);
   const code = a.finalOfficeCode ?? (s.receiverOfficeCode == null ? null : String(s.receiverOfficeCode));
   if (since == null || !code) return null;
+  // after the arrival, no event may be with the customer, on the way back, or at ANOTHER office (moved on / redirected).
+  // Events without an office (notices) don't count either way.
   const events = Array.isArray(s.trackingEvents) ? s.trackingEvents : [];
-  const last = events[events.length - 1];
-  if (!last || last.officeCode == null || String(last.officeCode) !== code) return null;
-  const t = String(last.destinationType ?? "");
-  if (t === "client" || RETURN_EVENT_TYPES.has(t)) return null;
+  for (const e of events) {
+    if (!(Number(e?.time) > since)) continue;
+    const t = String(e?.destinationType ?? "");
+    if (t === "client" || RETURN_EVENT_TYPES.has(t)) return null;
+    if (e?.officeCode != null && String(e.officeCode) !== code) return null;
+  }
   return { sinceMs: since, officeCode: code };
 }
 

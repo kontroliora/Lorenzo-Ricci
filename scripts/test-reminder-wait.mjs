@@ -24,6 +24,7 @@ ok(!w(base([ev("office", "1164", 1), ev("is_returning_to_sender", "1164", 8)])),
 ok(!w(base([ev("office", "1164", 1)], { shortDeliveryStatus: "Върната" })), "'Върната' = not waiting");
 // moved on from the office (redirected / back at a hub)
 ok(!w(base([ev("office", "1164", 1), ev("office", "9999", 4)])), "latest event at another office = not waiting");
+ok(w(base([ev("office", "1164", 1), { destinationType: "notification", officeCode: null, time: T0 + 2 * D }, ev("office", "1164", 3)])), "later notices / events at the same office = still waiting");
 // still travelling
 ok(!w(base([ev("office", "9999", 0)])), "never reached the customer's office = not waiting");
 ok(!w(base([])), "no events = not waiting");
