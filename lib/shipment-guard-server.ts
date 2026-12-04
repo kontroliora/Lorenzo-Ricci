@@ -14,7 +14,7 @@ import {
 const BASE = "https://ee.econt.com/services/Shipments/ShipmentService";
 const D = 86_400_000;
 const ORDER_COLS = "id, order_ref, name, phone, status, created_at, items, total, shipping_cost, source_site, payment_method, payment_status, paid_at, stripe_payment_intent, stripe_session_id, tracking_number, econt_shipment_number, shipped_at, excluded_from_stock, is_international";
-const PARCEL_COLS = "id, order_id, ship_group, status, mixed, tracking_number, econt_shipment_number, econt_label_status, cod_amount, shipping_amount, shipped_at, econt_label_pdf_url, econt_label_error";
+const PARCEL_COLS = "id, order_id, ship_group, status, mixed, tracking_number, econt_shipment_number, econt_label_status, cod_amount, shipping_amount, shipped_at, econt_label_pdf_url, econt_label_error, econt_label_created_at";
 
 /** Every waybill of our account ("lr" = ECONT_USER) created in the window. Throws when Econt does not answer: never "no waybills". */
 async function econtWaybills(now: number): Promise<GuardWaybill[]> {

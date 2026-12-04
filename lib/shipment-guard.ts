@@ -14,10 +14,12 @@
 //  9 Половин смесена      mixed order: one parcel out, the other still without a waybill 48 h later
 // 10 Минала покрай панела order still in "За обаждане" but Econt already accepted a waybill for it
 // 11 Еконт спря приема   "Приемът е временно преустановен" for 24 h of automatic tries: Деивид calls the customer for an office (04.12.2026)
+// 13 Без Преглед/Тест   a COD parcel still to send whose label has no "Преглед" + "Тест": a panel label made before they were sent
+//                       (04.12.2026), or a waybill typed in by hand (made in Econt's app: we cannot read it back)       СПЕШНО
 
 import { hasCardMoney, isCard } from "./payments";
 import { orderGroups, splitOrder, type ShipGroupKey, type SplitOrder } from "./shipment-split";
-import { labelCodOf } from "./econt-shipping-core";
+import { labelCodOf, PREGLED_SINCE } from "./econt-shipping-core";
 import { SUSPENDED_GAVE_UP } from "./econt-address";
 import { pickupInfoOf, type PickupFacts } from "./partner/pickup";
 
@@ -25,7 +27,7 @@ export const GUARD_DAYS = 14;
 export const COD_TOLERANCE = 2;
 export const H = 3_600_000;
 export const REMIND_MS = 24 * H;
-export const URGENT_CHECKS = new Set([1, 2, 3]);
+export const URGENT_CHECKS = new Set([1, 2, 3, 13]);
 /** Shown in the panel and given to staff as tasks, never sent to the owner's Telegram (owner, 04.12.2026). */
 export const QUIET_CHECKS = new Set([12]);
 /** Expected COD (owner, 02.12.2026): a PANEL label made before 54521ea (02.12 08:37:39 UTC) = the full parcel amount incl. delivery;
@@ -42,7 +44,7 @@ export const CHECK_TITLE: Record<number, string> = {
   1: "Грешен наложен платеж", 2: "Платена с карта, но с наложен платеж", 3: "Отказана поръчка, но пратката е приета",
   4: "Товарителница с чужд телефон", 5: "Две товарителници за една поръчка", 6: "Товарителница без поръчка в панела",
   7: "Изпратена, но Еконт не я е приел", 8: "Потвърдена, но без товарителница", 9: "Смесена: едната пратка не е тръгнала",
-  10: "Минала покрай панела (още в За обаждане)", 11: "Еконт спря приема за този адрес", 12: "Непотърсена в офиса на Еконт",
+  10: "Минала покрай панела (още в За обаждане)", 11: "Еконт спря приема за този адрес", 12: "Непотърсена в офиса на Еконт", 13: "Товарителница с наложен платеж без Преглед/Тест",
 };
 
 export type Who = "Коко" | "Деивид" | "Коко и Деивид" | "неясно";
@@ -77,6 +79,7 @@ export type GuardParcel = {
   cod_amount: number | string; shipping_amount?: number | string | null; shipped_at?: string | null;
   econt_label_pdf_url?: string | null;   // set only on a label the panel made (a typed-in hand-made one has none)
   econt_label_error?: string | null;     // why the panel's label failed (shown to staff in plain words)
+  econt_label_created_at?: string | null;
 };
 export type GuardInput = {
   now: number;
@@ -89,7 +92,7 @@ export type GuardInput = {
 
 export type Problem = {
   key: string;            // stable: the same problem keeps its key between runs
-  check: number;          // 1..11
+  check: number;          // 1..13
   urgent: boolean;
   sig: string;            // changes when the problem changes (-> notified again)
   orderId: number | null;
@@ -354,6 +357,18 @@ export function findProblems(inp: GuardInput): Problem[] {
 
     // a fake order is not to be sent (owner's mark): no "no waybill yet" for it; if one went out anyway, check 3 says so
     if (o.status !== "confirmed" || isDead(o)) continue;
+    // 13: COD parcel still here whose label has no Преглед / Тест (owner 04.12.2026): an old panel label (the cron re-makes those; this
+    //     fires only if that failed) or one typed in by hand (made in Econt's app; Econt gives no way to read the setting back)
+    if (!hasCardMoney(o)) for (const p of ps) {
+      if (p.status !== "pending" || p.econt_label_status !== "created" || !numOf(p) || (Number(p.cod_amount) || 0) <= 0) continue;
+      const made = ms(p.econt_label_created_at);
+      const handMade = !p.econt_label_pdf_url;
+      if (!handMade && !(made < PREGLED_SINCE)) continue;
+      const who = whoOfGroup(p.ship_group);
+      add({ key: `13:${numOf(p)}`, check: 13, sig: "", ...base(o), who, awb: numOf(p), urgent: true,
+        text: handMade ? `Товарителница ${numOf(p)} е въведена на ръка (направена в Еконт): не знаем дали е с „Преглед“ и „Тест“.` : `Товарителница ${numOf(p)} е без „Преглед“ и „Тест“ (направена преди 04.12).`,
+        ...task(who, handMade ? `Провери в Еконт, че товарителница ${numOf(p)} е с „Преглед“ и „Тест“. Ако не е: анулирай я и направи нова с тях.` : `Не изпращай пратката с етикет ${numOf(p)}: кажи на Давид (трябва нов етикет с „Преглед“ и „Тест“).`, true) });
+    }
     // 11: Econt has not taken parcels for this address for 24 h of tries: only another office helps -> Деивид calls (owner, 04.12.2026)
     for (const p of ps) {
       if (p.status !== "pending" || !String(p.econt_label_error ?? "").includes(SUSPENDED_GAVE_UP)) continue;

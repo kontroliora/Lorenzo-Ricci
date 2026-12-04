@@ -163,7 +163,7 @@ export function ShipToday({ api, initial, footer, afterSteps, owner = false, emb
           <li>Натискаш „Принтирай“, лепиш етикетите и носиш пратките в Еконт.</li>
         </ol>
         <p style={{ margin: "6px 0 0" }}>Останалото системата го отчита сама.</p>
-        <p style={{ margin: "6px 0 0", color: "#8a1c1c", fontWeight: 600 }}>Ако на някоя пратка пише червено, правиш товарителницата в приложението на Еконт и въвеждаш номера ѝ в панела.</p>
+        <p style={{ margin: "6px 0 0", color: "#8a1c1c", fontWeight: 600 }}>Ако на някоя пратка пише червено, правиш товарителницата в приложението на Еконт (с наложен платеж: отбележи „Преглед“ и „Тест“) и въвеждаш номера ѝ в панела.</p>
       </details>
       {afterSteps && <div style={{ marginTop: 14 }}>{afterSteps}</div>}
 
@@ -349,6 +349,7 @@ function ManualWaybill({ r, api, disabled, run }: { r: ShipRow; api: ShipApi; di
         </>
       )}
       <p style={{ margin: 0, fontSize: 14, color: "#6b6456" }}>Направи я в Еконт (приложение/сайт), после въведи номера тук.</p>
+      <p data-testid="manual-pregled" style={{ margin: "4px 0 0", fontSize: 15, fontWeight: 800, color: "#8a1c1c" }}>Отбележи „Преглед“ и „Тест“ (задължително при наложен платеж).</p>
       {res && !res.ok && (
         <div role="alert" style={{ padding: "10px 12px", borderRadius: 10, background: "#fdecea", border: "2px solid #E24B4A", color: "#8a1c1c", fontSize: 16, fontWeight: 600 }}>
           {res.message}

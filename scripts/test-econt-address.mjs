@@ -2,7 +2,7 @@
 // The three addresses the owner named (Таня Борисова, Мехрибан, Алберто Христов), Емил Калчев's broken e-mail, typo rules.
 import assert from "node:assert";
 import { resolveCity, parseAddress, addressShapes, matchPlaceName, validEmail, editDistance, SUSPENDED, ADDRESS_ERROR, BAD_EMAIL } from "../lib/econt-address.ts";
-import { buildLabel } from "../lib/econt-shipping-core.ts";
+import { buildLabel, pregledProblem, pregledIgnored, PREGLED_SINCE } from "../lib/econt-shipping-core.ts";
 import { findProblems, labelErrorTask } from "../lib/shipment-guard.ts";
 
 let n = 0;
@@ -106,5 +106,31 @@ const gave = probs("Еконт: Приемът е временно преуст�
 const p11 = gave.find((p) => p.check === 11);
 ok(p11 && p11.task?.person === "Деивид" && /Звънни на клиента да избере офис на Еконт/.test(p11.task.text), "check 11 gives Деивид the call task");
 ok(!probs("Еконт: Приемът е временно преустановен: ... Нов опит автоматично на всеки 2 ч за 24 ч (опит 3 от 13).").some((p) => p.check === 11), "no task while the tries go on");
+
+// ── "Преглед" и "Тест" (owner 04.12.2026) ──
+const pr = (o) => buildLabel({ ...order, ...o }, sender, () => "jewelry", null, { city: { id: 35 }, shape: { street: "ул. Зайчар", num: "21" } }).label;
+const codL = pr({});
+ok(codL.payAfterAccept === true && codL.payAfterTest === true, "COD label: Преглед + Тест");
+ok(pregledProblem(codL, "lorenzo-ricci") === null, "COD label passes the final check");
+const cardL = pr({ payment_method: "card", payment_status: "paid", stripe_payment_intent: "pi_1" });
+ok(cardL.payAfterAccept === true && !cardL.services, "card label: Преглед, no COD");
+ok(pregledProblem(cardL, "lorenzo-ricci") === null, "card label passes");
+const bare = { ...codL }; delete bare.payAfterTest;
+ok(/СТОП/.test(pregledProblem(bare, "lorenzo-ricci") ?? ""), "COD label without Тест is stopped");
+const none = { ...codL }; delete none.payAfterAccept; delete none.payAfterTest;
+ok(/СТОП/.test(pregledProblem(none, "lorenzo-ricci") ?? ""), "COD label without both is stopped");
+ok(/Еконтомат/.test(pregledIgnored({ payAfterAcceptIgnored: "ignored for APS" }, codL, "lorenzo-ricci") ?? ""), "Econt dropped them (Еконтомат): COD stopped");
+ok(pregledIgnored({ payAfterAcceptIgnored: null }, codL, "lorenzo-ricci") === null, "not dropped: fine");
+ok(pregledIgnored({ payAfterAcceptIgnored: "x" }, cardL, "lorenzo-ricci") === null, "card to an Еконтомат: still made");
+const chr = buildLabel({ ...order, source_site: "chronobg", external_order_id: "C1", courier: "econt" }, sender, () => "jewelry", "1164").label;
+ok(chr.payAfterAccept === undefined && pregledProblem(chr, "chronobg") === null, "CHRONOBG untouched");
+
+// guard check 13
+const g12 = (parcel) => findProblems({ now, waybills: [], statuses: new Map(), orders: [gOrder], parcels: [{ ...gParcel(null), econt_label_status: "created", econt_shipment_number: "1055319073275", ...parcel }], confirmedAt: new Map([[1838, now - 3_600_000]]) }).find((p) => p.check === 13);
+const old12 = g12({ econt_label_pdf_url: "http://x", econt_label_created_at: new Date(PREGLED_SINCE - 3_600_000).toISOString() });
+ok(old12 && old12.urgent && old12.task?.person === "Деивид", "check 13: an old panel label with COD is urgent");
+ok(!g12({ econt_label_pdf_url: "http://x", econt_label_created_at: new Date(PREGLED_SINCE + 60_000).toISOString() }), "check 13: a new panel label is fine");
+ok(/Провери в Еконт/.test(g12({ econt_label_pdf_url: null, econt_label_created_at: new Date(PREGLED_SINCE + 60_000).toISOString() })?.task?.text ?? ""), "check 13: a hand-typed waybill -> check it in Econt");
+ok(!g12({ cod_amount: 0, econt_label_pdf_url: "http://x", econt_label_created_at: new Date(PREGLED_SINCE - 3_600_000).toISOString() }), "check 13: no COD -> nothing");
 
 console.log(`test:address OK (${n} checks)`);

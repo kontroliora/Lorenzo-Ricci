@@ -71,6 +71,8 @@ export function plainError(raw: string | null | undefined): { text: string; offi
   const t = String(raw ?? "");
   const r = (text: string, officePick = false, manual = true, officeRequired = officePick) => ({ text, officePick, officeRequired, manual });
   // automatic retries (04.12.2026): say that the system tries by itself, so nobody clicks or calls for nothing
+  if (/Еконтомат/i.test(t) && /Преглед/.test(t)) return r("Еконтомат не позволява „Преглед“ и „Тест“. Звънни на клиента да избере офис на Еконт (не Еконтомат) и го избери тук.", true, true, true);
+  if (/без „Преглед“/.test(t)) return r("Товарителницата щеше да е без „Преглед“ и „Тест“, затова не е създадена. Кажи на Давид.", false, false);
   if (/панелът се обнови/i.test(t)) return /повторният опит/.test(t)
     ? r("Товарителницата не излезе: панелът се обнови точно тогава (два пъти). Натисни „Опитай пак“.", false, false)
     : r("Товарителницата не излезе: панелът се обнови точно тогава. Системата опитва сама след 30 сек.", false, false);

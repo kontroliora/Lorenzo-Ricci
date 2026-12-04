@@ -39,7 +39,7 @@ import { ensureShipments, readShipment, readShipments, syncOrderFromShipments, t
 import { customerPaysDelivery, receiverGroupOf, splitOrder, SHIP_GROUP_LABEL, type ShipGroupKey, type SplitOrder } from "./shipment-split";
 import { hasCardMoney } from "./payments";
 import {
-  type ResolvedAddress, payerProblem, labelCodOf, codAmountOf, buildLabel, chronobgSenderLeak, codMismatch, econtErrorText, isOfficeDelivery, notForEcont, otherCourierIn, OTHER_COURIER_ERROR, labelBlockReason, matchOffice, officeCodeOf, senderGroupOf, senderGroupOfShipment, senderProblem,
+  type ResolvedAddress, pregledProblem, pregledIgnored, PREGLED_SINCE, payerProblem, labelCodOf, codAmountOf, buildLabel, chronobgSenderLeak, codMismatch, econtErrorText, isOfficeDelivery, notForEcont, otherCourierIn, OTHER_COURIER_ERROR, labelBlockReason, matchOffice, officeCodeOf, senderGroupOf, senderGroupOfShipment, senderProblem,
   accountOfDb, dbOfAccount, NO_SENDER, RECEIVER_PAYS_COD, ACCOUNT_LABEL, OUR_COMPANY, type EcontAccount, type LabelOrder, type Sender, type SenderGroup, type SenderRow,
 } from "./econt-shipping-core";
 
@@ -342,6 +342,9 @@ async function createShipmentLabelInner(sb: SupabaseClient, shipmentId: number, 
       }
       throw e;
     }
+    // "Преглед" и "Тест": Econt must not have dropped them (Еконтомат), and the label we send must carry them
+    const pregled = pregledProblem(built.label, ord.source_site) ?? pregledIgnored(checked, built.label, ord.source_site);
+    if (pregled) { await setShipError(sb, shipmentId, pregled); return { ok: false, error: pregled }; }
     // who pays the delivery: COD -> the receiver, card -> us (econt-shipping-core.ts payerProblem)
     const payer = payerProblem(checked, ord.source_site, codAmountOf(parcel), parcel.receiver_pays !== false);
     if (payer) {
@@ -350,6 +353,8 @@ async function createShipmentLabelInner(sb: SupabaseClient, shipmentId: number, 
       return { ok: false, error: payer };
     }
     let made: LabelAnswer;
+    // the very last check before a real label: never one without Преглед / Тест (owner, 04.12.2026)
+    { const stop = pregledProblem(built.label, ord.source_site); if (stop) { await setShipError(sb, shipmentId, stop); return { ok: false, error: stop }; } }
     try {
       made = await econtCall<LabelAnswer>(account, "Shipments/LabelService.createLabel", { label: built.label, mode: "create" });
     } catch (e) {
@@ -366,6 +371,8 @@ async function createShipmentLabelInner(sb: SupabaseClient, shipmentId: number, 
     const num = String(made.label?.shipmentNumber ?? "").trim();
     const pdf = String(made.label?.pdfURL ?? "").trim();
     if (!num) { const t = "Еконт не върна номер на товарителница."; await setShipError(sb, shipmentId, t); return { ok: false, error: t }; }
+    // Econt made it but dropped Преглед / Тест: annulled at once, never printed
+    { const dropped = pregledIgnored(made, built.label, ord.source_site); if (dropped) { await deleteInEcont(account, num).catch(() => null); await setShipError(sb, shipmentId, `${dropped} (${num} е анулирана.)`); return { ok: false, error: dropped }; } }
 
     let saved = false;
     for (let i = 0; i < 3 && !saved; i++) {
@@ -918,6 +925,11 @@ export async function retryLabelsAuto(sb: SupabaseClient, opts: { shipmentId?: n
       }
     }
   }
+  // 4. Labels made BEFORE Преглед / Тест were sent (PREGLED_SINCE), not accepted by Econt yet: annulled and made again (owner 04.12.2026)
+  if (opts.shipmentId == null) {
+    const r = await relabelForPregled(sb, now).catch((e) => { console.error("[econt-shipping] relabel", e); return [] as AutoRetryResult["results"]; });
+    for (const x of r) { out.tried++; if (x.ok) out.made++; out.results.push(x); }
+  }
   for (const row of rows) {
     const age = now - (Date.parse(row.updated_at ?? "") || 0);
     const stale = row.econt_label_error === AUTO_LABEL_STALE || (isStaleAutoError(row.econt_label_error) && row.econt_label_error !== AUTO_LABEL_STALE_AGAIN && opts.shipmentId == null);
@@ -928,6 +940,39 @@ export async function retryLabelsAuto(sb: SupabaseClient, opts: { shipmentId?: n
     const r = await createShipmentLabel(sb, row.id, stale ? { autoRetry: true } : {}).catch((e) => ({ ok: false as const, error: String(e) }));
     if (r.ok) out.made++;
     out.results.push({ shipmentId: row.id, ok: r.ok, text: r.ok ? r.shipmentNumber : r.error });
+  }
+  return out;
+}
+
+/** Writes "товарителница A анулирана, нова B с Преглед и Тест: принтирай новия етикет" in the order's history (it is also the mark
+ *  that the parcel was done: never twice). */
+export const RELABEL_MARK = "с Преглед и Тест";
+async function relabelForPregled(sb: SupabaseClient, now: number): Promise<AutoRetryResult["results"]> {
+  if (labelMode() !== "live") return [];
+  const since = new Date(now - 7 * 86_400_000).toISOString();
+  const { data, error } = await sb.from("order_shipments").select("*").eq("status", "pending").eq("econt_label_status", "created")
+    .is("handed_over_at", null).is("tracking_number", null).not("econt_label_pdf_url", "is", null).in("econt_label_account", ["lr", "partner"])
+    .gte("econt_label_created_at", since).lt("econt_label_created_at", new Date(PREGLED_SINCE).toISOString()).limit(60);
+  if (error || !data?.length) return [];
+  const out: AutoRetryResult["results"] = [];
+  for (const s of data as ShipmentRow[]) {
+    const o = await readOrder(sb, s.order_id);
+    if (!o || o.status !== "confirmed" || o.source_site === "chronobg") continue;
+    const old = String(s.econt_shipment_number);
+    const { count } = await sb.from("order_status_log").select("order_id", { count: "exact", head: true }).eq("order_id", o.id).ilike("new_status", `%${old}%${RELABEL_MARK}%`);
+    if (count) continue;
+    const account = await accountOfShipment(sb, o, s);
+    if (await acceptedByEcont(account, old)) continue;   // already on its way: not touched (the owner gets the list)
+    const del = await deleteInEcont(account, old).catch((e) => ({ ok: false, error: String(e) }));
+    if (!del.ok) { out.push({ shipmentId: s.id, ok: false, text: `${old}: анулирането не успя: ${del.error ?? ""}` }); continue; }
+    await sb.from("order_shipments").update({ econt_label_status: "cancelled", econt_label_error: null }).eq("id", s.id).eq("econt_label_status", "created");
+    const r = await createShipmentLabel(sb, s.id).catch((e) => ({ ok: false as const, error: String(e) }));
+    const { count: n } = await sb.from("order_status_log").select("order_id", { count: "exact", head: true }).eq("order_id", o.id);
+    await sb.from("order_status_log").insert({
+      order_id: o.id, old_status: `товарителница ${old}`, changed_by: null, changed_by_email: null, change_number: (n ?? 0) + 1,
+      new_status: r.ok ? `анулирана, нова ${r.shipmentNumber} ${RELABEL_MARK}: принтирай новия етикет` : `анулирана (без Преглед и Тест); новата не се създаде: ${r.error.slice(0, 200)} (${RELABEL_MARK})`,
+    });
+    out.push({ shipmentId: s.id, ok: r.ok, text: r.ok ? `${old} -> ${r.shipmentNumber}` : `${old}: ${r.error}` });
   }
   return out;
 }
