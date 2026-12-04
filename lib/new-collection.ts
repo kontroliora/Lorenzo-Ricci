@@ -138,7 +138,7 @@ export const METAL_SWATCH: Record<Metal, { bg: string; ro: string; color: string
 /** Collection pieces switched to "Изчерпан" by the owner (catalogue inStock: false) while the live stock count stays as it is.
  *  The page still shows (with "Изчерпан"), it leaves recommendations, and its metal swatch is greyed. */
 export const COLLECTION_SOLD_OUT: ReadonlySet<string> = new Set([
-  "bracelet-spira-gold", // owner, 02.12.2026
+  // e.g. "bracelet-spira-gold" (sold out 02.12 - back in stock 05.12.2026, 22 pcs)
 ]);
 
 /**
