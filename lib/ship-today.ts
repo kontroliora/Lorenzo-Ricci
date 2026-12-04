@@ -186,6 +186,14 @@ export async function shipCancelTarget(sb: SupabaseClient, group: ShipGroup, id:
   const m = await mineOrNull(sb, id, group);
   if (!m) return { ok: false, message: NOT_YOURS };
   if (hasCardMoney(m.o)) return { ok: false, message: "Платена е с карта: отказът връща парите в Stripe, затова го прави само Давид." };
+  // a mixed order whose OTHER parcel has left / been handed over / got its label: cancelling the whole order would annul or orphan a
+  // parcel already on its way (review 04.12.2026) -> the owner decides
+  if (m.s.mixed) {
+    const { data: others } = await sb.from("order_shipments").select("id, status, handed_over_at, econt_label_status, tracking_number").eq("order_id", m.o.id).neq("id", m.s.id);
+    const gone = ((others ?? []) as { status: string; handed_over_at: string | null; econt_label_status: string | null; tracking_number: string | null }[])
+      .some((p) => p.status !== "pending" && p.status !== "cancelled" || !!p.handed_over_at || !!p.tracking_number);
+    if (gone) return { ok: false, message: "Смесена поръчка: пратката на Коко вече е тръгнала. Отказ само от Давид." };
+  }
   return { ok: true, orderId: m.o.id, ref: m.o.order_ref ?? `#${m.o.id}` };
 }
 

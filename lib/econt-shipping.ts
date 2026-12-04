@@ -39,7 +39,7 @@ import { ensureShipments, readShipment, readShipments, syncOrderFromShipments, t
 import { customerPaysDelivery, receiverGroupOf, splitOrder, SHIP_GROUP_LABEL, type ShipGroupKey, type SplitOrder } from "./shipment-split";
 import { hasCardMoney } from "./payments";
 import {
-  type ResolvedAddress, pregledProblem, pregledIgnored, PREGLED_SINCE, payerProblem, labelCodOf, codAmountOf, buildLabel, chronobgSenderLeak, codMismatch, econtErrorText, isOfficeDelivery, notForEcont, otherCourierIn, OTHER_COURIER_ERROR, labelBlockReason, matchOffice, officeCodeOf, senderGroupOf, senderGroupOfShipment, senderProblem,
+  type ResolvedAddress, pregledProblem, pregledIgnored, PREGLED_SINCE, TEST_ALL_SINCE, payerProblem, labelCodOf, codAmountOf, buildLabel, chronobgSenderLeak, codMismatch, econtErrorText, isOfficeDelivery, notForEcont, otherCourierIn, OTHER_COURIER_ERROR, labelBlockReason, matchOffice, officeCodeOf, senderGroupOf, senderGroupOfShipment, senderProblem,
   accountOfDb, dbOfAccount, NO_SENDER, RECEIVER_PAYS_COD, ACCOUNT_LABEL, OUR_COMPANY, type EcontAccount, type LabelOrder, type Sender, type SenderGroup, type SenderRow,
 } from "./econt-shipping-core";
 
@@ -910,12 +910,17 @@ export async function retryLabelsAuto(sb: SupabaseClient, opts: { shipmentId?: n
   // 3. a parcel of a CONFIRMED order that never got a label because it was made AFTER the confirm (a mixed order split by hand, a
   //    parcel added later): nothing else would ever make it (04.12.2026: Деивид saw "Няма товарителница" on LR-WMM4TP5Q). 10 min old.
   if (opts.shipmentId == null) {
-    const { data: none } = await sb.from("order_shipments").select("id, order_id, updated_at").eq("status", "pending").eq("econt_label_status", "none")
-      .is("tracking_number", null).is("handed_over_at", null).lt("updated_at", new Date(now - 10 * 60_000).toISOString()).limit(100);
+    // parcels made in the last 7 days only: an old confirmed order may have left with a waybill made by hand and never typed in
+    const { data: none } = await sb.from("order_shipments").select("id, order_id, updated_at, mixed").eq("status", "pending").eq("econt_label_status", "none")
+      .is("tracking_number", null).is("handed_over_at", null).lt("updated_at", new Date(now - 10 * 60_000).toISOString())
+      .gte("created_at", new Date(now - 7 * 86_400_000).toISOString()).limit(100);
     const ids = [...new Set(((none ?? []) as { order_id: number }[]).map((x) => x.order_id))];
     if (ids.length) {
       const { data: ords } = await sb.from("orders").select("*").in("id", ids).eq("status", "confirmed");
-      const ok = new Set(((ords ?? []) as LabelRow[]).filter((o) => !notForEcont(o) && o.source_site !== "chronobg").map((o) => o.id));
+      // a one-parcel order with a waybill number on the ORDER itself has left already (typed in before parcels existed): never a second label
+      const single = new Set(((none ?? []) as { order_id: number; mixed?: boolean | null }[]).filter((x) => !x.mixed).map((x) => x.order_id));
+      const ok = new Set(((ords ?? []) as LabelRow[]).filter((o) => !notForEcont(o) && o.source_site !== "chronobg"
+        && !(single.has(o.id) && (String((o as { tracking_number?: string | null }).tracking_number ?? "").trim() || String(o.econt_shipment_number ?? "").trim()))).map((o) => o.id));
       for (const x of (none ?? []) as { id: number; order_id: number; updated_at: string | null }[]) {
         if (!ok.has(x.order_id)) continue;
         out.tried++;
@@ -950,19 +955,29 @@ export const RELABEL_MARK = "с Преглед и Тест";
 async function relabelForPregled(sb: SupabaseClient, now: number): Promise<AutoRetryResult["results"]> {
   if (labelMode() !== "live") return [];
   const since = new Date(now - 7 * 86_400_000).toISOString();
-  const { data, error } = await sb.from("order_shipments").select("*").eq("status", "pending").eq("econt_label_status", "created")
+  const pick = () => sb.from("order_shipments").select("*").eq("status", "pending").eq("econt_label_status", "created")
     .is("handed_over_at", null).is("tracking_number", null).not("econt_label_pdf_url", "is", null).in("econt_label_account", ["lr", "partner"])
-    .gte("econt_label_created_at", since).lt("econt_label_created_at", new Date(PREGLED_SINCE).toISOString()).limit(60);
-  if (error || !data?.length) return [];
+    .gte("econt_label_created_at", since);
+  // (a) every label made before Преглед / Тест were sent; (b) a label WITHOUT cash on delivery (card / Revolut / €0) made before "Тест"
+  //     was added to those too (TEST_ALL_SINCE, owner rule 1, 04.12.2026)
+  const [a, b] = await Promise.all([
+    pick().lt("econt_label_created_at", new Date(PREGLED_SINCE).toISOString()).limit(60),
+    pick().lt("econt_label_created_at", new Date(TEST_ALL_SINCE).toISOString()).eq("cod_amount", 0).limit(60),
+  ]);
+  const data = [...new Map([...(a.data ?? []), ...(b.data ?? [])].map((r) => [(r as ShipmentRow).id, r])).values()];
+  if (a.error || b.error || !data.length) return [];
   const out: AutoRetryResult["results"] = [];
   for (const s of data as ShipmentRow[]) {
     const o = await readOrder(sb, s.order_id);
     if (!o || o.status !== "confirmed" || o.source_site === "chronobg") continue;
     const old = String(s.econt_shipment_number);
-    const { count } = await sb.from("order_status_log").select("order_id", { count: "exact", head: true }).eq("order_id", o.id).ilike("new_status", `%${old}%${RELABEL_MARK}%`);
+    const { count } = await sb.from("order_status_log").select("order_id", { count: "exact", head: true }).eq("order_id", o.id).eq("old_status", `товарителница ${old}`).ilike("new_status", `%${RELABEL_MARK}%`);
     if (count) continue;
     const account = await accountOfShipment(sb, o, s);
-    if (await acceptedByEcont(account, old)) continue;   // already on its way: not touched (the owner gets the list)
+    // only when Econt ANSWERS that it has not taken the parcel: no answer = not touched (the status call swallows its errors)
+    const st = await getRawStatuses([old], account === "partner" ? null : account).catch(() => null);
+    const raw = st?.get(old);
+    if (!raw || raw.sendTime != null) continue;
     const del = await deleteInEcont(account, old).catch((e) => ({ ok: false, error: String(e) }));
     if (!del.ok) { out.push({ shipmentId: s.id, ok: false, text: `${old}: анулирането не успя: ${del.error ?? ""}` }); continue; }
     await sb.from("order_shipments").update({ econt_label_status: "cancelled", econt_label_error: null }).eq("id", s.id).eq("econt_label_status", "created");

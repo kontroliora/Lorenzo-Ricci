@@ -348,8 +348,9 @@ export function buildLabel(o: LabelOrder, sender: Sender, categoryOf: CategoryOf
   // "Преглед" и "Тест" (owner, 04.12.2026, МНОГО ВАЖНО): every Lorenzo Ricci label with cash on delivery may be opened AND tried before
   // paying (Econt: payAfterAccept / payAfterTest); paid by card: "Преглед". Checked again before Econt is asked (pregledProblem).
   if (o.source_site !== "chronobg") {
+    // owner 04.12.2026 (rule 1, без изключение): BOTH on every LR label - COD, card / Revolut Pay, €0 рекламация, mixed, office, door
     label.payAfterAccept = true;
-    if (cod > 0) label.payAfterTest = true;
+    label.payAfterTest = true;
   }
   // cash on delivery: the receiver pays the delivery + COD fee to Econt (card: no field = the sender pays). CHRONOBG: untouched.
   // a mixed order's cheaper parcel (receiver_pays false): no field = we pay it (owner, 02.12.2026)
@@ -360,23 +361,22 @@ export function buildLabel(o: LabelOrder, sender: Sender, categoryOf: CategoryOf
 // ── "Преглед" и "Тест" (owner, 04.12.2026) ─────────────────────────────────────
 /** Labels the panel made before this time were made WITHOUT Преглед / Тест (the fields were never sent before 04.12.2026). */
 export const PREGLED_SINCE = Date.parse("2026-12-04T10:05:42Z");   // 809ba39 went live: labels from then on carry them
-export const PREGLED_MISSING = "СТОП: товарителница с наложен платеж без „Преглед“ и „Тест“: не се създава.";
-export const PREGLED_IGNORED = "Еконт не позволява „Преглед“ и „Тест“ за този адрес (Еконтомат): товарителница с наложен платеж не се прави. Звънни на клиента да избере офис на Еконт (не Еконтомат) и натисни „Опитай пак“.";
+export const PREGLED_MISSING = "СТОП: товарителница без „Преглед“ и „Тест“: не се създава.";
+export const PREGLED_IGNORED = "Еконт не позволява „Преглед“ и „Тест“ за този адрес (Еконтомат): товарителница не се прави. Звънни на клиента да избере офис на Еконт (не Еконтомат) и натисни „Опитай пак“.";
+/** Until this time labels WITHOUT cash on delivery (card / Revolut / €0) were made with "Преглед" only, no "Тест". Set to the deploy. */
+export const TEST_ALL_SINCE = Date.parse("2026-12-04T11:00:00Z");
 
 /** The last check before Econt is asked: a Lorenzo Ricci COD label must ask for both; card: "Преглед". null = fine. */
 export function pregledProblem(label: Record<string, unknown>, sourceSite: string | null | undefined): string | null {
   if (sourceSite === "chronobg") return null;
-  const cod = Number((label.services as { cdAmount?: number } | undefined)?.cdAmount ?? 0) || 0;
-  if (cod > 0) return label.payAfterAccept === true && label.payAfterTest === true ? null : PREGLED_MISSING;
-  return label.payAfterAccept === true ? null : "СТОП: товарителница без „Преглед“: не се създава.";
+  return label.payAfterAccept === true && label.payAfterTest === true ? null : PREGLED_MISSING;
 }
 
 /** Econt's answer says it dropped Преглед / Тест (payAfterAcceptIgnored: Еконтомат). A COD label is then not made; card: fine. */
 export function pregledIgnored(answer: unknown, label: Record<string, unknown>, sourceSite: string | null | undefined): string | null {
   if (sourceSite === "chronobg") return null;
   const why = String((answer as { payAfterAcceptIgnored?: unknown } | null)?.payAfterAcceptIgnored ?? "").trim();
-  const cod = Number((label.services as { cdAmount?: number } | undefined)?.cdAmount ?? 0) || 0;
-  return why && cod > 0 ? PREGLED_IGNORED : null;
+  return why ? PREGLED_IGNORED : null;   // card too (rule 1, без изключение): Еконтомат = no label, pick an office
 }
 
 // ── Econt errors -> one Bulgarian line ──────────────────────────────────────
