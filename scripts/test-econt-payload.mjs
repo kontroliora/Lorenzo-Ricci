@@ -14,6 +14,8 @@ import { hasCardMoney } from "../lib/payments.ts";
 let n = 0;
 const ok = (c, m) => { assert.ok(c, m); n++; };
 const OFFICE = { partner: "4640", fulfillment: "1164" };
+const AGREEMENT = "CD12345";          // our bank-payout agreement (env ECONT_LR_CD_AGREEMENT)
+const CHRONOBG_AGREEMENT = "CD99999"; // CHRONOBG's own: never on ours
 const JEWEL = (q = 1) => ({ slug: "necklace-noctis-gold", name: "Колие Noctis Gold", quantity: q, price: 104, currency: "€" });
 const WATCH = () => ({ slug: "yachting-black", name: "Yachting Black", quantity: 1, price: 74, currency: "€" });
 const CATEGORY = (slug) => (slug.startsWith("yachting") ? "watches" : "jewellery");
@@ -38,12 +40,13 @@ function parcelsOf(o) {
 /** The label of one parcel exactly as lib/econt-shipping.ts builds it (parcelView + sender of the group), and the facts the gate uses. */
 function labelOf(o, s) {
   const view = { ...o, items: s.items, cod_override: labelCodOf(s), receiver_pays: customerPaysDelivery(s) };
-  const sender = { client: { name: OUR_COMPANY, phones: ["+359883300067"] }, agent: { name: "Лице", phones: ["+359883300067"] }, officeCode: OFFICE[s.ship_group] };
+  const sender = { client: { name: OUR_COMPANY, phones: ["+359883300067"] }, agent: { name: "Лице", phones: ["+359883300067"] }, officeCode: OFFICE[s.ship_group], cdAgreement: AGREEMENT };
   const b = buildLabel(view, sender, CATEGORY, o.courier === "econt" ? o.econt_office_code : null, o.courier === "home" ? { city: { id: 35 }, shape: { street: "ул. Зайчар", num: "21" } } : null);
   assert.ok(!("error" in b), `build: ${JSON.stringify(b)}`);
   const fresh = splitOrder(o).find((p) => p.group === s.ship_group);
   const ctx = { sourceSite: o.source_site, account: "lorenzo-ricci", expectedOffice: OFFICE[s.ship_group], paidOnline: hasCardMoney(o),
-    expectedCod: hasCardMoney(o) || !fresh ? 0 : labelCodOf({ cod_amount: fresh.cod, shipping_amount: fresh.shipping }), receiverPays: customerPaysDelivery(s) };
+    expectedCod: hasCardMoney(o) || !fresh ? 0 : labelCodOf({ cod_amount: fresh.cod, shipping_amount: fresh.shipping }), receiverPays: customerPaysDelivery(s),
+    cdAgreement: AGREEMENT, foreignAgreements: [CHRONOBG_AGREEMENT] };
   return { label: b.label, ctx };
 }
 
@@ -74,6 +77,7 @@ for (const pay of [...Object.keys(PAY), "€0 рекламация"]) for (const
     codSum += cod;
     if (pay === "НП") {
       ok(cod > 0 && label.services.cdCurrency === "EUR", `${tag}: НП в EUR`);
+      ok(label.services.cdPayOptionsTemplate === AGREEMENT, `${tag}: НП по банков път (споразумение ${AGREEMENT})`);
       if (label.paymentReceiverMethod === RECEIVER_PAYS_COD) customerPays++;
     } else {
       ok(cod === 0 && !label.services, `${tag}: без НП`);
@@ -93,6 +97,10 @@ for (const pay of [...Object.keys(PAY), "€0 рекламация"]) for (const
       refuse((l) => { delete l.services; }, "без НП");
       refuse((l) => { l.services.cdCurrency = "BGN"; }, "НП в лева");
       refuse((l) => { if (l.paymentReceiverMethod) delete l.paymentReceiverMethod; else l.paymentReceiverMethod = RECEIVER_PAYS_COD; }, "грешен платец");
+      refuse((l) => { delete l.services.cdPayOptionsTemplate; }, "НП без споразумение (в брой)");
+      refuse((l) => { l.services.cdPayOptionsTemplate = "CD00001"; }, "чуждо споразумение");
+      refuse((l) => { l.services.cdPayOptionsTemplate = CHRONOBG_AGREEMENT; }, "споразумението на CHRONOBG");
+      { const bad = validateEcontPayload(label, { ...ctx, cdAgreement: null }); ok(bad.some((x) => /споразумение/.test(x)), `${tag}: без зададено споразумение -> отказ`); }
     } else {
       refuse((l) => { l.services = { cdAmount: 10, cdType: "get", cdCurrency: "EUR" }; }, "НП при платена / €0");
       refuse((l) => { l.paymentReceiverMethod = RECEIVER_PAYS_COD; }, "клиентът плаща доставката при платена / €0");
@@ -107,6 +115,8 @@ for (const pay of [...Object.keys(PAY), "€0 рекламация"]) for (const
 }
 
 // CHRONOBG keeps its own rules (no LR checks)
-ok(validateEcontPayload({}, { sourceSite: "chronobg", account: "chronobg", expectedOffice: "", paidOnline: false, expectedCod: 0, receiverPays: true }).length === 0, "CHRONOBG: not ours");
+ok(validateEcontPayload({}, { sourceSite: "chronobg", account: "chronobg", expectedOffice: "", paidOnline: false, expectedCod: 0, receiverPays: true, cdAgreement: null }).length === 0, "CHRONOBG: not ours");
+// a CHRONOBG label never gets OUR agreement: buildLabel takes the agreement of the sender it is given (its own account)
+{ const b = buildLabel({ id: 2, order_ref: "C-1", status: "confirmed", name: "X Y", phone: "0888", source_site: "chronobg", external_order_id: "9", courier: "econt", econt_office_code: "1080", items: [WATCH()], total: 79, payment_method: "cod" }, { client: { name: "CHRONOBG ООД", phones: ["1"] }, officeCode: "1000", cdAgreement: CHRONOBG_AGREEMENT }, CATEGORY, "1080"); ok(b.label.services.cdPayOptionsTemplate === CHRONOBG_AGREEMENT, "CHRONOBG: its own agreement"); }
 
 console.log(`test:payload OK (${combos} етикета в ${n} проверки)`);

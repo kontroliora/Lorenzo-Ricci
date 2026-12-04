@@ -119,6 +119,31 @@ async function companyOf(account: EcontAccount): Promise<Sender["client"]> {
   return client;
 }
 
+// ── Cash on delivery paid out BY BANK (owner 04.12.2026, URGENT) ──────────────
+// Econt pays a label's COD out the way its services.cdPayOptionsTemplate says (an agreement "CD…" of the SENDING account); without it,
+// in cash. Our agreement: env ECONT_LR_CD_AGREEMENT, else the ONE "bank" agreement in our Econt profile (getClientProfiles). CHRONOBG /
+// partner: their own env / profile only - never another account's number. Econt itself refuses an unknown number or a sender name that
+// is not the agreement's holder.
+const AGREEMENT_ENV: Record<EcontAccount, string> = { "lorenzo-ricci": "ECONT_LR_CD_AGREEMENT", chronobg: "CHRONOBG_ECONT_CD_AGREEMENT", partner: "PARTNER_ECONT_CD_AGREEMENT" };
+const agreementCache = new Map<string, { at: number; v: { num: string | null; holder: string | null; why?: string } }>();
+export async function cdAgreementOf(account: EcontAccount): Promise<{ num: string | null; holder: string | null; why?: string }> {
+  const env = (process.env[AGREEMENT_ENV[account]] ?? "").trim();
+  if (env && labelMode() === "live") return { num: env, holder: null };
+  const key = `${labelMode()}:${account}`;
+  const hit = agreementCache.get(key);
+  if (hit && Date.now() - hit.at < 3_600_000) return hit.v;
+  type Opt = { num?: string; method?: string; client?: { name?: string } | null };
+  let v: { num: string | null; holder: string | null; why?: string };
+  try {
+    const data = await econtCall<{ profiles?: { client?: { name?: string }; cdPayOptions?: Opt[] }[] }>(account, "Profile/ProfileService.getClientProfiles", {});
+    const banks = (data.profiles ?? []).flatMap((p) => (p.cdPayOptions ?? []).map((o) => ({ ...o, holder: o.client?.name ?? p.client?.name ?? null }))).filter((o) => String(o.method ?? "").toLowerCase() === "bank" && String(o.num ?? "").trim());
+    v = banks.length === 1 ? { num: String(banks[0].num).trim(), holder: banks[0].holder ?? null }
+      : { num: null, holder: null, why: banks.length ? `в Еконт има ${banks.length} споразумения за банков път (${banks.map((b) => b.num).join(", ")}): задай ${AGREEMENT_ENV[account]} във Vercel` : `в Еконт профила няма споразумение за изплащане на НП по банков път: задай ${AGREEMENT_ENV[account]} във Vercel` };
+  } catch (e) { return { num: null, holder: null, why: `Еконт профилът не се прочете: ${e instanceof Error ? e.message : String(e)}` }; }
+  agreementCache.set(key, { at: Date.now(), v });
+  return v;
+}
+
 /** The sender row of a group; null when the table / row is missing (= "Няма зададен подател"). */
 export async function readSender(sb: SupabaseClient, group: SenderGroup): Promise<SenderRow | null> {
   const { data, error } = await sb.from("shipping_senders").select("*").eq("sender_group", group).maybeSingle();
@@ -131,7 +156,11 @@ async function senderOf(row: SenderRow, account: EcontAccount): Promise<Sender> 
   // OUR account: the sender is always the company, fixed (whatever the Econt profile is called); the group's person is only the
   // contact person / who hands it over, and the company's phone on the label is that person's. CHRONOBG / partner: their own profile.
   const client = account === "lorenzo-ricci" ? { name: OUR_COMPANY, phones: agent.phones } : await companyOf(account);
-  return { client, agent, officeCode: String(row.econt_office_code).trim() };
+  const ag = await cdAgreementOf(account);
+  // Econt wants the sender named exactly as the agreement's holder: same company written differently (case / quotes) -> its spelling
+  const norm = (t: unknown) => String(t ?? "").toUpperCase().replace(/[„“"'»«]/g, "").replace(/\s+/g, " ").trim();
+  if (account === "lorenzo-ricci" && ag.holder && norm(ag.holder) === norm(OUR_COMPANY)) client.name = ag.holder;
+  return { client, agent, officeCode: String(row.econt_office_code).trim(), cdAgreement: ag.num, cdAgreementWhy: ag.why ?? null } as Sender & { cdAgreementWhy: string | null };
 }
 
 /** The account a label was made from (stored), else what its group says now. */
@@ -329,6 +358,9 @@ async function createShipmentLabelInner(sb: SupabaseClient, shipmentId: number, 
       sourceSite: ord.source_site, account, expectedOffice: prep.expectedOffice, paidOnline: hasCardMoney(ord),
       expectedCod: hasCardMoney(ord) || !fresh ? 0 : labelCodOf({ cod_amount: fresh.cod, shipping_amount: fresh.shipping }),
       receiverPays: receiverPays ?? customerPaysDelivery(s1),
+      // our agreement as read for THIS account; CHRONOBG's number must never be on our label
+      cdAgreement: account === "lorenzo-ricci" ? (await cdAgreementOf("lorenzo-ricci")).num : prep.cdAgreement,
+      foreignAgreements: [process.env.CHRONOBG_ECONT_CD_AGREEMENT, process.env.PARTNER_ECONT_CD_AGREEMENT].map((x) => String(x ?? "").trim()).filter((x) => x && account === "lorenzo-ricci"),
     };
     const payloadStop = async (label: Record<string, unknown>): Promise<LabelResult | null> => {
       const bad = validateEcontPayload(label, payloadCtx);
@@ -421,7 +453,7 @@ async function createShipmentLabelInner(sb: SupabaseClient, shipmentId: number, 
 }
 
 type Prepared =
-  | { ok: true; built: { label: Record<string, unknown> }; variants: Record<string, unknown>[]; account: EcontAccount; parcel: LabelRow; senderOffice: string; expectedOffice: string; place: CityPick | null }
+  | { ok: true; built: { label: Record<string, unknown> }; variants: Record<string, unknown>[]; account: EcontAccount; parcel: LabelRow; senderOffice: string; expectedOffice: string; cdAgreement: string | null; place: CityPick | null }
   | { ok: false; error: string; skipped?: boolean };
 
 /** Door delivery: the place and the address shapes from Econt's own lists, best first. null = office delivery / lists not loaded. */
@@ -528,6 +560,11 @@ async function prepareLabel(sb: SupabaseClient, ord: LabelRow, s: ShipmentRow, r
     const leak = chronobgSenderLeak(sender, [await readSender(sb, "main"), await readSender(sb, "womens_jewelry")]);
     if (leak) return { ok: false, error: leak };
   }
+  // owner 04.12.2026: no Lorenzo Ricci COD label without our bank-payout agreement (else Econt pays the money out in cash)
+  if (ord.source_site !== "chronobg" && codAmountOf(parcel) > 0 && !String(sender.cdAgreement ?? "").trim()) {
+    const why = (sender as Sender & { cdAgreementWhy?: string | null }).cdAgreementWhy;
+    return { ok: false, error: `СТОП: няма споразумение за изплащане на наложения платеж по банков път${why ? ` (${why})` : ""}. Товарителница не е създадена: Еконт би изплатил парите в брой. Кажи на Давид.` };
+  }
   const door = await resolveDoorAddress(parcel);
   const built = buildLabel(parcel, sender, categoryOf, office.code, door?.options[0] ?? null);
   if ("error" in built) return { ok: false, error: built.error };
@@ -538,7 +575,7 @@ async function prepareLabel(sb: SupabaseClient, ord: LabelRow, s: ShipmentRow, r
   }
   // the text as it was typed (no post code) stays the very last try
   if (door) { const raw = buildLabel(parcel, sender, categoryOf, office.code, null); if (!("error" in raw)) variants.push(raw.label); }
-  return { ok: true, built, variants, account, parcel, senderOffice: sender.officeCode, expectedOffice: String(row.econt_office_code ?? "").trim(), place: door?.place ?? null };
+  return { ok: true, built, variants, account, parcel, senderOffice: sender.officeCode, expectedOffice: String(row.econt_office_code ?? "").trim(), cdAgreement: sender.cdAgreement ?? null, place: door?.place ?? null };
 }
 
 /** A parcel whose label exists / that has moved: its side of the "who pays the delivery" decision is final. */

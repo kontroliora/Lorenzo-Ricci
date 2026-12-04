@@ -292,6 +292,9 @@ export function chronobgSenderLeak(sender: { client: { name: string; phones?: st
  *  who hands the parcel over (Econt "упълномощено лице", printed after the company: "Лоренцо Ричи ЕООД, К. Петров"); officeCode = the group's office. */
 export type Sender = {
   client: { name: string; phones: string[]; email?: string };
+  /** The account's agreement for paying the cash on delivery out BY BANK (Econt "CD…" number, services.cdPayOptionsTemplate).
+   *  Owner 04.12.2026: every Lorenzo Ricci COD label must carry it, else Econt pays the money out in cash. */
+  cdAgreement?: string | null;
   agent?: { name: string; phones: string[] } | null;
   officeCode: string;
 };
@@ -344,7 +347,7 @@ export function buildLabel(o: LabelOrder, sender: Sender, categoryOf: CategoryOf
   }
 
   const cod = codAmountOf(o);
-  if (cod > 0) label.services = { cdAmount: cod, cdType: "get", cdCurrency: "EUR" };
+  if (cod > 0) label.services = { cdAmount: cod, cdType: "get", cdCurrency: "EUR", ...(String(sender.cdAgreement ?? "").trim() ? { cdPayOptionsTemplate: String(sender.cdAgreement).trim() } : {}) };
   // "Преглед" и "Тест" (owner, 04.12.2026, МНОГО ВАЖНО): every Lorenzo Ricci label with cash on delivery may be opened AND tried before
   // paying (Econt: payAfterAccept / payAfterTest); paid by card: "Преглед". Checked again before Econt is asked (pregledProblem).
   if (o.source_site !== "chronobg") {
@@ -393,6 +396,10 @@ export type PayloadContext = {
   expectedCod: number;
   /** COD: the customer pays the delivery to Econt (false only for the cheaper parcel of a mixed order) */
   receiverPays: boolean;
+  /** our bank-payout agreement for cash on delivery (Econt "CD…"); a COD label without exactly this one is refused */
+  cdAgreement: string | null;
+  /** agreements of OTHER accounts (CHRONOBG): never on a Lorenzo Ricci label */
+  foreignAgreements?: string[];
 };
 
 export function validateEcontPayload(label: Record<string, unknown>, ctx: PayloadContext): string[] {
@@ -401,7 +408,8 @@ export function validateEcontPayload(label: Record<string, unknown>, ctx: Payloa
   const c = (n: unknown) => Math.round((Number(n) || 0) * 100);
   if (label.payAfterAccept !== true || label.payAfterTest !== true) bad.push("няма „Преглед“ и „Тест“");
   const client = (label.senderClient ?? {}) as { name?: string };
-  if (ctx.account === "lorenzo-ricci" && String(client.name ?? "").trim() !== OUR_COMPANY) bad.push(`подателят е „${client.name ?? "—"}“, а трябва „${OUR_COMPANY}“`);
+  const norm = (t: unknown) => String(t ?? "").toUpperCase().replace(/[„“"'»«]/g, "").replace(/\s+/g, " ").trim();
+  if (ctx.account === "lorenzo-ricci" && norm(client.name) !== norm(OUR_COMPANY)) bad.push(`подателят е „${client.name ?? "—"}“, а трябва „${OUR_COMPANY}“`);
   if (!String(ctx.expectedOffice ?? "").trim() || String(label.senderOfficeCode ?? "") !== String(ctx.expectedOffice).trim()) bad.push(`офисът на подателя е ${String(label.senderOfficeCode ?? "—")}, а за тази група е ${ctx.expectedOffice || "—"}`);
   const sv = (label.services ?? null) as { cdAmount?: number; cdCurrency?: string; cdType?: string } | null;
   const cod = c(sv?.cdAmount);
@@ -414,6 +422,11 @@ export function validateEcontPayload(label: Record<string, unknown>, ctx: Payloa
     if (payer != null) bad.push("без наложен платеж, а доставката е за получателя (трябва за наша сметка)");
   } else {
     if (cod !== c(ctx.expectedCod)) bad.push(`наложеният платеж е €${(cod / 100).toFixed(2)}, а трябва €${(c(ctx.expectedCod) / 100).toFixed(2)} (стоката)`);
+    // owner 04.12.2026: the money is paid out BY BANK under our agreement, never in cash
+    const tpl = String((sv as { cdPayOptionsTemplate?: string } | null)?.cdPayOptionsTemplate ?? "").trim();
+    if (!String(ctx.cdAgreement ?? "").trim()) bad.push("няма споразумение за изплащане на наложения платеж по банков път (ECONT_LR_CD_AGREEMENT)");
+    else if (tpl !== String(ctx.cdAgreement).trim()) bad.push(tpl ? `споразумението за НП е ${tpl}, а трябва ${ctx.cdAgreement}` : "наложеният платеж е без споразумение: Еконт би го изплатил в брой");
+    if (tpl && (ctx.foreignAgreements ?? []).map((x) => x.trim()).includes(tpl)) bad.push(`споразумението ${tpl} е на друг акаунт (CHRONOBG)`);
     if (sv?.cdCurrency !== "EUR" || sv?.cdType !== "get") bad.push("наложеният платеж не е в EUR / за събиране");
     if (ctx.receiverPays && payer !== RECEIVER_PAYS_COD) bad.push("наложен платеж, а доставката НЕ е за получателя");
     if (!ctx.receiverPays && payer != null) bad.push("тази пратка от смесената поръчка е за наша сметка, а доставката е за получателя");
