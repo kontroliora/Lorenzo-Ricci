@@ -10,7 +10,7 @@ import path from "node:path";
 import { mayAutoReload, QUIET_MS } from "../lib/auto-reload.ts";
 
 // ── 1. Simulated timeline ────────────────────────────────────────────────────────────────────────────────────────────────────────
-// Деивид: tap "✕ Отказва" at 0 s, "Отказа по телефон" at 3 s, "размисли" at 6 s; the cancel is sent and answered at 7 s.
+// Деивид: tap "✕ Отказва" at 0 s, then "ДА" at 6 s (one question since 04.12 evening, no reason); the cancel is sent and answered at 7 s.
 // A new build goes live at 1 s. The watcher tries to reload every 5 s. The order's status lives in `db`.
 function simulate({ buildAt, taps, answerAt, until, tickMs = 5_000, tapsAfter = [] }) {
   let lastInput = -Infinity, newer = false, reloadedAt = null, pickerOpen = false, inFlight = false;
@@ -124,3 +124,13 @@ assert.match(fs.readFileSync("components/ship/ShipToday.tsx", "utf8"), /<main da
 assert.match(fs.readFileSync("lib/health.ts", "utf8"), /safe\("cancelled_stay", \(\) => checkCancelledStay\(sb\)\)/);
 
 console.log("test:refused OK - refusal survives a new build mid-way, +1 min, +1 h; no status write lands on a refused order");
+
+// ── 5. Отказ = one question "Сигурни ли сте?" ДА / НЕ, no reason (owner, 04.12.2026 evening) ──
+for (const f of ["app/lr-panel-v8m3q/orders/OrderCard.tsx", "app/lr-panel-v8m3q/orders/GroupedOrderCard.tsx", "components/ship/ShipToday.tsx"]) {
+  const src = fs.readFileSync(f, "utf8");
+  assert.match(src, /Сигурни ли сте, че отказвате/, f);
+  assert.match(src, />ДА</, f);
+  assert.match(src, />НЕ</, f);
+  for (const gone of ["Отказа по телефон", "Причина за отказ", "Опиши причината", "Защо отказа клиентът"]) assert.ok(!src.includes(gone), `${f}: "${gone}" is gone`);
+}
+console.log("test:refused OK - refusal asks only ДА / НЕ");

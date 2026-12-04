@@ -196,14 +196,12 @@ function Parcel({ r, api, disabled, run, printErr, onPrint }: { r: ShipRow; api:
   const [offices, setOffices] = useState<{ c: string; n: string; a: string }[] | null>(null);
   const [office, setOffice] = useState("");
   const [msg, setMsg] = useState("");
-  const [cancelStep, setCancelStep] = useState<"closed" | "category" | "refuse" | "other">("closed");
-  const [cancelText, setCancelText] = useState("");
+  const [cancelStep, setCancelStep] = useState<"closed" | "confirm">("closed");
   const [cancelMsg, setCancelMsg] = useState("");
+  const whole = r.mixed ? "\nСмесена поръчка: отказва се ЦЯЛАТА поръчка, и пратката на Коко." : "";
+  const label = r.state === "created" ? `\nТоварителница ${r.number} се анулира в Еконт.` : "";
   const doCancel = (category: string, reason: string) => {
     if (!api.cancel) return;
-    const whole = r.mixed ? "\n\nСмесена поръчка: отказва се ЦЯЛАТА поръчка, и пратката на Коко." : "";
-    const label = r.state === "created" ? `\nТоварителница ${r.number} се анулира в Еконт.` : "";
-    if (!window.confirm(`Откажи поръчка ${r.ref} (${r.name})?\nПричина: ${reason || category}${label}${whole}`)) return;
     run("Отказвам поръчката…", async () => {
       const res = await api.cancel!(r.id, category, reason);
       setCancelMsg(res.message);
@@ -268,35 +266,20 @@ function Parcel({ r, api, disabled, run, printErr, onPrint }: { r: ShipRow; api:
           {cancelStep === "closed" && (
             r.paidByCard
               ? <span style={{ fontSize: 14, color: "#6b6456" }}>Платена с карта: отказ само от Давид (връща парите).</span>
-              : <button type="button" disabled={disabled} onClick={() => { setCancelMsg(""); setCancelStep("category"); }}
+              : <button type="button" disabled={disabled} onClick={() => { setCancelMsg(""); setCancelStep("confirm"); }}
                   style={{ padding: "8px 14px", borderRadius: 10, border: "1px solid #b42318", background: "#fff", color: "#b42318", fontSize: 15, fontWeight: 700 }}>
                   ✕ Откажи поръчката
                 </button>
           )}
+          {/* Отказ (owner 04.12.2026): no reason any more - one question "Сигурни ли сте?" ДА / НЕ */}
           {cancelStep !== "closed" && (
-            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-              <span style={{ fontSize: 14, fontWeight: 800, color: "#b42318" }}>
-                {cancelStep === "refuse" ? "Защо отказа клиентът?" : cancelStep === "other" ? "Причина (свободен текст)" : "Причина за отказ"}
-              </span>
-              <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
-                {cancelStep === "category" && <>
-                  <button type="button" disabled={disabled} onClick={() => setCancelStep("refuse")} style={pill}>Отказа по телефон</button>
-                  <button type="button" disabled={disabled} onClick={() => doCancel("unreachable", "не вдига 3+ опита")} style={pill}>Не вдига 3+ опита</button>
-                  <button type="button" disabled={disabled} onClick={() => doCancel("wrong_number", "")} style={pill}>Грешен / невалиден номер</button>
-                  <button type="button" disabled={disabled} onClick={() => setCancelStep("other")} style={pill}>Друго</button>
-                </>}
-                {cancelStep === "refuse" && ["размисли", "цена висока", "намерил по-евтино", "не помни да е поръчвал", "друго"].map((x) => (
-                  <button key={x} type="button" disabled={disabled} onClick={() => doCancel("refused", x)} style={pill}>{x}</button>
-                ))}
-                {cancelStep === "other" && <>
-                  <input value={cancelText} onChange={(e) => setCancelText(e.target.value)} placeholder="Опиши причината…"
-                    style={{ flex: 1, minWidth: 160, fontSize: 16, padding: "10px 12px", borderRadius: 10, border: "1px solid #c9bda4", background: "#fff" }} />
-                  <button type="button" disabled={disabled || cancelText.trim().length < 3} onClick={() => doCancel("other", cancelText.trim())}
-                    style={{ ...pill, background: "#b42318", color: "#fff", border: "none", opacity: cancelText.trim().length < 3 ? 0.5 : 1 }}>Откажи</button>
-                </>}
+            <div data-testid="cancel-confirm" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+              <span style={{ fontSize: 15, fontWeight: 800, color: "#b42318" }}>Сигурни ли сте, че отказвате поръчка {r.ref}?</span>
+              {(label || whole) && <span style={{ fontSize: 14, color: "#6b4a00", whiteSpace: "pre-line" }}>{(label + whole).trim()}</span>}
+              <div style={{ display: "flex", gap: 8 }}>
+                <button type="button" disabled={disabled} onClick={() => doCancel("refused", "")} style={{ ...pill, background: "#b42318", color: "#fff", border: "none", fontWeight: 800 }}>ДА</button>
+                <button type="button" disabled={disabled} onClick={() => setCancelStep("closed")} style={pill}>НЕ</button>
               </div>
-              <button type="button" onClick={() => setCancelStep(cancelStep === "category" ? "closed" : "category")}
-                style={{ alignSelf: "flex-start", background: "none", border: "none", padding: 0, color: "#6b6456", fontSize: 14, textDecoration: "underline" }}>← назад</button>
             </div>
           )}
         </div>

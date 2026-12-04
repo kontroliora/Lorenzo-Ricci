@@ -55,8 +55,7 @@ export function GroupedOrderCard({
 }) {
   const [pending, start] = useTransition();
   const [error, setError] = useState("");
-  const [cancelStep, setCancelStep] = useState<"closed" | "category" | "refuse" | "other">("closed");
-  const [cancelText, setCancelText] = useState("");
+  const [cancelStep, setCancelStep] = useState<"closed" | "refused">("closed");
 
   const sorted = [...orders].sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime());
   const last = sorted[sorted.length - 1]; // name + address come from the most recent order
@@ -91,7 +90,7 @@ export function GroupedOrderCard({
   const doCancel = (category: string, reason: string) =>
     run(async () => {
       const err = await cancelOrders(ids, category, reason);
-      if (!err) { setCancelStep("closed"); setCancelText(""); }
+      if (!err) setCancelStep("closed");
       return err;
     }, "cancelled");
 
@@ -201,7 +200,7 @@ export function GroupedOrderCard({
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
               <button disabled={pending} onClick={() => run(() => confirmOrders(ids), "confirmed")} style={primaryBtn}>✓ Потвърждава {n}-те</button>
               <button disabled={pending} onClick={() => run(() => markNoAnswerOrders(ids))} style={outlineBtn("#854F0B", "#FAC775")}>✆ Не вдига</button>
-              <button onClick={() => setCancelStep("category")} style={outlineBtn("#A32D2D", "#F09595")}>✕ Отказва</button>
+              <button onClick={() => setCancelStep("refused")} style={outlineBtn("#A32D2D", "#F09595")}>✕ Отказва</button>
               {/* the existing "Грешен / невалиден номер" cancel (grouped orders are cash on delivery only) */}
               {dial.dialedAt && <button disabled={pending} onClick={() => doCancel("wrong_number", "")} style={outlineBtn("rgba(255,255,255,0.3)", "rgba(255,255,255,0.75)")}>⌀ Грешен номер</button>}
               <button onClick={onSplit} style={{ ...backLink, marginLeft: "auto", borderBottom: "1px dotted rgba(255,255,255,0.3)" }}>раздели</button>
@@ -209,41 +208,14 @@ export function GroupedOrderCard({
             </div>
           </>
         ) : (
-          <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-            {cancelStep === "category" && (
-              <>
-                <span style={{ color: "#F09595", fontSize: 10, letterSpacing: "0.16em", textTransform: "uppercase" }}>Причина за отказ · за {n}-те</span>
-                <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                  <button onClick={() => setCancelStep("refuse")} style={pillBtn}>Отказа по телефон</button>
-                  <button disabled={pending} onClick={() => doCancel("unreachable", "не вдига 3+ опита")} style={pillBtn}>Не вдига 3+ опита</button>
-                  <button disabled={pending} onClick={() => doCancel("wrong_number", "")} style={pillBtn}>Грешен / невалиден номер</button>
-                  <button onClick={() => setCancelStep("other")} style={pillBtn}>Друго</button>
-                </div>
-                <button onClick={() => setCancelStep("closed")} style={backLink}>← назад</button>
-              </>
-            )}
+          /* Отказ (owner 04.12.2026): no reason any more - one question "Сигурни ли сте?" ДА / НЕ */
+          <div data-testid="cancel-confirm" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+            <span style={{ color: "#F09595", fontSize: 14, fontWeight: 700 }}>Сигурни ли сте, че отказвате {n}-те поръчки?</span>
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+              <button disabled={pending} onClick={() => doCancel("refused", "")} style={{ ...outlineBtn("#A32D2D", "#fff"), background: "#A32D2D", fontWeight: 700 }}>ДА</button>
+              <button disabled={pending} onClick={() => setCancelStep("closed")} style={outlineBtn("rgba(255,255,255,0.3)", "rgba(255,255,255,0.85)")}>НЕ</button>
+            </div>
             {pending && <span style={{ color: "#FAC775", fontSize: 12 }}>Записвам отказа…</span>}
-              {cancelStep === "refuse" && (
-              <>
-                <span style={{ color: "#F09595", fontSize: 10, letterSpacing: "0.16em", textTransform: "uppercase" }}>Защо отказа клиентът?</span>
-                <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                  {["размисли", "цена висока", "намерил по-евтино", "не помни да е поръчвал", "друго"].map((r) => (
-                    <button key={r} disabled={pending} onClick={() => doCancel("refused", r)} style={pillBtn}>{r}</button>
-                  ))}
-                </div>
-                <button onClick={() => setCancelStep("category")} style={backLink}>← назад</button>
-              </>
-            )}
-            {cancelStep === "other" && (
-              <>
-                <span style={{ color: "#F09595", fontSize: 10, letterSpacing: "0.16em", textTransform: "uppercase" }}>Причина (свободен текст)</span>
-                <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
-                  <input value={cancelText} onChange={(e) => setCancelText(e.target.value)} placeholder="Опиши причината…" style={{ flex: 1, minWidth: 160, background: "rgba(255,255,255,0.04)", border: "0.5px solid rgba(255,255,255,0.12)", borderRadius: 8, padding: "8px 12px", color: "#fff", fontSize: 12 }} />
-                  <button disabled={pending} onClick={() => doCancel("other", cancelText.trim() || "друго")} style={primaryBtn}>Запази отказа</button>
-                </div>
-                <button onClick={() => setCancelStep("category")} style={backLink}>← назад</button>
-              </>
-            )}
           </div>
         )}
         {error && <p style={{ color: "#F09595", fontSize: 12, margin: 0 }}>{error}</p>}
