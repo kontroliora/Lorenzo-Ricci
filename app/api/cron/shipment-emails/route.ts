@@ -48,11 +48,8 @@ export async function GET(req: NextRequest) {
     const ship = await sendShipConfirmations(sb);
 
     // Email 2 — weekdays only; deferred to Monday on Sat/Sun.
-    // Paused for the deploy of 04.12.2026 only: the new "really waiting at the office" rule is looked at (ops "reminders") before
-    // the first one goes out; the next commit removes this line.
-    const REMINDERS_PAUSED = true;
     const weekend = isWeekendSofia();
-    const rem = weekend || REMINDERS_PAUSED ? { sent: 0, scanned: 0 } : await sendReminders(sb);
+    const rem = weekend ? { sent: 0, scanned: 0 } : await sendReminders(sb);
 
     console.log("[ShipCron]", JSON.stringify({ promoted, shipped: ship.sent, reminders: rem.sent, weekend }));
     return NextResponse.json({ ok: true, promoted, shipped: ship.sent, shipScanned: ship.scanned, reminders: rem.sent, remScanned: rem.scanned, weekend });
