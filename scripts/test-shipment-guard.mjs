@@ -153,6 +153,21 @@ console.log("checks:");
   const lp = [{ order_id: late.id, ship_group: "fulfillment", status: "shipped", tracking_number: "1000000000022", cod_amount: 79, shipping_amount: 5, shipped_at: iso(18) }];
   ok(has(run({ orders: [late], parcels: lp, waybills: [wb("1000000000022", late, { createdMs: NOW - 200 * H })], statuses: { "1000000000022": acc(false) } }), 7), "7: parcel row backfilled 18 h ago but the waybill is 200 h old -> flagged");
 }
+// 7 + personal-profile suspicion (owner 05.12.2026): 48 h, staff office, nothing else of ours taken -> urgent (Telegram at once)
+{
+  const o = order({ status: "shipped", tracking_number: "1000000000031", shipped_at: iso(50) });
+  const p7 = run({ orders: [o], waybills: [wb("1000000000031", o, { createdMs: NOW - 50 * H })], statuses: { "1000000000031": acc(false) } }).find((p) => p.check === 7);
+  ok(p7 && p7.urgent && p7.text.includes("личния профил"), "7: 50 h at Коко's office, nothing else taken -> urgent personal-profile suspicion");
+  const q = order({ status: "shipped", tracking_number: "1000000000032", shipped_at: iso(30) });
+  const q7 = run({ orders: [q], waybills: [wb("1000000000032", q)], statuses: { "1000000000032": acc(false) } }).find((p) => p.check === 7);
+  ok(q7 && !q7.urgent && !q7.text.includes("личния профил"), "7: 30 h -> not yet suspected");
+  const r = order({ status: "shipped", tracking_number: "1000000000033", shipped_at: iso(50) });
+  const r7 = run({ orders: [r], waybills: [wb("1000000000033", r, { createdMs: NOW - 50 * H })], statuses: { "1000000000033": { ...acc(false), senderOffice: "8020" } } }).find((p) => p.check === 7);
+  ok(r7 && !r7.urgent, "7: owner's office 8020 -> no personal-profile suspicion");
+  const t = order({ status: "shipped", tracking_number: "1000000000034", shipped_at: iso(50) });
+  const t7 = run({ orders: [t], waybills: [wb("1000000000034", t, { createdMs: NOW - 50 * H }), wb("1000000000035", t, { createdMs: NOW - 40 * H })], statuses: { "1000000000034": acc(false), "1000000000035": acc(true) } }).find((p) => p.check === 7);
+  ok(!t7 || !t7.urgent, "7: another waybill of ours to the customer was taken -> no suspicion");
+}
 // 8. confirmed, no waybill after 48 h
 {
   const o = order({ status: "confirmed" });

@@ -30,6 +30,8 @@ export const REMIND_MS = 24 * H;
 export const URGENT_CHECKS = new Set([1, 2, 3, 13]);
 /** Shown in the panel and given to staff as tasks, never sent to the owner's Telegram (owner, 04.12.2026). */
 export const QUIET_CHECKS = new Set([12]);
+/** Check 7 at a staff office: after this long with nothing of our account taken, suspect a send from a personal Econt profile. */
+export const PERSONAL_SUSPECT_MS = 48 * H;
 /** Expected COD (owner, 02.12.2026): a PANEL label made before 54521ea (02.12 08:37:39 UTC) = the full parcel amount incl. delivery;
  *  a panel label after it = amount − delivery; a waybill made by hand in the Econt app = either one (±€2). */
 export const GOODS_ONLY_COD_SINCE = Date.parse("2026-12-02T08:37:39Z");
@@ -349,9 +351,17 @@ export function findProblems(inp: GuardInput): Problem[] {
       // on 01.12) or when the waybill was made in Econt
       const made = waybillAt.get(s.awb);
       const at = Math.min(...[s.at, ms(o.shipped_at), made ?? NaN].filter(Number.isFinite));
-      if (st && !st.accepted && Number.isFinite(at) && now - at >= 24 * H)
-        add({ key: `7:${s.awb}`, check: 7, sig: "", ...base(o), who: whoOfGroup(s.group), awb: s.awb,
-          text: `Поръчката е „Изпратена“ (товарителница ${s.awb}, от преди ${Math.floor((now - at) / H)} ч), но Еконт още не я е приел.`,
+      if (!st || st.accepted || !Number.isFinite(at) || now - at < 24 * H) continue;
+      // Suspected personal send (owner, 05.12.2026): a Коко / Деивид label Econt has not taken for 48 h and NO other waybill of
+      // our account to this customer was taken -> the parcel may have gone from Коко's / Деивид's own Econt profile (or at the
+      // counter in their name): then the COD goes to them. Urgent = the owner's Telegram at once (again after 24 h if still so).
+      const staffOffice = !NOT_STAFF_OFFICE.has(st.senderOffice ?? "");
+      const otherTaken = (attributed.get(o.id) ?? []).some((x) => x.awb !== s.awb && inp.statuses.get(x.awb)?.accepted);
+      const personal = staffOffice && !otherTaken && now - at >= PERSONAL_SUSPECT_MS;
+      add({ key: `7:${s.awb}`, check: 7, sig: personal ? "personal" : "", ...base(o), who: whoOfGroup(s.group), awb: s.awb,
+          ...(personal ? { urgent: true } : {}),
+          text: `Поръчката е „Изпратена“ (товарителница ${s.awb}, от преди ${Math.floor((now - at) / H)} ч), но Еконт още не я е приел.`
+            + (personal ? ` Съмнение: на нашия акаунт няма друга тръгнала пратка към този клиент. Може да е пратена от личния профил на ${whoOfGroup(s.group)} (тогава наложеният платеж отива при него) или пакетът още стои при него.` : ""),
           ...(!NOT_STAFF_OFFICE.has(st.senderOffice ?? "") ? task(whoOfGroup(s.group), `Занеси пратката в Еконт. Товарителницата е от ${dm(at)}.`, true) : {}) });
     }
 

@@ -422,6 +422,8 @@ type Row = { key: string; ok: boolean; title: string; detail: string | null; sin
 // summary at 09:00 and 18:00 Sofia; the ads only at 18:00 (once a day per ad). No "Решено" messages: a fixed problem just stops.
 const NOW_KEYS = new Set(["site", "checkout", "price_409", "failed_orders", "server_errors", "stripe_webhook", "econt", "synthetic", "resend_api", "db_schema"]);
 export const isImmediate = (key: string) => NOW_KEYS.has(key) || key.startsWith("cerr_co:");
+/** Shown in the panel only, never in the Telegram summary: bounced / failed customer e-mails (owner, 05.12.2026). */
+export const NOT_TELEGRAM = new Set(["email_failures"]);
 export const REPEAT_NOW_MS = 24 * 60 * 60_000;
 const DIGEST_HOURS = [9, 18];
 const DIGEST_MARK = "_health_digest";
@@ -477,7 +479,7 @@ export async function runHealth(sb: SupabaseClient, opts: { extra?: Check[]; sou
   const slot = `${sofiaDay()} ${hour}`;
   if (DIGEST_HOURS.includes(hour) && before.get(DIGEST_MARK)?.detail !== slot) {
     const queued = [...before.values()].filter((r) => r.key.startsWith(DIGEST_QUEUE_PREFIX));
-    const open = checks.filter((c) => !c.ok && !c.unknown && !isImmediate(c.key) && (hour === 18 || !c.key.startsWith("ad_rule:")));
+    const open = checks.filter((c) => !c.ok && !c.unknown && !isImmediate(c.key) && !NOT_TELEGRAM.has(c.key) && (hour === 18 || !c.key.startsWith("ad_rule:")));
     const lines: string[] = [];
     for (const c of open) lines.push(`• ${esc(c.title)}${c.detail ? `\n   <i>${esc(c.detail)}</i>` : ""}`);
     for (const q of queued as { key: string; detail: string | null }[]) if (q.detail) lines.push(`• ${q.detail}`);
