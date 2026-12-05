@@ -8,7 +8,7 @@
 // variant of it (no Преглед, no Тест, wrong payer, wrong COD, wrong sender, wrong office...) must be refused.
 import assert from "node:assert";
 import { buildLabel, labelCodOf, validateEcontPayload, pregledIgnored, OUR_COMPANY, RECEIVER_PAYS_COD } from "../lib/econt-shipping-core.ts";
-import { splitOrder, withReceiver, customerPaysDelivery } from "../lib/shipment-split.ts";
+import { splitOrder, withReceiver, customerPaysDelivery, customerPaysFor, freeShippingOf } from "../lib/shipment-split.ts";
 import { hasCardMoney } from "../lib/payments.ts";
 
 let n = 0;
@@ -39,13 +39,13 @@ function parcelsOf(o) {
 }
 /** The label of one parcel exactly as lib/econt-shipping.ts builds it (parcelView + sender of the group), and the facts the gate uses. */
 function labelOf(o, s) {
-  const view = { ...o, items: s.items, cod_override: labelCodOf(s), receiver_pays: customerPaysDelivery(s) };
+  const view = { ...o, items: s.items, cod_override: labelCodOf(s), receiver_pays: customerPaysFor(o, s) };
   const sender = { client: { name: OUR_COMPANY, phones: ["+359883300067"] }, agent: { name: "Лице", phones: ["+359883300067"] }, officeCode: OFFICE[s.ship_group], cdAgreement: AGREEMENT };
   const b = buildLabel(view, sender, CATEGORY, o.courier === "econt" ? o.econt_office_code : null, o.courier === "home" ? { city: { id: 35 }, shape: { street: "ул. Зайчар", num: "21" } } : null);
   assert.ok(!("error" in b), `build: ${JSON.stringify(b)}`);
   const fresh = splitOrder(o).find((p) => p.group === s.ship_group);
   const ctx = { sourceSite: o.source_site, account: "lorenzo-ricci", expectedOffice: OFFICE[s.ship_group], paidOnline: hasCardMoney(o),
-    expectedCod: hasCardMoney(o) || !fresh ? 0 : labelCodOf({ cod_amount: fresh.cod, shipping_amount: fresh.shipping }), receiverPays: customerPaysDelivery(s),
+    expectedCod: hasCardMoney(o) || !fresh ? 0 : labelCodOf({ cod_amount: fresh.cod, shipping_amount: fresh.shipping }), receiverPays: customerPaysFor(o, s),
     cdAgreement: AGREEMENT, foreignAgreements: [CHRONOBG_AGREEMENT] };
   return { label: b.label, ctx };
 }
@@ -117,6 +117,35 @@ for (const pay of [...Object.keys(PAY), "€0 рекламация"]) for (const
     ok(customerPays === 1, `${name}: клиентът плаща точно една доставка (${customerPays})`);
   }
 }
+
+// "Безплатна доставка" on a hand-made order (owner, 05.12.2026): the ONLY COD case where WE pay the delivery. The customer pays the
+// goods only (shipping_cost 0, total = goods), the label has no receiver payer, COD = goods; every other COD label: the receiver pays.
+const FREE = { is_manual: true, raw_payload: { free_shipping: true } };
+for (const del of Object.keys(DELIVERY)) for (const [what, items] of Object.entries(CONTENT)) {
+  const goods = items.reduce((t, l) => t + l.price * l.quantity, 0);
+  const o = orderOf("НП", del, items, { ...FREE, shipping_cost: 0, total: goods });
+  ok(freeShippingOf(o), "безплатна: разпозната");
+  let codSum = 0;
+  for (const s of parcelsOf(o)) {
+    const { label, ctx } = labelOf(o, s);
+    const tag = `безплатна доставка / ${del} / ${what} / ${s.ship_group}`;
+    ok(validateEcontPayload(label, ctx).length === 0, `${tag}: минава (${validateEcontPayload(label, ctx).join("; ")})`);
+    ok(label.paymentReceiverMethod === undefined, `${tag}: доставката е за наша сметка`);
+    ok(ctx.receiverPays === false, `${tag}: проверката знае, че плащаме ние`);
+    ok(label.payAfterAccept === true && label.payAfterTest === true, `${tag}: Преглед и Тест`);
+    codSum += label.services?.cdAmount ?? 0;
+    ok(validateEcontPayload({ ...label, paymentReceiverMethod: RECEIVER_PAYS_COD }, ctx).length > 0, `${tag}: за получателя = СТОП`);
+  }
+  ok(Math.round(codSum * 100) === Math.round(goods * 100), `безплатна / ${del} / ${what}: НП = само стоката (${codSum} / ${goods})`);
+}
+// the flag counts ONLY on a hand-made Lorenzo Ricci order with exactly { free_shipping: true }
+ok(!freeShippingOf({ raw_payload: { free_shipping: true } }), "безплатна: не ръчна = не");
+ok(!freeShippingOf({ is_manual: true, source_site: "chronobg", raw_payload: { free_shipping: true } }), "безплатна: CHRONOBG = не");
+ok(!freeShippingOf({ is_manual: true, raw_payload: { free_shipping: "true" } }), "безплатна: само true");
+ok(!freeShippingOf({ is_manual: true, raw_payload: null }), "безплатна: без отметка = не");
+ok(customerPaysFor({ is_manual: true, raw_payload: null }, { mixed: false, shipping_amount: 5 }) === true, "обикновена ръчна: клиентът плаща");
+// a normal COD order with €5 delivery: unchanged, the customer pays
+{ const o = orderOf("НП", "офис", [JEWEL()]); const [s] = parcelsOf(o); const { label } = labelOf(o, s); ok(label.paymentReceiverMethod === RECEIVER_PAYS_COD, "обикновена НП: за получателя"); }
 
 // CHRONOBG keeps its own rules (no LR checks)
 ok(validateEcontPayload({}, { sourceSite: "chronobg", account: "chronobg", expectedOffice: "", paidOnline: false, expectedCod: 0, receiverPays: true, cdAgreement: null }).length === 0, "CHRONOBG: not ours");

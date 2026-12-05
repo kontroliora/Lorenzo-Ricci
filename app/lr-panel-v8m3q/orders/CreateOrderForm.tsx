@@ -84,6 +84,9 @@ export function CreateOrderForm({ onClose, from, fromCart, onlyNewCollection = f
   const [replacesRef, setReplacesRef] = useState(draft?.ref ?? "");
   // Имейл потвърждение към клиента: само при отметка (по подразбиране изключено).
   const [sendEmail, setSendEmail] = useState(false);
+  // Безплатна доставка (owner, 05.12.2026): ЕДИНСТВЕНИЯТ случай, в който доставката в Еконт е за наша сметка (обикновено наша грешка).
+  const [freeShipping, setFreeShipping] = useState(false);
+  const fee = freeShipping ? 0 : BG_SHIPPING_EUR;
 
   // The same prices the website shows: the catalogue already carries the 1+1 fixed
   // prices (lib/products.ts), and this hook layers today's sale overrides on top
@@ -105,7 +108,7 @@ export function CreateOrderForm({ onClose, from, fromCart, onlyNewCollection = f
   const { totalDiscount, active } = calcBundleDiscount(lines);
   const goods = Math.round(Math.max(0, gross - totalDiscount) * 100) / 100;
   // Наложен платеж = стока + доставка €5 на поръчка (lib/shipping-rules.ts, от 01.12.2026), както на сайта.
-  const due = goods > 0 ? Math.round((goods + BG_SHIPPING_EUR) * 100) / 100 : 0;
+  const due = goods > 0 ? Math.round((goods + fee) * 100) / 100 : 0;
 
   // Пре-попълни сумата с авто-изчислената (цена × количество), докато не бъде
   // редактирана ръчно. Изтриване на полето връща авто-режима. Пази срещу
@@ -152,6 +155,7 @@ export function CreateOrderForm({ onClose, from, fromCart, onlyNewCollection = f
       replacementFor: replacement ? replacesRef.trim() : null,
       createdFrom: draft?.ref || null,
       sendEmail: sendEmail && !!email.trim(),
+      freeShipping: !replacement && freeShipping,
       notes, status,
     });
     if (r.ok) { if (r.warning) window.alert(`${r.message}. ${r.warning}`); onClose(); }
@@ -283,6 +287,15 @@ export function CreateOrderForm({ onClose, from, fromCart, onlyNewCollection = f
         </div>
 
         <div style={{ display: replacement ? "none" : "block" }}>
+          <label style={{ display: "flex", alignItems: "flex-start", gap: 8, color: freeShipping ? "#F0A855" : "rgba(255,255,255,0.75)", fontSize: 12, cursor: "pointer", marginBottom: 10 }}>
+            <input type="checkbox" checked={freeShipping} onChange={(e) => setFreeShipping(e.target.checked)} style={{ marginTop: 2 }} />
+            <span>
+              Безплатна доставка (за наша сметка)
+              <span style={{ display: "block", color: "rgba(255,255,255,0.4)", fontSize: 11, marginTop: 2, lineHeight: 1.4 }}>
+                Само когато грешката е наша (напр. пропусната вещ). Клиентът плаща само стоката, доставката в Еконт я плащаме ние. Във всички други случаи доставката е за клиента.
+              </span>
+            </span>
+          </label>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
             <span style={label}>Сума за наложен платеж</span>
             {manualTotal && (
@@ -301,11 +314,13 @@ export function CreateOrderForm({ onClose, from, fromCart, onlyNewCollection = f
           />
           {underGoods ? (
             <p style={{ color: "#F0A855", fontSize: 11, margin: "6px 0 0", lineHeight: 1.4 }}>
-              ⚠️ Под изчислената сума (стока + доставка = <b>{due.toFixed(2)} €</b>). Разлика −{(due - totalNum).toFixed(2)} €. Ако е нарочна отстъпка — ОК; иначе натисни „↺ авто".
+              ⚠️ Под изчислената сума ({freeShipping ? "стока, безплатна доставка" : "стока + доставка"} = <b>{due.toFixed(2)} €</b>). Разлика −{(due - totalNum).toFixed(2)} €. Ако е нарочна отстъпка — ОК; иначе натисни „↺ авто".
             </p>
           ) : (
             <p style={{ color: "rgba(255,255,255,0.35)", fontSize: 11, margin: "6px 0 0" }}>
-              {manualTotal ? `Ръчно въведена (вкл. доставка €${BG_SHIPPING_EUR}).` : `Автоматично — цените от сайта (с промоциите), отстъпките за комплект / 1+1 и доставка €${BG_SHIPPING_EUR}. Промени само при допълнителна отстъпка.`}
+              {freeShipping
+                ? (manualTotal ? "Ръчно въведена (само стоката: доставката е безплатна)." : "Автоматично — само стоката (цените от сайта, отстъпките). Доставката е безплатна, за наша сметка.")
+                : manualTotal ? `Ръчно въведена (вкл. доставка €${BG_SHIPPING_EUR}).` : `Автоматично — цените от сайта (с промоциите), отстъпките за комплект / 1+1 и доставка €${BG_SHIPPING_EUR}. Промени само при допълнителна отстъпка.`}
             </p>
           )}
         </div>

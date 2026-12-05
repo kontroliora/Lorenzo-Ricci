@@ -147,3 +147,18 @@ export function withReceiver(parts: ShipmentPart[], receiver: ShipGroupKey): Shi
 export function customerPaysDelivery(parcel: { mixed?: boolean | null; shipping_amount?: number | string | null }): boolean {
   return !parcel.mixed || (Number(parcel.shipping_amount) || 0) > 0;
 }
+
+/**
+ * "Безплатна доставка" ticked on a hand-made order / "Създай подобна" (owner, 05.12.2026): the ONLY case where WE pay the delivery
+ * of a cash-on-delivery parcel (usually a piece our staff forgot to send: our mistake). Every other COD parcel: the customer pays.
+ * Stored in orders.raw_payload ({ free_shipping: true }), which only the CHRONOBG ingest uses otherwise; never on a CHRONOBG order.
+ */
+export function freeShippingOf(o: { source_site?: string | null; is_manual?: boolean | null; raw_payload?: unknown }): boolean {
+  if (o.source_site === "chronobg" || o.is_manual !== true) return false;
+  const p = o.raw_payload as { free_shipping?: unknown } | null | undefined;
+  return !!p && typeof p === "object" && p.free_shipping === true;
+}
+/** Does the CUSTOMER pay this parcel's delivery to Econt? No when the order has "Безплатна доставка"; else customerPaysDelivery. */
+export function customerPaysFor(o: Parameters<typeof freeShippingOf>[0], parcel: Parameters<typeof customerPaysDelivery>[0]): boolean {
+  return !freeShippingOf(o) && customerPaysDelivery(parcel);
+}

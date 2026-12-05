@@ -264,7 +264,8 @@ export function payerProblem(answer: unknown, sourceSite: string | null | undefi
   const l = ((answer ?? {}) as { label?: { receiverDueAmount?: unknown; senderDueAmount?: unknown } }).label ?? {};
   const receiver = Number(l.receiverDueAmount ?? 0) || 0, sender = Number(l.senderDueAmount ?? 0) || 0;
   // the cheaper parcel of a mixed COD order (owner, 02.12.2026): we pay its delivery, the customer pays it only on the other one
-  if (cod > 0 && !receiverPays) return receiver > 0.009 ? `Смесена поръчка: Еконт иска от получателя €${receiver.toFixed(2)} и за тази пратка, а доставката тук е за наша сметка (клиентът плаща само по-скъпата): товарителница не се прави. Кажи на Давид.` : null;
+  // and "Безплатна доставка" on a hand-made order (owner, 05.12.2026): we pay, the customer pays only the goods
+  if (cod > 0 && !receiverPays) return receiver > 0.009 ? `Еконт иска от получателя €${receiver.toFixed(2)} за доставката, а тя тук е за наша сметка (безплатна доставка или по-евтината пратка на смесена поръчка): товарителница не се прави. Кажи на Давид.` : null;
   if (cod > 0 && sender > 0.009) return `Еконт иска от нас €${sender.toFixed(2)} за доставката, а при наложен платеж я плаща получателят: товарителница не се прави. Кажи на Давид.`;
   if (cod <= 0 && receiver > 0.009) return `Еконт иска от получателя €${receiver.toFixed(2)} за доставката, а поръчката е платена с карта (плащаме ние): товарителница не се прави. Кажи на Давид.`;
   return null;
@@ -420,7 +421,7 @@ export type PayloadContext = {
   paidOnline: boolean;
   /** cash on delivery this parcel must collect: its goods (parcel amount minus its delivery fee); 0 = nothing to collect */
   expectedCod: number;
-  /** COD: the customer pays the delivery to Econt (false only for the cheaper parcel of a mixed order) */
+  /** COD: the customer pays the delivery to Econt (false only for the cheaper parcel of a mixed order and "Безплатна доставка") */
   receiverPays: boolean;
   /** our bank-payout agreement for cash on delivery (Econt "CD…"); a COD label without exactly this one is refused */
   cdAgreement: string | null;
@@ -459,7 +460,7 @@ export function validateEcontPayload(label: Record<string, unknown>, ctx: Payloa
     else if (plSum !== cod) bad.push(`описът е за €${(plSum / 100).toFixed(2)}, а наложеният платеж е €${(cod / 100).toFixed(2)}`);
     if (sv?.cdCurrency !== "EUR" || sv?.cdType !== "get") bad.push("наложеният платеж не е в EUR / за събиране");
     if (ctx.receiverPays && payer !== RECEIVER_PAYS_COD) bad.push("наложен платеж, а доставката НЕ е за получателя");
-    if (!ctx.receiverPays && payer != null) bad.push("тази пратка от смесената поръчка е за наша сметка, а доставката е за получателя");
+    if (!ctx.receiverPays && payer != null) bad.push("доставката на тази пратка е за наша сметка (безплатна доставка / смесена поръчка), а е сложена за получателя");
   }
   const rc = (label.receiverClient ?? {}) as { name?: string; phones?: string[] };
   if (!String(rc.name ?? "").trim() || !String(rc.phones?.[0] ?? "").replace(/\D/g, "")) bad.push("липсва име или телефон на получателя");

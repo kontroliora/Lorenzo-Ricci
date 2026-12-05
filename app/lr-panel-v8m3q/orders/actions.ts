@@ -887,6 +887,10 @@ export type ManualOrderInput = {
   replacementFor?: string | null;
   /** "Създай подобна": the order this one was made from; the note then starts with "Създадена от <ref>". */
   createdFrom?: string | null;
+  /** "Безплатна доставка" (owner, 05.12.2026): the ONLY case where WE pay the delivery in Econt (usually our mistake: a piece our
+   *  staff forgot to send). The customer pays the goods only: delivery €0, cash on delivery = goods, the label without a receiver
+   *  payer (lib/shipment-split.ts freeShippingOf). Kept in raw_payload, so "Редактирай данни" cannot lose it. */
+  freeShipping?: boolean;
   /** Send the customer the usual "order received" e-mail (only when ticked in the form; off by default). Never a Purchase event. */
   sendEmail?: boolean;
   notes: string;
@@ -937,15 +941,19 @@ export async function createManualOrder(input: ManualOrderInput): Promise<{ ok: 
   // can always be read together on the card.
   const replaces = (input.replacementFor ?? "").trim();
   const freeReplacement = replaces.length > 0;
+  const freeShipping = !freeReplacement && input.freeShipping === true;   // a замяна is free anyway (COD 0, we pay)
+  const fee = freeReplacement || freeShipping ? 0 : BG_SHIPPING_EUR;
+  const by = freeShipping ? ((await getAdminSession().catch(() => null))?.email ?? null) : null;
   const createdFrom = (input.createdFrom ?? "").trim().slice(0, 40);
   const notes = [
     createdFrom ? `Създадена от ${createdFrom.startsWith("#") ? createdFrom : `#${createdFrom}`}` : "",
     freeReplacement ? `Замяна по рекламация · за ${replaces} · без плащане` : "",
+    freeShipping ? "Безплатна доставка (за наша сметка)" : "",
     input.notes.trim(),
   ].filter(Boolean).join(" · ");
   // The same delivery + total the row stores below (flat €5 per order, 01.12.2026): the optional customer e-mail shows exactly these.
-  const shippingCost = freeReplacement ? 0 : BG_SHIPPING_EUR;
-  const codTotal = freeReplacement ? 0 : (typeof input.total === "number" && Number.isFinite(input.total) ? input.total : Math.round((goods + BG_SHIPPING_EUR) * 100) / 100);
+  const shippingCost = fee;
+  const codTotal = freeReplacement ? 0 : (typeof input.total === "number" && Number.isFinite(input.total) ? input.total : Math.round((goods + fee) * 100) / 100);
 
   // Unified model: a manual order decrements stock too. Reserve atomically BEFORE
   // insert (fail-closed — no overselling); if the insert then fails, restock to
@@ -976,9 +984,11 @@ export async function createManualOrder(input: ManualOrderInput): Promise<{ ok: 
     items:           lines.map((l) => ({ name: l.name, sku: l.sku, slug: l.slug, price: l.price, currency: l.currency, quantity: l.quantity, qty: l.quantity })),
     subtotal:        freeReplacement ? 0 : goods,
     // Delivery €5 per order like the site (lib/shipping-rules.ts, 01.12.2026); a typed total is taken as including it.
-    shipping_cost:   freeReplacement ? 0 : BG_SHIPPING_EUR,
+    shipping_cost:   shippingCost,
     // null = auto (the priced basket + delivery). A number = the owner typed it in the form.
-    total:           freeReplacement ? 0 : (typeof input.total === "number" && Number.isFinite(input.total) ? input.total : Math.round((goods + BG_SHIPPING_EUR) * 100) / 100),
+    total:           codTotal,
+    // "Безплатна доставка": read by the labels (lib/shipment-split.ts freeShippingOf), never set anywhere else
+    raw_payload:     freeShipping ? { free_shipping: true, reason: "наша грешка", by, at: new Date().toISOString() } : null,
     notes:           notes || null,
     status:          input.status === "confirmed" ? "confirmed" : "new",
     call_state:      input.status === "confirmed" ? "confirmed" : "pending",

@@ -36,7 +36,7 @@ import { getOfficeList } from "./econt-offices";
 import { allProducts } from "./products";
 import { sofiaDay, sofiaMidnight, shiftDay } from "./sofia-time";
 import { ensureShipments, readShipment, readShipments, syncOrderFromShipments, type ShipmentRow } from "./shipments";
-import { customerPaysDelivery, receiverGroupOf, splitOrder, SHIP_GROUP_LABEL, type ShipGroupKey, type SplitOrder } from "./shipment-split";
+import { customerPaysDelivery, customerPaysFor, freeShippingOf, receiverGroupOf, splitOrder, SHIP_GROUP_LABEL, type ShipGroupKey, type SplitOrder } from "./shipment-split";
 import { hasCardMoney } from "./payments";
 import {
   type ResolvedAddress, BANK_SINCE, validateEcontPayload, payloadProblemText, type PayloadContext, pregledProblem, pregledIgnored, PREGLED_SINCE, TEST_ALL_SINCE, payerProblem, labelCodOf, codAmountOf, buildLabel, chronobgSenderLeak, codMismatch, econtErrorText, isOfficeDelivery, notForEcont, otherCourierIn, OTHER_COURIER_ERROR, labelBlockReason, matchOffice, officeCodeOf, senderGroupOf, senderGroupOfShipment, senderProblem,
@@ -216,7 +216,7 @@ async function resolveOffice(o: LabelRow): Promise<{ code: string | null; error?
 /** The label as Econt sees ONE parcel: the order's receiver + this parcel's lines, amount and a reference that tells the boxes apart. */
 function parcelView(o: LabelRow, s: ShipmentRow): LabelRow {
   // Lorenzo Ricci: the label's COD is the goods only (the receiver pays the delivery to Econt); CHRONOBG: the parcel's amount as before
-  return { ...o, items: s.items as LabelRow["items"], cod_override: o.source_site === "chronobg" ? s.cod_amount : labelCodOf(s), receiver_pays: customerPaysDelivery(s), order_ref: s.mixed ? `${o.order_ref ?? o.id}-${s.ship_group === "partner" ? "Д" : "К"}` : o.order_ref };
+  return { ...o, items: s.items as LabelRow["items"], cod_override: o.source_site === "chronobg" ? s.cod_amount : labelCodOf(s), receiver_pays: customerPaysFor(o, s), order_ref: s.mixed ? `${o.order_ref ?? o.id}-${s.ship_group === "partner" ? "Д" : "К"}` : o.order_ref };
 }
 
 async function setShipError(sb: SupabaseClient, id: number, text: string, from = "pending"): Promise<void> {
@@ -343,7 +343,8 @@ async function createShipmentLabelInner(sb: SupabaseClient, shipmentId: number, 
     // a MIXED cash-on-delivery order: who pays which parcel's delivery is decided with Econt's prices first (owner, 02.12.2026)
     let s1 = s0;
     let receiverPays: boolean | undefined;
-    if (s0.mixed && ord.source_site !== "chronobg" && !hasCardMoney(ord)) {
+    if (freeShippingOf(ord)) receiverPays = false;   // "Безплатна доставка": we pay every parcel of it (owner, 05.12.2026)
+    else if (s0.mixed && ord.source_site !== "chronobg" && !hasCardMoney(ord)) {
       const d = await decideMixedPayer(sb, ord, s0);
       if (!d.ok) { await setShipError(sb, shipmentId, d.error); return { ok: false, error: d.error }; }
       s1 = (await readShipment(sb, shipmentId)) ?? s0;
@@ -357,7 +358,7 @@ async function createShipmentLabelInner(sb: SupabaseClient, shipmentId: number, 
     const payloadCtx: PayloadContext = {
       sourceSite: ord.source_site, account, expectedOffice: prep.expectedOffice, paidOnline: hasCardMoney(ord),
       expectedCod: hasCardMoney(ord) || !fresh ? 0 : labelCodOf({ cod_amount: fresh.cod, shipping_amount: fresh.shipping }),
-      receiverPays: receiverPays ?? customerPaysDelivery(s1),
+      receiverPays: receiverPays ?? customerPaysFor(ord, s1),
       // our agreement as read for THIS account; CHRONOBG's number must never be on our label
       cdAgreement: account === "lorenzo-ricci" ? (await cdAgreementOf("lorenzo-ricci")).num : prep.cdAgreement,
       foreignAgreements: [process.env.CHRONOBG_ECONT_CD_AGREEMENT, process.env.PARTNER_ECONT_CD_AGREEMENT].map((x) => String(x ?? "").trim()).filter((x) => x && account === "lorenzo-ricci"),
@@ -1122,12 +1123,12 @@ async function relabelForBank(sb: SupabaseClient, now: number): Promise<AutoRetr
 /** Would a NEW label for this parcel be accepted? Built as for real, checked by our gate and by Econt's "validate" (creates nothing).
  *  null = yes; else why not. Used before an old label is annulled to be made again. */
 async function preflightLabel(sb: SupabaseClient, o: LabelRow, s: ShipmentRow): Promise<string | null> {
-  const prep = await prepareLabel(sb, o, s, customerPaysDelivery(s));
+  const prep = await prepareLabel(sb, o, s, customerPaysFor(o, s));
   if (!prep.ok) return prep.error;
   const fresh = splitOrder(o as LabelRow & SplitOrder).find((p) => p.group === s.ship_group);
   const bad = validateEcontPayload(prep.built.label, {
     sourceSite: o.source_site, account: prep.account, expectedOffice: prep.expectedOffice, paidOnline: hasCardMoney(o),
-    expectedCod: hasCardMoney(o) || !fresh ? 0 : labelCodOf({ cod_amount: fresh.cod, shipping_amount: fresh.shipping }), receiverPays: customerPaysDelivery(s),
+    expectedCod: hasCardMoney(o) || !fresh ? 0 : labelCodOf({ cod_amount: fresh.cod, shipping_amount: fresh.shipping }), receiverPays: customerPaysFor(o, s),
     cdAgreement: prep.cdAgreement,
   });
   if (bad.length) return bad.join("; ");
