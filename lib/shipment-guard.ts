@@ -342,8 +342,13 @@ export function findProblems(inp: GuardInput): Problem[] {
     };
 
     // 7: shipped but Econt never took it
-    const shipped: { awb: string; at: number; group: ShipGroupKey | null }[] = [];
-    if (ps.length) for (const p of ps) { if (p.status === "shipped" && numOf(p)) shipped.push({ awb: numOf(p), at: ms(p.shipped_at ?? o.shipped_at), group: p.ship_group }); }
+    const shipped: { awb: string; at: number; group: ShipGroupKey | null; labelOnly?: boolean }[] = [];
+    if (ps.length) for (const p of ps) {
+      if (p.status === "shipped" && numOf(p)) shipped.push({ awb: numOf(p), at: ms(p.shipped_at ?? o.shipped_at), group: p.ship_group });
+      // still "За изпълнение" with a label (panel-made, typed in, or found by phone since 05.12.2026): only the 48 h suspicion below
+      else if (o.status === "confirmed" && p.status === "pending" && p.econt_label_status === "created" && numOf(p))
+        shipped.push({ awb: numOf(p), at: ms(p.econt_label_created_at), group: p.ship_group, labelOnly: true });
+    }
     else if (o.status === "shipped" && digits(o.tracking_number)) shipped.push({ awb: digits(o.tracking_number), at: ms(o.shipped_at), group: gs.length === 1 ? gs[0] : null });
     for (const s of shipped) {
       const st = inp.statuses.get(s.awb);
@@ -358,9 +363,11 @@ export function findProblems(inp: GuardInput): Problem[] {
       const staffOffice = !NOT_STAFF_OFFICE.has(st.senderOffice ?? "");
       const otherTaken = (attributed.get(o.id) ?? []).some((x) => x.awb !== s.awb && inp.statuses.get(x.awb)?.accepted);
       const personal = staffOffice && !otherTaken && now - at >= PERSONAL_SUSPECT_MS;
+      if (s.labelOnly && !personal) continue;
       add({ key: `7:${s.awb}`, check: 7, sig: personal ? "personal" : "", ...base(o), who: whoOfGroup(s.group), awb: s.awb,
           ...(personal ? { urgent: true } : {}),
-          text: `Поръчката е „Изпратена“ (товарителница ${s.awb}, от преди ${Math.floor((now - at) / H)} ч), но Еконт още не я е приел.`
+          text: (s.labelOnly ? `Етикетът ${s.awb} е направен преди ${Math.floor((now - at) / H)} ч, но Еконт още не е приел пратката.`
+            : `Поръчката е „Изпратена“ (товарителница ${s.awb}, от преди ${Math.floor((now - at) / H)} ч), но Еконт още не я е приел.`)
             + (personal ? ` Съмнение: на нашия акаунт няма друга тръгнала пратка към този клиент. Може да е пратена от личния профил на ${whoOfGroup(s.group)} (тогава наложеният платеж отива при него) или пакетът още стои при него.` : ""),
           ...(!NOT_STAFF_OFFICE.has(st.senderOffice ?? "") ? task(whoOfGroup(s.group), `Занеси пратката в Еконт. Товарителницата е от ${dm(at)}.`, true) : {}) });
     }

@@ -671,9 +671,10 @@ export async function matchTrackingNumbers(sb: SupabaseClient, opts: { group?: S
     if (!mixedOrder && cands.length === 1 && !cardMoneyMissing({ ...o, status: "confirmed" }) && amountOk(cands[0].cdAmount)) {
       const awb = cands[0].shipmentNumber;
       claimed.add(awb);
-      await sb.from("orders").update({ tracking_number: awb, status: "shipped" }).eq("id", o.id).eq("status", "confirmed");   // never a refused one
-      await markOnlyParcelShipped(sb, o.id, awb);
-      autoFilled.push({ orderId: o.id, ref: o.order_ref, name: o.name, awb });
+      // Owner 05.12.2026: a label found by phone is NOT "Изпратена" yet (LR-R56QPN3B: label made 01.12, never handed over, shown
+      // as sent). It goes on the order's one parcel like a typed-in waybill (created + printed, Econt's app printed it); the
+      // order stays "За изпълнение" and promoteAcceptedLabels moves it once Econt has physically taken the parcel.
+      if (await linkFoundWaybill(sb, o, awb)) autoFilled.push({ orderId: o.id, ref: o.order_ref, name: o.name, awb });
     } else {
       pending.push({
         orderId: o.id, ref: o.order_ref, name: o.name, phone: o.phone, total,
@@ -682,6 +683,23 @@ export async function matchTrackingNumbers(sb: SupabaseClient, opts: { group?: S
     }
   }
   return { scanned: orders.length, autoFilled, pending, unmatched };
+}
+
+/** A waybill found in Econt by the customer's phone -> the order's ONE parcel (still to ship, no label of its own) gets it as
+ *  created + printed; nothing is marked sent here. false = no such parcel (mixed, already labelled, already moved). */
+export async function linkFoundWaybill(sb: SupabaseClient, o: { id: number } & Record<string, unknown>, awb: string): Promise<boolean> {
+  const { ensureShipments } = await import("./shipments");
+  const rows = await ensureShipments(sb, o as Parameters<typeof ensureShipments>[1]).catch(() => []);
+  if (rows.length !== 1) return false;
+  const now = new Date().toISOString();
+  const { data } = await sb.from("order_shipments")
+    .update({ econt_shipment_number: awb, econt_label_status: "created", econt_label_error: null, econt_label_pdf_url: null, econt_label_created_at: now, printed_at: now })
+    .eq("id", rows[0].id).eq("status", "pending").in("econt_label_status", ["none", "error", "cancelled", "pending"]).select("id");
+  if (!data?.length) return false;
+  const { count } = await sb.from("order_status_log").select("order_id", { count: "exact", head: true }).eq("order_id", o.id);
+  await sb.from("order_status_log").insert({ order_id: o.id, old_status: "товарителница", new_status: `намерена в Еконт по телефона: № ${awb} (става „Изпратена“, когато Еконт приеме пратката)`,
+    changed_by: null, changed_by_email: "система", change_number: (count ?? 0) + 1 });
+  return true;
 }
 
 /** A one-parcel order got its waybill by hand (phone match / typed in): its parcel row follows (table missing = nothing to do). */

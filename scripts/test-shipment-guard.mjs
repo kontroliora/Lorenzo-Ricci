@@ -168,6 +168,15 @@ console.log("checks:");
   const t7 = run({ orders: [t], waybills: [wb("1000000000034", t, { createdMs: NOW - 50 * H }), wb("1000000000035", t, { createdMs: NOW - 40 * H })], statuses: { "1000000000034": acc(false), "1000000000035": acc(true) } }).find((p) => p.check === 7);
   ok(!t7 || !t7.urgent, "7: another waybill of ours to the customer was taken -> no suspicion");
 }
+// 7 for a parcel still "За изпълнение" with a label (found by phone / typed in): only the 48 h personal-profile suspicion
+{
+  const o = order({ status: "confirmed" });
+  const lp = (h) => [{ order_id: o.id, ship_group: "fulfillment", status: "pending", econt_label_status: "created", econt_shipment_number: "1000000000041", cod_amount: 77, shipping_amount: 0, econt_label_created_at: iso(h) }];
+  const a = run({ orders: [o], parcels: lp(50), waybills: [wb("1000000000041", o, { createdMs: NOW - 50 * H })], statuses: { "1000000000041": acc(false) } }).find((p) => p.check === 7);
+  ok(a && a.urgent && a.text.startsWith("Етикетът"), "7: label 50 h old, still to ship, not taken -> personal-profile suspicion");
+  const b = run({ orders: [o], parcels: lp(30), waybills: [wb("1000000000041", o, { createdMs: NOW - 30 * H })], statuses: { "1000000000041": acc(false) } }).find((p) => p.check === 7);
+  ok(!b, "7: label 30 h old, still to ship -> nothing yet");
+}
 // 8. confirmed, no waybill after 48 h
 {
   const o = order({ status: "confirmed" });
