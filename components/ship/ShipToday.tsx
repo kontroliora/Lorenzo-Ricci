@@ -52,6 +52,12 @@ const today = () => new Date().toLocaleDateString("bg-BG", { timeZone: "Europe/S
 // person (name + phone) is filled ONLY by the owner in "⚙ Подател по групи": no form here. owner: a small yellow banner when it is
 // missing (Коко / Деивид never see it). embedded: no page title (the board's status bar says where you are).
 // afterSteps: shown right under the three buttons (the board puts "Намери ръчно направени товарителници в Еконт" there).
+/** The date and hour the customer ordered, the same as on the order card in "За обаждане" (Sofia time). */
+const orderedText = (iso: string) => {
+  try { return new Date(iso).toLocaleString("bg-BG", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Sofia" }); }
+  catch { return iso; }
+};
+
 export function ShipToday({ api, initial, footer, afterSteps, owner = false, embedded = false }: { api: ShipApi; initial: { rows: ShipRow[]; sender: ShipSender }; footer?: React.ReactNode; afterSteps?: React.ReactNode; owner?: boolean; embedded?: boolean }) {
   const [rows, setRows] = useState(initial.rows);
   const [sender, setSender] = useState(initial.sender);
@@ -232,6 +238,7 @@ function Parcel({ r, api, disabled, run, printErr, onPrint }: { r: ShipRow; api:
     <article data-testid={`parcel-${r.ref}`} data-form-open={cancelStep !== "closed" || office !== "" ? "1" : undefined} style={{ background: red ? "#fdecea" : "#fff", border: `${red ? 2 : 1}px solid ${red ? "#E24B4A" : r.mixed ? "#E8730C" : "#e3d9c4"}`, borderRadius: 14, padding: "14px 16px" }}>
       {r.mixed && <div data-testid="parcel-mixed" style={{ marginBottom: 8 }}><MixedBlock info={r.mixed} /></div>}
       <p style={{ margin: 0, fontSize: 19, fontWeight: 800 }}>{r.name}</p>
+      {r.orderedAt && <p data-testid="parcel-ordered-at" style={{ margin: "2px 0 0", fontSize: 14, color: "#6b6456" }}>Поръчана: {orderedText(r.orderedAt)} · {r.ref}</p>}
       {r.pics?.length ? (
         <div data-testid="parcel-products" style={{ display: "flex", flexDirection: "column", gap: 8, margin: "8px 0 2px" }}>
           {r.products.map((line, i) => (

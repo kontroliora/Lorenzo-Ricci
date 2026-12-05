@@ -32,6 +32,7 @@ export type ShipRow = {
   id: number;               // the PARCEL id (order_shipments.id)
   ref: string;
   name: string;
+  orderedAt: string | null; // when the CUSTOMER placed the order (orders.created_at), as "За обаждане" shows it (owner 05.12.2026)
   products: string[];       // this parcel's lines only
   pics: { name: string; src: string | null }[];   // one per line: the product's catalog photo (owner 05.12.2026), null = none
   place: string;            // "Офис: ..." or "Адрес: град, адрес"
@@ -161,7 +162,7 @@ export async function listShipToday(sb: SupabaseClient, group: ShipGroup): Promi
     const err = st === "error" || stuck ? plainError(s.econt_label_error) : blocked ? plainError(blocked) : null;
     const off = labelMode() === "off";
     return {
-      id: s.id, ref: o.order_ref ?? `#${o.id}`, name: String(o.name ?? "—"), products: productLines(s), pics: productPics(s), place: placeOf(o), city: o.city ?? null,
+      id: s.id, ref: o.order_ref ?? `#${o.id}`, name: String(o.name ?? "—"), orderedAt: (o as { created_at?: string | null }).created_at ?? null, products: productLines(s), pics: productPics(s), place: placeOf(o), city: o.city ?? null,
       cod: labelCodOf(s), shipping: s.cod_amount > 0 ? s.shipping_amount : 0, paidByCard: hasCardMoney(o),
       mixed: s.mixed ? mixedOf(all, s.ship_group, o) : null,
       state: blocked || stuck ? "error" : st, number: st === "created" ? s.econt_shipment_number ?? null : null,
