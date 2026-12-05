@@ -125,7 +125,8 @@ const none = { ...codL }; delete none.payAfterAccept; delete none.payAfterTest;
 ok(/СТОП/.test(pregledProblem(none, "lorenzo-ricci") ?? ""), "COD label without both is stopped");
 ok(/Еконтомат/.test(pregledIgnored({ payAfterAcceptIgnored: "ignored for APS" }, codL, "lorenzo-ricci") ?? ""), "Econt dropped them (Еконтомат): COD stopped");
 ok(pregledIgnored({ payAfterAcceptIgnored: null }, codL, "lorenzo-ricci") === null, "not dropped: fine");
-ok(/Еконтомат/.test(pregledIgnored({ payAfterAcceptIgnored: "x" }, cardL, "lorenzo-ricci") ?? ""), "card to an Еконтомат: refused too (без изключение)");
+ok(pregledIgnored({ payAfterAcceptIgnored: "x" }, cardL, "lorenzo-ricci", true) === null, "card to an Еконтомат: fine (owner 05.12.2026)");
+ok(/Еконтомат/.test(pregledIgnored({ payAfterAcceptIgnored: "x" }, codL, "lorenzo-ricci", true) ?? ""), "money to collect: still refused");
 const chr = buildLabel({ ...order, source_site: "chronobg", external_order_id: "C1", courier: "econt" }, sender, () => "jewelry", "1164").label;
 ok(chr.payAfterAccept === undefined && pregledProblem(chr, "chronobg") === null, "CHRONOBG untouched");
 

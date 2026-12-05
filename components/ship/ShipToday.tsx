@@ -8,6 +8,19 @@ import type { ShipRow, ShipSender } from "@/lib/ship-today";
 import { MixedBlock } from "./MixedBlock";
 
 type Msg = { ok: boolean; message: string };
+
+/** The product photo of one line (owner 05.12.2026: Коко и Деивид виждат какво пращат). Tap = full size. */
+function ProductPic({ src, alt }: { src: string | null; alt: string }) {
+  const [failed, setFailed] = useState(false);
+  const box = { width: 72, height: 72, flexShrink: 0, borderRadius: 10, overflow: "hidden", background: "#f4efe4", border: "1px solid #e3d9c4", display: "flex", alignItems: "center", justifyContent: "center", color: "#b8ad96", fontSize: 20 } as const;
+  if (!src || failed) return <div style={box}>◈</div>;
+  return (
+    <a href={src} target="_blank" rel="noreferrer" style={box}>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src={src} alt={alt} width={72} height={72} loading="lazy" onError={() => setFailed(true)} style={{ width: 72, height: 72, objectFit: "cover" }} />
+    </a>
+  );
+}
 export type ShipApi = {
   list: () => Promise<{ rows: ShipRow[]; sender: ShipSender }>;
   create: (id: number, retry: boolean, clientBuild?: string) => Promise<Msg>;
@@ -219,7 +232,18 @@ function Parcel({ r, api, disabled, run, printErr, onPrint }: { r: ShipRow; api:
     <article data-testid={`parcel-${r.ref}`} data-form-open={cancelStep !== "closed" || office !== "" ? "1" : undefined} style={{ background: red ? "#fdecea" : "#fff", border: `${red ? 2 : 1}px solid ${red ? "#E24B4A" : r.mixed ? "#E8730C" : "#e3d9c4"}`, borderRadius: 14, padding: "14px 16px" }}>
       {r.mixed && <div data-testid="parcel-mixed" style={{ marginBottom: 8 }}><MixedBlock info={r.mixed} /></div>}
       <p style={{ margin: 0, fontSize: 19, fontWeight: 800 }}>{r.name}</p>
-      <p style={{ margin: "4px 0 0", fontSize: 16 }}>{r.products.join(", ") || "—"}</p>
+      {r.pics?.length ? (
+        <div data-testid="parcel-products" style={{ display: "flex", flexDirection: "column", gap: 8, margin: "8px 0 2px" }}>
+          {r.products.map((line, i) => (
+            <div key={i} style={{ display: "flex", alignItems: "center", gap: 12 }}>
+              <ProductPic src={r.pics[i]?.src ?? null} alt={r.pics[i]?.name ?? line} />
+              <span style={{ fontSize: 16, lineHeight: 1.35 }}>{line}</span>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <p style={{ margin: "4px 0 0", fontSize: 16 }}>{r.products.join(", ") || "—"}</p>
+      )}
       <p style={{ margin: "4px 0 0", fontSize: 15, color: "#6b6456" }}>{r.place}</p>
       <p style={{ margin: "4px 0 0", fontSize: 16, fontWeight: 700 }} data-testid="parcel-cod">
         {r.paidByCard ? "Платено с карта: без наложен платеж" : `Наложен платеж: €${r.cod.toFixed(2)}${r.shipping > 0 ? " + доставката (плаща я клиентът в Еконт)" : ""}`}

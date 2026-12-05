@@ -384,11 +384,14 @@ export function pregledProblem(label: Record<string, unknown>, sourceSite: strin
   return label.payAfterAccept === true && label.payAfterTest === true ? null : PREGLED_MISSING;
 }
 
-/** Econt's answer says it dropped Преглед / Тест (payAfterAcceptIgnored: Еконтомат). A COD label is then not made; card: fine. */
-export function pregledIgnored(answer: unknown, label: Record<string, unknown>, sourceSite: string | null | undefined): string | null {
+/** Econt's answer says it dropped Преглед / Тест (payAfterAcceptIgnored: Еконтомат). A COD label is then not made.
+ *  paidOnline (owner 05.12.2026): paid by card / Revolut Pay = no money to collect -> an Еконтомат is fine, the label is made. */
+export function pregledIgnored(answer: unknown, label: Record<string, unknown>, sourceSite: string | null | undefined, paidOnline = false): string | null {
   if (sourceSite === "chronobg") return null;
   const why = String((answer as { payAfterAcceptIgnored?: unknown } | null)?.payAfterAcceptIgnored ?? "").trim();
-  return why ? PREGLED_IGNORED : null;   // card too (rule 1, без изключение): Еконтомат = no label, pick an office
+  if (!why) return null;
+  const cod = Number((label.services as { cdAmount?: unknown } | undefined)?.cdAmount ?? 0) || 0;
+  return paidOnline && cod <= 0 ? null : PREGLED_IGNORED;
 }
 
 /** The опис of a COD parcel: one entry per piece (count 1), its share of the COD by list price, to the cent; gifts at 0. */

@@ -18,6 +18,7 @@ ok(/наложен платеж €104.00, а трябва €0.00/.test(checkLa
 ok(/подател/.test(checkLabel(P(), O(), S({ senderClient: { name: "Друга ЕООД" } }), "4640", aps).join()), "чужд подател");
 ok(/офис на подателя 1164/.test(checkLabel(P(), O(), S({ senderOfficeCode: "1164" }), "4640", aps).join()), "чужд офис");
 ok(/Еконтомат/.test(checkLabel(P(), O(), S({ receiverOfficeCode: "17009" }), "4640", aps).join()), "до Еконтомат");
+ok(checkLabel(P({ cod_amount: 0 }), O({ paidOnline: true }), S({ receiverOfficeCode: "17009", services: [{ type: "C", paymentSide: "sender", count: 1 }] }), "4640", aps).length === 0, "карта до Еконтомат: наред (05.12.2026)");
 ok(/на ръка/.test(checkLabel(P({ econt_label_pdf_url: null }), O(), S(), "4640", aps).join()), "въведена на ръка");
 ok(/преди задължителните/.test(checkLabel(P({ econt_label_created_at: new Date(TEST_ALL_SINCE - 60_000).toISOString() }), O(), S(), "4640", aps).join()), "стар етикет");
 ok(checkLabel(P(), O(), S({ shortDeliveryStatus: "Връща се към подател", services: [{ type: "C", paymentSide: "sender", count: 1 }] }), "4640", aps).length === 0, "връщане: парите не се проверяват");

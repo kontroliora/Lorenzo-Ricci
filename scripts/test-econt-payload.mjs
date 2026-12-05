@@ -109,8 +109,9 @@ for (const pay of [...Object.keys(PAY), "€0 рекламация"]) for (const
       refuse((l) => { l.services = { cdAmount: 10, cdType: "get", cdCurrency: "EUR" }; }, "НП при платена / €0");
       refuse((l) => { l.paymentReceiverMethod = RECEIVER_PAYS_COD; }, "клиентът плаща доставката при платена / €0");
     }
-    // Еконтомат: Econt drops Преглед / Тест -> no label, whatever the payment
-    ok(!!pregledIgnored({ payAfterAcceptIgnored: "APS" }, label, o.source_site), `${tag}: Еконтомат се отказва`);
+    // Еконтомат: Econt drops Преглед / Тест -> no label when money is collected; card / Revolut: fine (owner 05.12.2026)
+    if (hasCardMoney(o)) ok(pregledIgnored({ payAfterAcceptIgnored: "APS" }, label, o.source_site, true) === null, `${tag}: карта до Еконтомат минава`);
+    else ok(!!pregledIgnored({ payAfterAcceptIgnored: "APS" }, label, o.source_site, false), `${tag}: Еконтомат се отказва`);
   }
   if (pay === "НП") {
     ok(Math.round(codSum * 100) === Math.round(o.subtotal * 100), `${name}: сборът на НП = стоката (${codSum} / ${o.subtotal})`);

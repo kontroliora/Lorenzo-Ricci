@@ -35,7 +35,7 @@ export function checkLabel(p: CheckParcel, o: CheckOrder, st: CheckStatus | null
   if (!st) { out.push("Еконт не върна данни за нея: провери я в Еконт"); return out; }
   if (p.econt_label_account !== "partner" && String(st.senderClient?.name ?? "").trim() !== OUR_COMPANY) out.push(`подател „${st.senderClient?.name ?? "—"}“, а трябва „${OUR_COMPANY}“`);
   if (expectedOffice && String(st.senderOfficeCode ?? "") !== expectedOffice) out.push(`офис на подателя ${st.senderOfficeCode ?? "—"}, а трябва ${expectedOffice}`);
-  if (st.receiverOfficeCode && apsOffices.has(String(st.receiverOfficeCode))) out.push(`до Еконтомат (${st.receiverOfficeCode}): там няма „Преглед“ и „Тест“`);
+  if (!o.paidOnline && st.receiverOfficeCode && apsOffices.has(String(st.receiverOfficeCode))) out.push(`до Еконтомат (${st.receiverOfficeCode}): там няма „Преглед“ и „Тест“`);
   // a refused / returning parcel: Econt puts its COD to 0 and moves the fees: its money is not checked
   if (/връща|върната|отказ/i.test(String(st.shortDeliveryStatus ?? ""))) return out;
   const svc = st.services ?? [];

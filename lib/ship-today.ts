@@ -21,6 +21,7 @@ import { mixedInfo, type MixedInfo } from "./mixed-view";
 import { hasCardMoney } from "./payments";
 import { getOfficeList, officeLabel } from "./econt-offices";
 import { isRoOrder } from "./market";
+import { getCatalogProductBySlug } from "./products";
 
 export type ShipGroup = Extract<SenderGroup, "main" | "womens_jewelry">;
 const PART: Record<ShipGroup, ShipGroupKey> = { main: "fulfillment", womens_jewelry: "partner" };
@@ -32,6 +33,7 @@ export type ShipRow = {
   ref: string;
   name: string;
   products: string[];       // this parcel's lines only
+  pics: { name: string; src: string | null }[];   // one per line: the product's catalog photo (owner 05.12.2026), null = none
   place: string;            // "Офис: ..." or "Адрес: град, адрес"
   city: string | null;
   cod: number;              // what the waybill collects: the goods only (0 = paid by card); the receiver pays the delivery to Econt
@@ -107,6 +109,18 @@ export function plainError(raw: string | null | undefined): { text: string; offi
   return r(own && !TECH.test(own) && /[а-я]/i.test(own) ? `Еконт не прие товарителницата: ${own.slice(0, 160)}` : "Еконт не прие товарителницата.");
 }
 
+/** The photo of each line, as on the order card (the product's main catalog image). */
+const productPics = (s: ShipmentRow): ShipRow["pics"] =>
+  s.items.map((l) => {
+    const slug = String((l as { slug?: unknown }).slug ?? "").trim();
+    const src = slug ? getCatalogProductBySlug(slug)?.coverImage?.src ?? null : null;
+    return { name: String(l.name ?? "продукт").replace(/^ПОДАРЪК:\s*/, ""), src: typeof src === "string" ? src : null };
+  });
+
+/** Paid by card / Revolut and stopped only because the office is an Еконтомат (no Преглед / Тест there): fine since 05.12.2026. */
+export const apsCardOk = (s: Pick<ShipmentRow, "econt_label_status" | "econt_label_error">, o: Row) =>
+  s.econt_label_status === "error" && hasCardMoney(o) && /Еконтомат/i.test(String(s.econt_label_error ?? ""));
+
 const productLines = (s: ShipmentRow): string[] =>
   s.items.map((l) => {
     const q = Math.max(1, Number(l.quantity ?? l.qty ?? 1) || 1);
@@ -139,14 +153,15 @@ async function myParcels(sb: SupabaseClient, group: ShipGroup): Promise<{ s: Shi
 /** The list of the screen. Only this person's parcels (and only their lines and amount) ever leave the server. */
 export async function listShipToday(sb: SupabaseClient, group: ShipGroup): Promise<ShipRow[]> {
   return (await myParcels(sb, group)).map(({ s, o, all }) => {
-    const st = (["pending", "created", "error"].includes(String(s.econt_label_status)) ? s.econt_label_status : "none") as ShipRow["state"];
+    const st0 = (["pending", "created", "error"].includes(String(s.econt_label_status)) ? s.econt_label_status : "none") as ShipRow["state"];
+    const st: ShipRow["state"] = apsCardOk(s, o) ? "none" : st0;   // card + Еконтомат: ready to "Създай" again
     const blocked = st === "none" ? labelBlockReason({ ...o, items: s.items as Row["items"], cod_override: labelCodOf(s) }) : null;
     // Econt did not answer on "create": still 'pending', but the label may exist there -> red, with the manual number
     const stuck = st === "pending" && /може вече да е създадена/.test(String(s.econt_label_error ?? ""));
     const err = st === "error" || stuck ? plainError(s.econt_label_error) : blocked ? plainError(blocked) : null;
     const off = labelMode() === "off";
     return {
-      id: s.id, ref: o.order_ref ?? `#${o.id}`, name: String(o.name ?? "—"), products: productLines(s), place: placeOf(o), city: o.city ?? null,
+      id: s.id, ref: o.order_ref ?? `#${o.id}`, name: String(o.name ?? "—"), products: productLines(s), pics: productPics(s), place: placeOf(o), city: o.city ?? null,
       cod: labelCodOf(s), shipping: s.cod_amount > 0 ? s.shipping_amount : 0, paidByCard: hasCardMoney(o),
       mixed: s.mixed ? mixedOf(all, s.ship_group, o) : null,
       state: blocked || stuck ? "error" : st, number: st === "created" ? s.econt_shipment_number ?? null : null,

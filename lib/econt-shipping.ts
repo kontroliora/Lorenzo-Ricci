@@ -392,7 +392,7 @@ async function createShipmentLabelInner(sb: SupabaseClient, shipmentId: number, 
       throw e;
     }
     // "Преглед" и "Тест": Econt must not have dropped them (Еконтомат), and the label we send must carry them
-    const pregled = pregledProblem(built.label, ord.source_site) ?? pregledIgnored(checked, built.label, ord.source_site);
+    const pregled = pregledProblem(built.label, ord.source_site) ?? pregledIgnored(checked, built.label, ord.source_site, hasCardMoney(ord));
     if (pregled) { await setShipError(sb, shipmentId, pregled); return { ok: false, error: pregled }; }
     // who pays the delivery: COD -> the receiver, card -> us (econt-shipping-core.ts payerProblem)
     const payer = payerProblem(checked, ord.source_site, codAmountOf(parcel), parcel.receiver_pays !== false);
@@ -423,7 +423,7 @@ async function createShipmentLabelInner(sb: SupabaseClient, shipmentId: number, 
     const pdf = String(made.label?.pdfURL ?? "").trim();
     if (!num) { const t = "Еконт не върна номер на товарителница."; await setShipError(sb, shipmentId, t); return { ok: false, error: t }; }
     // Econt made it but dropped Преглед / Тест: annulled at once, never printed
-    { const dropped = pregledIgnored(made, built.label, ord.source_site); if (dropped) { await deleteInEcont(account, num).catch(() => null); await setShipError(sb, shipmentId, `${dropped} (${num} е анулирана.)`); return { ok: false, error: dropped }; } }
+    { const dropped = pregledIgnored(made, built.label, ord.source_site, hasCardMoney(ord)); if (dropped) { await deleteInEcont(account, num).catch(() => null); await setShipError(sb, shipmentId, `${dropped} (${num} е анулирана.)`); return { ok: false, error: dropped }; } }
 
     let saved = false;
     for (let i = 0; i < 3 && !saved; i++) {
@@ -997,7 +997,23 @@ export async function retryLabelsAuto(sb: SupabaseClient, opts: { shipmentId?: n
     const r = await relabelForPregled(sb, now).catch((e) => { console.error("[econt-shipping] relabel", e); return [] as AutoRetryResult["results"]; });
     for (const x of r) { out.tried++; if (x.ok) out.made++; out.results.push(x); }
   }
+  // 6. Paid by card / Revolut and stopped only because of an Еконтомат (owner 05.12.2026: that is fine): made now, once.
+  const aps = rows.filter((r) => /Еконтомат/i.test(String(r.econt_label_error ?? "")));
+  if (aps.length) {
+    const { data: sh } = await sb.from("order_shipments").select("id, order_id").in("id", aps.map((r) => r.id));
+    const oids = [...new Set(((sh ?? []) as { order_id: number }[]).map((x) => x.order_id))];
+    const { data: ords } = oids.length ? await sb.from("orders").select("*").in("id", oids).eq("status", "confirmed") : { data: [] };
+    const card = new Set(((ords ?? []) as LabelRow[]).filter((o) => o.source_site !== "chronobg" && hasCardMoney(o)).map((o) => o.id));
+    for (const x of (sh ?? []) as { id: number; order_id: number }[]) {
+      if (!card.has(x.order_id)) continue;
+      out.tried++;
+      const r = await createShipmentLabel(sb, x.id).catch((e) => ({ ok: false as const, error: String(e) }));
+      if (r.ok) out.made++;
+      out.results.push({ shipmentId: x.id, ok: r.ok, text: r.ok ? r.shipmentNumber : r.error });
+    }
+  }
   for (const row of rows) {
+    if (/Еконтомат/i.test(String(row.econt_label_error ?? ""))) continue;
     const age = now - (Date.parse(row.updated_at ?? "") || 0);
     const stale = row.econt_label_error === AUTO_LABEL_STALE || (isStaleAutoError(row.econt_label_error) && row.econt_label_error !== AUTO_LABEL_STALE_AGAIN && opts.shipmentId == null);
     const tries = suspendedTry(row.econt_label_error);
