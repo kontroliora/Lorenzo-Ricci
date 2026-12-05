@@ -229,13 +229,14 @@ function Parcel({ r, api, disabled, run, printErr, onPrint }: { r: ShipRow; api:
   };
   useEffect(() => { if (r.officePick && !offices) api.offices(r.city).then(setOffices).catch(() => setOffices([])); }, [r.officePick, r.city, offices, api]);
   const red = r.state === "error";
+  const alarm = red || (r.state === "created" && r.notHanded);   // a label Econt has not taken for 24 h+: red frame only (no "Опитай пак")
   const retry = () => run("Опитвам пак…", async () => {
     const res = r.officePick && office ? await api.setOffice(r.id, office) : await api.create(r.id, true, BUILD_ID);
     setMsg(res.ok ? "" : res.message);
   });
 
   return (
-    <article data-testid={`parcel-${r.ref}`} data-form-open={cancelStep !== "closed" || office !== "" ? "1" : undefined} style={{ background: red ? "#fdecea" : "#fff", border: `${red ? 2 : 1}px solid ${red ? "#E24B4A" : r.mixed ? "#E8730C" : "#e3d9c4"}`, borderRadius: 14, padding: "14px 16px" }}>
+    <article data-testid={`parcel-${r.ref}`} data-form-open={cancelStep !== "closed" || office !== "" ? "1" : undefined} style={{ background: alarm ? "#fdecea" : "#fff", border: `${alarm ? 2 : 1}px solid ${alarm ? "#E24B4A" : r.mixed ? "#E8730C" : "#e3d9c4"}`, borderRadius: 14, padding: "14px 16px" }}>
       {r.mixed && <div data-testid="parcel-mixed" style={{ marginBottom: 8 }}><MixedBlock info={r.mixed} /></div>}
       <p style={{ margin: 0, fontSize: 19, fontWeight: 800 }}>{r.name}</p>
       {r.orderedAt && <p data-testid="parcel-ordered-at" style={{ margin: "2px 0 0", fontSize: 14, color: "#6b6456" }}>Поръчана: {orderedText(r.orderedAt)} · {r.ref}</p>}
@@ -270,7 +271,7 @@ function Parcel({ r, api, disabled, run, printErr, onPrint }: { r: ShipRow; api:
             🖨 Принтирай пак
           </button>
         )}
-        {r.state === "created" && r.notHanded && <span data-testid="parcel-not-handed" style={{ display: "inline-block", marginLeft: 8, padding: "2px 10px", borderRadius: 20, background: "#fff4d6", border: "1px solid #e8c37a", color: "#6b4a00", fontSize: 14 }}>Не е предадена в Еконт</span>}
+        {r.state === "created" && r.notHanded && <span data-testid="parcel-not-handed" style={{ display: "inline-block", marginLeft: 8, padding: "2px 10px", borderRadius: 20, background: "#E24B4A", border: "1px solid #b42318", color: "#fff", fontSize: 14, fontWeight: 800 }}>Не е предадена в Еконт{r.labelAt ? ` от ${orderedText(r.labelAt)}` : ""}: занеси я ДНЕС{r.paidByCard ? " (клиентът е платил)" : ""}</span>}
         {r.state === "none" && <span style={{ color: "#6b6456" }}>Няма товарителница</span>}
         {r.state === "pending" && <span style={{ color: "#8a5a00" }}>Създава се…</span>}
         {red && <span style={{ color: "#8a1c1c" }}>{msg || r.error}</span>}

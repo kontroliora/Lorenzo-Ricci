@@ -49,7 +49,8 @@ export type ShipRow = {
   officeRequired: boolean;  // "Опитай пак" only with an office picked (another courier's / unknown office)
   manualOk: boolean;        // red (or Econt did not answer): "Въведи номер на товарителница ръчно" is offered
   noRetry: boolean;         // Econt did not answer on "create": never "Опитай пак" / bulk create (it may exist: a second one)
-  notHanded: boolean;       // label created 24 h+ ago and Econt has still not accepted the parcel (yellow, signal only)
+  notHanded: boolean;       // label created 24 h+ ago and Econt has still not accepted the parcel: first in the list, red (owner 05.12.2026)
+  labelAt: string | null;   // when its label was made (for "етикетът е от ...")
   manual: boolean;          // its waybill was typed in by hand (made in Econt's app: printed there)
   phone: string | null;     // the customer's phone (to call about the address / office)
   notes: string[];          // the order's note + call comments (delivery wishes ...), as on the order card
@@ -153,7 +154,7 @@ async function myParcels(sb: SupabaseClient, group: ShipGroup): Promise<{ s: Shi
 
 /** The list of the screen. Only this person's parcels (and only their lines and amount) ever leave the server. */
 export async function listShipToday(sb: SupabaseClient, group: ShipGroup): Promise<ShipRow[]> {
-  return (await myParcels(sb, group)).map(({ s, o, all }) => {
+  const rows = (await myParcels(sb, group)).map(({ s, o, all }) => {
     const st0 = (["pending", "created", "error"].includes(String(s.econt_label_status)) ? s.econt_label_status : "none") as ShipRow["state"];
     const st: ShipRow["state"] = apsCardOk(s, o) ? "none" : st0;   // card + Еконтомат: ready to "Създай" again
     const blocked = st === "none" ? labelBlockReason({ ...o, items: s.items as Row["items"], cod_override: labelCodOf(s) }) : null;
@@ -173,8 +174,11 @@ export async function listShipToday(sb: SupabaseClient, group: ShipGroup): Promi
       manual: st === "created" && !s.econt_label_pdf_url,
       phone: String(o.phone ?? "").trim() || null,
       notes: [String((o as { notes?: string | null }).notes ?? "").trim(), ...String((o as { call_notes?: string | null }).call_notes ?? "").split("\n").map((x) => x.trim())].filter(Boolean),
+      labelAt: st === "created" ? s.econt_label_created_at ?? null : null,
     };
   });
+  // a label Econt has not taken for 24 h+ goes to the TOP, in red (owner 05.12.2026); the rest keep their order
+  return [...rows.filter((r) => r.notHanded), ...rows.filter((r) => !r.notHanded)];
 }
 
 async function log(sb: SupabaseClient, orderId: number, what: string, detail: string, who: ShipActor): Promise<void> {

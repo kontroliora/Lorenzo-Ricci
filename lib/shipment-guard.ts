@@ -108,7 +108,9 @@ export type Problem = {
 };
 export type StaffPerson = "Коко" | "Деивид";
 /** once: a phone call - "Направено" = "I called"; it never comes back as "not fixed" (the customer may still take days). */
-export type StaffTask = { person: StaffPerson; text: string; urgent: boolean; once?: boolean };
+export type StaffTask = { person: StaffPerson; text: string; urgent: boolean; once?: boolean;
+  /** check 12: days until Econt sends the parcel back (0 = any moment); the task bar puts <= 1 day first (owner 05.12.2026) */
+  returnsInDays?: number };
 const staffOf = (w: Who): StaffPerson | null => (w === "Коко" || w === "Деивид" ? w : null);
 /** Office 8020 (Еконт Бургас Роял) is neither Коко's nor Деивид's: those waybills stay with the owner (03.12.2026). */
 const NOT_STAFF_OFFICE = new Set(["8020"]);
@@ -247,7 +249,7 @@ export function findProblems(inp: GuardInput): Problem[] {
         add({ key: `12:${w.awb}:${stage}`, check: 12, sig: "", ...base(o), who: parcelWho, awb: w.awb,
           text: `Пратката (${w.awb}) чака в ${pk.office} от ${pk.day} ${pk.day === 1 ? "ден" : "дни"}, не е потърсена.`,
           // a call does not depend on who handed the parcel in: also a parcel sent from office 8020 goes to whoever's product it is
-          ...(staffOf(parcelWho) ? { task: { person: staffOf(parcelWho)!, once: true, urgent: stage === 5,
+          ...(staffOf(parcelWho) ? { task: { person: staffOf(parcelWho)!, once: true, urgent: stage === 5, returnsInDays: pk.returnsInDays,
             text: stage === 5 ? `Второ обаждане: пратката чака в ${pk.office} от ${pk.day} дни.${back} Звънни пак да я вземе.`
               : `Звънни на клиента: пратката го чака в ${pk.office} от ${pk.day} дни. Да я вземе.${back}` } } : {}) });
       }

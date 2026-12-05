@@ -353,7 +353,7 @@ export async function cancelOrders(ids: number[], category: string, reason: stri
 // "Отмени като дубликат": cancelled, cancel_category/cancel_reason "duplicate", the stock goes back, and NO e-mail to the customer
 // (the customer meant one order; a cancellation mail would only confuse - not even a Romanian one, so notifyRo is deliberately not called).
 // call_state is left alone, so the customer's "отказал" history is not touched. Only an order still holding stock and not yet shipped.
-export async function cancelAsDuplicate(id: number): Promise<string | null> {
+export async function cancelAsDuplicate(id: number, reason = "duplicate"): Promise<string | null> {
   { const denied = await fulfillmentBlock([id]); if (denied) return denied; }
   const supabase = await adminDb();
   const [b] = await snapshot(supabase, [id]);
@@ -363,7 +363,7 @@ export async function cancelAsDuplicate(id: number): Promise<string | null> {
   if (b.status !== "new" && b.status !== "confirmed") return "Поръчката вече е изпратена или приключена: не може да се откаже като дубликат.";
   // ONE conditional UPDATE: only while it is still new/confirmed, and the stock is put back only if THIS call did the cancelling.
   const done = await supabase.from("orders")
-    .update({ status: "cancelled", cancel_category: "duplicate", cancel_reason: "duplicate" })
+    .update({ status: "cancelled", cancel_category: "duplicate", cancel_reason: reason })
     .eq("id", id).in("status", ["new", "confirmed"]).select("id, items");
   if (done.error) { console.error("[orders] cancel-as-duplicate error:", done.error.message); return done.error.message; }
   if (done.data?.length) { await restockOrderOnce(supabase, id, (done.data[0] as { items: OrderItem[] }).items, (it) => restockOrderItems(supabase, it as OrderItem[])); await cancelParcelsOf(supabase, [id]); }
@@ -887,6 +887,10 @@ export type ManualOrderInput = {
   replacementFor?: string | null;
   /** "Създай подобна": the order this one was made from; the note then starts with "Създадена от <ref>". */
   createdFrom?: string | null;
+  /** "Създай подобна" + "Откажи старата като дубликат" (owner, 05.12.2026; ticked by default): the old order's id. It is cancelled as a
+   *  duplicate (stock back, its label annulled if Econt never took it) ONLY while it is still За обаждане / За изпълнение and not paid by
+   *  card; a sent / delivered / returned one is never touched (cancelAsDuplicate refuses it). */
+  cancelSourceId?: number | null;
   /** "Безплатна доставка" (owner, 05.12.2026): the ONLY case where WE pay the delivery in Econt (usually our mistake: a piece our
    *  staff forgot to send). The customer pays the goods only: delivery €0, cash on delivery = goods, the label without a receiver
    *  payer (lib/shipment-split.ts freeShippingOf). Kept in raw_payload, so "Редактирай данни" cannot lose it. */
@@ -1038,6 +1042,15 @@ export async function createManualOrder(input: ManualOrderInput): Promise<{ ok: 
   if (input.status === "confirmed" && labelMode() !== "off") {
     const { data: made } = await supabase.from("orders").select("id").eq("order_ref", ref).maybeSingle();
     if (made) autoLabels(supabase, [Number((made as { id: number }).id)]);
+  }
+  // "Откажи старата като дубликат": after the new one exists, never before (a failed create leaves the old order as it was)
+  if (input.cancelSourceId && createdFrom) {
+    const { data: src } = await supabase.from("orders").select("id, order_ref").eq("id", input.cancelSourceId).maybeSingle();
+    const srcRef = String((src as { order_ref?: string | null } | null)?.order_ref ?? "");
+    if (src && srcRef && createdFrom.replace(/^#/, "") === srcRef) {
+      const e = await cancelAsDuplicate(input.cancelSourceId, `Заменена от ${ref} (Създай подобна)`);
+      if (e) warning = [warning, `Старата ${srcRef}: ${e}`].filter(Boolean).join(" ");
+    }
   }
   return { ok: true, message: `Създадена ${ref}`, ref, warning };
 }

@@ -15,32 +15,38 @@ const VISIBLE = 5;
 
 /** Groups by the guard check (the key's prefix): the title says what to do for all of them. */
 const GROUP_TITLE: Record<string, (n: number) => string> = {
+  "12!": (n) => `Връщат се до 1 ден (${n}): звънни ДНЕС да ги вземат`,
   "12": (n) => `Непотърсени пратки (${n}): звънни да ги вземат`,
   "7": (n) => `Пратки, неприети от Еконт (${n}): занеси ги в Еконт`,
   "8": (n) => `Товарителници с проблем (${n})`,
   "1": (n) => `Наложен платеж за проверка (${n})`,
   "5": (n) => `Две пратки към един клиент (${n}): звънни`,
 };
-const checkOf = (key: string) => key.split(":")[0];
+/** Непотърсени that go back within a day (owner 05.12.2026): their own group, always first. */
+const critical = (t: MyTask) => t.returnsInDays != null && t.returnsInDays <= 1;
+const groupOf = (t: MyTask) => (critical(t) ? "12!" : t.key.split(":")[0]);
 
 type Item = { kind: "one"; t: MyTask } | { kind: "group"; check: string; title: string; list: MyTask[]; urgent: boolean };
 
 function itemsOf(list: MyTask[]): Item[] {
   const by = new Map<string, MyTask[]>();
-  for (const t of list) by.set(checkOf(t.key), [...(by.get(checkOf(t.key)) ?? []), t]);
+  for (const t of list) by.set(groupOf(t), [...(by.get(groupOf(t)) ?? []), t]);
   const out: Item[] = [];
   const seen = new Set<string>();
   for (const t of list) {                       // keeps the server's order (reopened, urgent, oldest first)
-    const c = checkOf(t.key);
+    const c = groupOf(t);
     const same = by.get(c) ?? [];
-    if (same.length < 2) { out.push({ kind: "one", t }); continue; }
+    if (same.length < 2 && c !== "12!") { out.push({ kind: "one", t }); continue; }
     if (seen.has(c)) continue;
     seen.add(c);
+    if (c === "12!") same.sort((a, b) => (a.returnsInDays ?? 9) - (b.returnsInDays ?? 9));
     const title = GROUP_TITLE[c]?.(same.length) ?? `Задачи от един вид (${same.length})`;
-    out.push({ kind: "group", check: c, title, list: same, urgent: same.some((x) => x.urgent || x.reopened) });
+    out.push({ kind: "group", check: c, title, list: same, urgent: c === "12!" || same.some((x) => x.urgent || x.reopened) });
   }
-  // urgent first (red), then the rest - stable inside each
-  return [...out.filter(urgentItem), ...out.filter((i) => !urgentItem(i))];
+  // returning within a day first, then urgent (red), then the rest - stable inside each
+  const first = out.filter((i) => i.kind === "group" && i.check === "12!");
+  const rest = out.filter((i) => !(i.kind === "group" && i.check === "12!"));
+  return [...first, ...rest.filter(urgentItem), ...rest.filter((i) => !urgentItem(i))];
 }
 const urgentItem = (i: Item) => (i.kind === "one" ? i.t.urgent || i.t.reopened : i.urgent);
 
@@ -118,7 +124,7 @@ export function StaffTasks() {
             <ul className="space-y-1">
               {shown.map((it) => {
                 if (it.kind === "one") return row(it.t);
-                const expanded = openGroups.has(it.check);
+                const expanded = it.check === "12!" ? !openGroups.has(it.check) : openGroups.has(it.check);   // "12!" open by default
                 return (
                   <li key={`g:${it.check}`}>
                     <button type="button" onClick={() => setOpenGroups((g) => { const n = new Set(g); if (n.has(it.check)) n.delete(it.check); else n.add(it.check); return n; })}
