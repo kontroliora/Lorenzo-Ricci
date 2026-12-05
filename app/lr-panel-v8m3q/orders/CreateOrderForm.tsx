@@ -87,10 +87,11 @@ export function CreateOrderForm({ onClose, from, fromCart, onlyNewCollection = f
   const [sendEmail, setSendEmail] = useState(false);
   // Безплатна доставка (owner, 05.12.2026): ЕДИНСТВЕНИЯТ случай, в който доставката в Еконт е за наша сметка (обикновено наша грешка).
   const [freeShipping, setFreeShipping] = useState(false);
-  // "Създай подобна": the old order is cancelled as a duplicate (owner, 05.12.2026, on by default) - only while it is still open
+  // "Създай подобна": the old order can be cancelled as a duplicate (owner, 05.12.2026: OFF by default - he often sends something MORE to
+  // the same customer; tick it only when the new order replaces the old one) - only while it is still open
   // (За обаждане / За изпълнение) and not paid by card; a sent / delivered / returned / cancelled one stays as it is.
   const srcOpen = !!from && (from.status === "new" || from.status === "confirmed") && !isPaidCard(from);
-  const [cancelSource, setCancelSource] = useState(true);
+  const [cancelSource, setCancelSource] = useState(false);
   const fee = freeShipping ? 0 : BG_SHIPPING_EUR;
 
   // The same prices the website shows: the catalogue already carries the 1+1 fixed
@@ -337,12 +338,17 @@ export function CreateOrderForm({ onClose, from, fromCart, onlyNewCollection = f
           </p>
         )}
         {from && srcOpen && (
+          <p style={{ color: "#F0A855", fontSize: 11.5, margin: 0, lineHeight: 1.45 }}>
+            ⚠ Старата {from.order_ref ?? ""} още е отворена ({from.status === "new" ? "За обаждане" : "За изпълнение"}). Ако новата я заменя, откажи старата, иначе ще тръгнат две пратки.
+          </p>
+        )}
+        {from && srcOpen && (
           <label data-testid="cancel-source" style={{ display: "flex", alignItems: "flex-start", gap: 8, color: cancelSource ? "#F0A855" : "rgba(255,255,255,0.75)", fontSize: 12, cursor: "pointer" }}>
             <input type="checkbox" checked={cancelSource} onChange={(e) => setCancelSource(e.target.checked)} style={{ marginTop: 2 }} />
             <span>
               Откажи старата {from.order_ref ?? ""} като дубликат
               <span style={{ display: "block", color: "rgba(255,255,255,0.4)", fontSize: 11, marginTop: 2, lineHeight: 1.4 }}>
-                Стоката ѝ се връща в наличността, а етикетът ѝ се анулира, ако Еконт не го е приел. Махни отметката само ако клиентът иска и двете поръчки.
+                Сложи отметка само ако новата поръчка ЗАМЕНЯ старата (същата пратка, пратена наново). Тогава стоката на старата се връща в наличността, а етикетът ѝ се анулира, ако Еконт не го е приел. Ако пращаш нещо допълнително на същия клиент, остави без отметка.
               </span>
             </span>
           </label>
