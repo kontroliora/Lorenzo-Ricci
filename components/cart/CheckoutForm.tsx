@@ -1,5 +1,5 @@
 "use client";
-import { Fragment, useState, useRef, useEffect } from "react";
+import { Fragment, useState, useRef, useEffect, useMemo } from "react";
 import type { CartItem } from "@/lib/types";
 import { BG_CART_SESSION_KEY } from "@/lib/cart-session-keys";
 import { useCartStore } from "@/lib/store";
@@ -236,12 +236,20 @@ export function CheckoutForm({ items, total, promoCode, promoDiscount = 0, promo
   const cardTotal        = total - cardSaving + shippingCost;
   const eurBg            = (n: number) => eurText(n); // the site's € format (owner, 09.11.2026): €79, €75,05
   const isHomeAddress    = shippingId === "home-address";
-  // "До офис или автомат на Еконт": pick from Econt's official list. While it loads a placeholder shows; if it cannot be loaded
+  // "До офис на Еконт": pick from Econt's official list. While it loads a placeholder shows; if it cannot be loaded
   // the old manual field is shown instead (and the order is saved with the typed text, no office code).
   const offices          = useEcontOffices(!isHomeAddress);
-  const pickerActive     = !isHomeAddress && offices.status === "ready" && !!offices.data;
+  // No Еконтомати (owner 06.12.2026): there is no "Преглед" / "Тест" at an automat, so a cash-on-delivery label cannot be made there.
+  // Only offices (and mobile offices) are offered; a remembered automat code is not found here and the customer picks an office.
+  const officeData       = useMemo(() => {
+    if (!offices.data) return null;
+    const list = offices.data.offices.filter((o) => o.t !== "a");
+    const withOffice = new Set(list.map((o) => o.i));
+    return { ...offices.data, offices: list, cities: offices.data.cities.filter((c) => withOffice.has(c.i)) };
+  }, [offices.data]);
+  const pickerActive     = !isHomeAddress && offices.status === "ready" && !!officeData;
   const pickerLoading    = !isHomeAddress && (offices.status === "idle" || offices.status === "loading");
-  const chosenOffice     = offices.data?.offices.find((o) => o.c === form.econtOfficeCode) ?? null;
+  const chosenOffice     = officeData?.offices.find((o) => o.c === form.econtOfficeCode) ?? null;
 
   // ── Validation ─────────────────────────────────────────────────────────────
   const validate = () => {
@@ -655,7 +663,7 @@ export function CheckoutForm({ items, total, promoCode, promoDiscount = 0, promo
                   setErrors({}); setFormSummary("");
                 }}
                 icon={option.id === "econt-office" ? <IconOffice /> : <IconHome />}
-                title={option.id === "econt-office" ? "До офис или автомат на Еконт" : "До адрес с Еконт"}
+                title={option.id === "econt-office" ? "До офис на Еконт" : "До адрес с Еконт"}
                 subtitle="Доставка за 1–2 работни дни с Еконт"
                 right={eurBg(option.price)}
               />
@@ -667,15 +675,15 @@ export function CheckoutForm({ items, total, promoCode, promoDiscount = 0, promo
         {/* ── Where to, UNDER the delivery choice: an office = the picker alone (the order's city is the city of the chosen office);
                an address = city + address + post code. Nothing is asked twice, and what was typed survives a switch. ── */}
         {!isHomeAddress ? (
-          pickerActive && offices.data ? (
+          pickerActive && officeData ? (
             <div id="field-officeAddress">
               <EcontOfficePicker
-                data={offices.data}
+                data={officeData}
                 cityHint={form.city}
                 selected={chosenOffice}
                 onCity={(c) => { setForm((f) => ({ ...f, city: c.n, ...(chosenOffice && chosenOffice.i !== c.i ? { officeAddress: "", econtOfficeCode: "", officeCity: "" } : {}) })); clearError("officeAddress"); }}
                 onSelect={(o) => {
-                  const cityName = o ? offices.data?.cities.find((c) => c.i === o.i)?.n ?? "" : "";
+                  const cityName = o ? officeData?.cities.find((c) => c.i === o.i)?.n ?? "" : "";
                   setForm((f) => ({ ...f, officeAddress: o ? officeLabel(o) : "", econtOfficeCode: o ? o.c : "", officeCity: cityName, ...(cityName ? { city: cityName } : {}) }));
                   if (o) clearError("officeAddress");
                 }}
@@ -685,19 +693,19 @@ export function CheckoutForm({ items, total, promoCode, promoDiscount = 0, promo
             </div>
           ) : pickerLoading ? (
             <div id="field-officeAddress" role="status" className="rounded-[8px] border border-border bg-[#FAFAF8] px-4 py-4 font-sans text-[13px] text-ink-muted">
-              Зареждане на офисите и автоматите на Еконт...
+              Зареждане на офисите на Еконт...
               {errors.officeAddress && <p id="bg-officeAddress-err" role="alert" className="mt-2 font-sans text-[13px] text-[#B42318]">{errors.officeAddress}</p>}
             </div>
           ) : (
             <>
               {cityField}
               <CoField
-                id="field-officeAddress" htmlFor="bg-officeAddress" label="Адрес на офис или автомат" error={errors.officeAddress} errorId="bg-officeAddress-err"
-                hint="Списъкът с офисите на Еконт не се зарежда в момента. Въведете офиса или автомата ръчно."
+                id="field-officeAddress" htmlFor="bg-officeAddress" label="Адрес на офис на Еконт" error={errors.officeAddress} errorId="bg-officeAddress-err"
+                hint="Списъкът с офисите на Еконт не се зарежда в момента. Въведете офиса ръчно (не Еконтомат)."
               >
                 <input
                   type="text"
-                  placeholder="Еконт офис или автомат..."
+                  placeholder="Офис на Еконт..."
                   value={form.officeAddress}
                   onChange={(e) => { setForm((f) => ({ ...f, officeAddress: e.target.value, econtOfficeCode: "", officeCity: "" })); clearError("officeAddress"); }}
                   className={coInput(!!errors.officeAddress)}

@@ -112,6 +112,9 @@ export function EcontOfficePicker({
       (!nq || norm(`${o.n} ${o.e} ${o.a}`).includes(nq)));
   }, [city, data.offices, q, kind]);
   const inCity = city ? counts.get(city.i) ?? 0 : 0;
+  // The checkout passes offices only (no Еконтомати, owner 06.12.2026): then there is no "Офиси / Еконтомати" filter and no "автомат" text.
+  const hasAps = useMemo(() => data.offices.some((o) => o.t === "a"), [data.offices]);
+  const what = hasAps ? "офис или автомат" : "офис";
 
   // ── A choice was made: show it as a card (with a way back) ──
   if (selected) {
@@ -152,7 +155,7 @@ export function EcontOfficePicker({
       )}
       {/* 1. city */}
       <div className="flex flex-col gap-1.5">
-        <label htmlFor={cityId} className="font-sans text-[13px] font-medium text-charcoal">Град на офиса или автомата</label>
+        <label htmlFor={cityId} className="font-sans text-[13px] font-medium text-charcoal">{hasAps ? "Град на офиса или автомата" : "Град на офиса"}</label>
         <div className="relative">
           <input
             id={cityId} type="text" role="combobox" aria-expanded={cityOpen} aria-controls={listId} aria-autocomplete="list"
@@ -184,14 +187,14 @@ export function EcontOfficePicker({
 
       {/* 2. office or automat of that city, with search */}
       <div className="flex flex-col gap-2.5">
-        <label htmlFor={searchId} className="font-sans text-[13px] font-medium text-charcoal">Офис или автомат на Еконт</label>
+        <label htmlFor={searchId} className="font-sans text-[13px] font-medium text-charcoal">{hasAps ? "Офис или автомат на Еконт" : "Офис на Еконт"}</label>
         {!city ? (
-          <p className={`rounded-[8px] border bg-[#FAFAF8] px-3.5 py-3 font-sans text-[13px] text-ink-muted ${error ? "border-[#B42318]" : "border-border"}`}>Изберете град, за да видите офисите и автоматите.</p>
+          <p className={`rounded-[8px] border bg-[#FAFAF8] px-3.5 py-3 font-sans text-[13px] text-ink-muted ${error ? "border-[#B42318]" : "border-border"}`}>{hasAps ? "Изберете град, за да видите офисите и автоматите." : "Изберете град, за да видите офисите на Еконт."}</p>
         ) : (
           <>
             <input id={searchId} type="search" autoComplete="off" placeholder="Търсене по име или адрес" value={q} onChange={(e) => setQ(e.target.value)} className={coInput(false)} />
             <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Вид">
-              {KINDS.map((k) => (
+              {hasAps && KINDS.map((k) => (
                 <button
                   key={k.key} type="button" onClick={() => setKind(k.key)} aria-pressed={kind === k.key}
                   className={`rounded-full border px-3 py-1 font-sans text-[13px] ${kind === k.key ? "border-navy bg-[#F7F8FB] text-navy" : "border-[#C8C4BC] text-ink-soft hover:border-[#8A8A8A]"}`}
@@ -202,9 +205,9 @@ export function EcontOfficePicker({
               <span className="ml-auto font-sans text-[13px] text-ink-muted">{offices.length} от {inCity}</span>
             </div>
             {offices.length === 0 ? (
-              <p className="rounded-[8px] border border-border bg-[#FAFAF8] px-3.5 py-3 font-sans text-[13px] text-ink-muted">Няма офис или автомат по това търсене.</p>
+              <p className="rounded-[8px] border border-border bg-[#FAFAF8] px-3.5 py-3 font-sans text-[13px] text-ink-muted">Няма {what} по това търсене.</p>
             ) : (
-              <ul aria-label="Офиси и автомати" className={`max-h-[320px] divide-y divide-border overflow-y-auto rounded-[8px] border bg-white ${error ? "border-[#B42318]" : "border-[#8A8A8A]"}`}>
+              <ul aria-label={hasAps ? "Офиси и автомати" : "Офиси"} className={`max-h-[320px] divide-y divide-border overflow-y-auto rounded-[8px] border bg-white ${error ? "border-[#B42318]" : "border-[#8A8A8A]"}`}>
                 {offices.map((o) => (
                   <li key={o.c}>
                     <button type="button" onClick={() => onSelect(o)} className="flex w-full flex-col items-start gap-1 px-3.5 py-3 text-left hover:bg-[#F3F4F7] focus-visible:bg-[#EEF0F4] focus-visible:outline-none">

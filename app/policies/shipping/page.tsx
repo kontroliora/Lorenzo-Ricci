@@ -16,7 +16,7 @@ export default function ShippingPage() {
 
       <div className="max-w-3xl mx-auto px-5 sm:px-8 mt-12">
         <PolicySection title="Зона на доставка">
-          <p>Доставяме в цяла България - до офис/автомат на Еконт, или до адрес.</p>
+          <p>Доставяме в цяла България - до офис на Еконт или до адрес.</p>
         </PolicySection>
 
         <PolicySection title="Срок на доставка">
