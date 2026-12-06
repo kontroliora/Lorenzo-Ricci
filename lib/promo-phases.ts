@@ -32,11 +32,11 @@ export const LAST_SALE_BAR = "Последна разпродажба на Loren
 
 /** Product page, under the price: the count only at or below this many units (owner: "≤ 20"). */
 export const RETIRE_COUNT_MAX = 20;
-/** Product page, under the price. `stock` = the real available number (null = not known yet). */
+/** Product page, under the price (owner 06.12.2026: was "Моделът се оттегля от колекцията."). `stock` = the real available number (null = not known yet). */
 export const retireLine = (stock: number | null): string =>
   stock !== null && stock > 0 && stock <= RETIRE_COUNT_MAX
-    ? `Моделът се оттегля от колекцията. Остават ${stock} бр.`
-    : "Моделът се оттегля от колекцията.";
+    ? `Този модел няма да бъде произвеждан отново. Остават ${stock} бр.`
+    : "Този модел няма да бъде произвеждан отново.";
 /** Product page, under the order button. */
 export const RETIRE_DELIVERY_LINE = "Доставка за 1–2 дни · Плащане при доставка с преглед и тест";
 
