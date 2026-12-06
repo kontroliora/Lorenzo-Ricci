@@ -111,7 +111,7 @@ export const ONE_PLUS_ONE_GROUPS: OnePlusOneGroup[] = [
     slugs: NEW_COLLECTION_SLUGS,
     enabled: JEWELLERY_ONE_PLUS_ONE,
     fromPrice: Math.min(...COLLECTION_PIECES.map((p) => p.price)), // €109: two pieces cost the dearer one, so "2 от", never "2 за"
-    endsAt: "2026-12-31T23:59:59+02:00", // 31.12.2026 23:59 Sofia (EET, UTC+2)
+    // No end date (owner, 06.12.2026): runs while there is stock (was endsAt 31.12.2026 23:59 Sofia).
     text: {
       bg: {
         badge: "1+1 БЕЗПЛАТНО",
