@@ -63,6 +63,8 @@ export function Header() {
           {/* Right nav */}
           <div className="flex-1 flex items-center justify-end gap-5">
             <div className="hidden lg:flex items-center gap-10">
+              {/* Last sale (owner, 06.12.2026): on the right, the left half has no room for a fourth link at 1024px */}
+              <NavLink href="/razprodazhba">Разпродажба</NavLink>
               <NavLink href="/story">История</NavLink>
               <NavLink href="/faq">FAQ</NavLink>
             </div>
@@ -109,6 +111,7 @@ export function Header() {
               {/* Static links */}
               {([
                 { href: "/",        label: "Начало" },
+                { href: "/razprodazhba", label: "Разпродажба" },
                 ...(SHELF.watches ? [{ href: "/watches", label: "Часовници" }] : []),
               ] as { href: string; label: string }[]).map(({ href, label }) => (
                 <Link key={href} href={href} onClick={closeMobile}
@@ -150,7 +153,7 @@ export function Header() {
 function NavLink({ href, children }: { href: string; children: React.ReactNode }) {
   return (
     <Link href={href}
-      className="font-sans text-xs font-light tracking-[0.18em] uppercase text-ink-muted hover:text-navy transition-colors duration-300 relative group [@media(pointer:coarse)]:py-3.5 [@media(pointer:coarse)]:-my-3.5 [@media(pointer:coarse)]:min-w-[44px]">
+      className="whitespace-nowrap font-sans text-xs font-light tracking-[0.18em] uppercase text-ink-muted hover:text-navy transition-colors duration-300 relative group [@media(pointer:coarse)]:py-3.5 [@media(pointer:coarse)]:-my-3.5 [@media(pointer:coarse)]:min-w-[44px]">
       {children}
       <span className="absolute -bottom-1 [@media(pointer:coarse)]:bottom-2.5 left-0 w-0 h-px bg-navy transition-all duration-300 group-hover:w-full" />
     </Link>

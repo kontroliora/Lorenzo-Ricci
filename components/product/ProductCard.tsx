@@ -41,7 +41,7 @@ export function ProductCard({ product, priority = false, learnMore = false, size
   // inStock: false in lib/products.ts is the owner's off switch - sold out regardless of count.
   const stockMap = useLeatherStock(true);
   const liveStock = stockMap?.[product.slug];
-  const badge = usePromoBadge(product.badge); // "ЧЕРЕН ПЕТЪК" follows the promo phase (lib/promo-phases.ts)
+  const badge = usePromoBadge(product.badge); // "Последни бройки" on every product (lib/promo-phases.ts)
   const isSoldOut = (typeof liveStock === "number" && liveStock <= 0) || !product.inStock;
 
   // Clutches carry a free gift cardholder; the badge goes away if none is left to give.

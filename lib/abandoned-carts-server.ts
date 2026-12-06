@@ -45,7 +45,7 @@ export async function convertCartsOfCustomersWhoOrdered(sessions: SessionContact
   if (sessions.length === 0) return new Set();
   const sb = supabaseAdmin();
   const sinceMs = ordersNeededSince(sessions);
-  // Paged by 1000: the API returns at most 1000 rows per request (886 orders in the 14 days up to 30.11.2026 - Black Friday tops it).
+  // Paged by 1000: the API returns at most 1000 rows per request (886 orders in the 14 days up to 30.11.2026 - the November sale tops it).
   const orders: OrderRef[] = [];
   for (let from = 0; ; from += 1000) {
     let q = sb.from("orders").select("phone, email, created_at, status, payment_method, payment_status, stripe_payment_intent");

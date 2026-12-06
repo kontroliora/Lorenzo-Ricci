@@ -1,7 +1,7 @@
 /**
  * marketing-suppression — single gate for every outbound marketing email.
  *
- * ALL marketing send paths (Ранен Черен петък / Early Black Friday, Private Sale,
+ * ALL marketing send paths (the early autumn sale, Private Sale,
  * Christmas, waitlist codes, VIP, abandoned-cart recovery) MUST call
  * getSuppressedEmails() (or isSuppressed()) and skip any address it returns.
  *

@@ -4,7 +4,6 @@ import { getPriceOverrides, applyOverrides } from "@/lib/price-overrides";
 import { getSoldOutSlugs } from "@/lib/sold-out";
 import { discountedProducts, discountPct } from "@/lib/sale-campaign";
 import { ProductCard } from "@/components/product/ProductCard";
-import { SaleCountdown } from "@/components/product/SaleCountdown";
 
 export const metadata: Metadata = {
   title: "Намаления",
@@ -28,7 +27,6 @@ export default async function SalePage() {
         <p className="font-sans text-xs font-light text-white/80 max-w-md mx-auto leading-relaxed tracking-widest uppercase [text-wrap:balance]">
           {list.length ? "Последни бройки · поръчайте, преди да се изчерпат" : "В момента няма намалени продукти"}
         </p>
-        {list.length > 0 && <SaleCountdown />}
       </div>
       <div className="max-w-7xl mx-auto px-5 sm:px-8 mt-12">
         {list.length ? (

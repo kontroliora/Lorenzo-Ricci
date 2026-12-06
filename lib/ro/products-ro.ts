@@ -22,7 +22,7 @@ const SIAMESE = "crocodil siamez (Crocodylus siamensis)";
 const NILE = "crocodil de Nil (Crocodylus niloticus)";
 
 const BADGE_LIMITED = "SERIE LIMITATĂ";
-const BADGE_EARLY_BF = "BLACK FRIDAY TIMPURIU";
+const BADGE_LAST_PIECES = "ULTIMELE BUCĂȚI";
 const BADGE_NEW = "Colecție nouă";
 const BADGE_SOLD_OUT = "Stoc epuizat";
 
@@ -132,7 +132,7 @@ const specsNoCites = (color: string): Spec[] => [
 export const RO_PRODUCTS: Record<string, RoProductText> = {
   // ─── WATCHES ───────────────────────────────────────────────────────────────
   "yachting-black": {
-    badge: BADGE_EARLY_BF,
+    badge: BADGE_LAST_PIECES,
     warranty: WARRANTY_WATCH,
     shortDescription: WATCH_TAGLINE,
     description:
@@ -157,7 +157,7 @@ export const RO_PRODUCTS: Record<string, RoProductText> = {
     ],
   },
   "yachting-blue": {
-    badge: BADGE_EARLY_BF,
+    badge: BADGE_LAST_PIECES,
     warranty: WARRANTY_WATCH,
     shortDescription: WATCH_TAGLINE,
     description:
@@ -181,7 +181,7 @@ export const RO_PRODUCTS: Record<string, RoProductText> = {
     ],
   },
   "yachting-white": {
-    badge: BADGE_EARLY_BF,
+    badge: BADGE_LAST_PIECES,
     warranty: WARRANTY_WATCH,
     shortDescription: WATCH_TAGLINE,
     description:
@@ -229,7 +229,7 @@ export const RO_PRODUCTS: Record<string, RoProductText> = {
     ],
   },
   "golden-eclipse": {
-    badge: BADGE_EARLY_BF,
+    badge: BADGE_LAST_PIECES,
     warranty: WARRANTY_WATCH,
     shortDescription: WATCH_TAGLINE,
     description:
@@ -281,7 +281,7 @@ export const RO_PRODUCTS: Record<string, RoProductText> = {
 
   // ─── JEWELLERY ─────────────────────────────────────────────────────────────
   "bracelet-diamante-cross": {
-    badge: BADGE_EARLY_BF,
+    badge: BADGE_LAST_PIECES,
     warranty: WARRANTY_LIFETIME,
     shortDescription: "Strălucire care nu îngreunează",
     description:
@@ -310,7 +310,7 @@ export const RO_PRODUCTS: Record<string, RoProductText> = {
     ],
   },
   "bracelet-milano-forte": {
-    badge: BADGE_EARLY_BF,
+    badge: BADGE_LAST_PIECES,
     warranty: WARRANTY_LIFETIME,
     shortDescription: "Opt milimetri de prezență",
     description:
@@ -340,7 +340,7 @@ export const RO_PRODUCTS: Record<string, RoProductText> = {
     ],
   },
   "bracelet-milano-twist": {
-    badge: BADGE_EARLY_BF,
+    badge: BADGE_LAST_PIECES,
     warranty: WARRANTY_LIFETIME,
     shortDescription: "Spirală de lumină",
     description:
@@ -370,7 +370,7 @@ export const RO_PRODUCTS: Record<string, RoProductText> = {
     ],
   },
   "bracelet-signature": {
-    badge: BADGE_EARLY_BF,
+    badge: BADGE_LAST_PIECES,
     warranty: WARRANTY_LIFETIME,
     shortDescription: "Semnătura ta la încheietură",
     description:
@@ -431,7 +431,7 @@ export const RO_PRODUCTS: Record<string, RoProductText> = {
     ],
   },
   "necklace-grande-imperiale": {
-    badge: BADGE_EARLY_BF,
+    badge: BADGE_LAST_PIECES,
     warranty: WARRANTY_LIFETIME,
     shortDescription: "Intră înaintea ta",
     description:
@@ -461,7 +461,7 @@ export const RO_PRODUCTS: Record<string, RoProductText> = {
     ],
   },
   "necklace-milano-forte": {
-    badge: BADGE_EARLY_BF,
+    badge: BADGE_LAST_PIECES,
     warranty: WARRANTY_LIFETIME,
     shortDescription: "Greutatea Milanului",
     description:
@@ -490,7 +490,7 @@ export const RO_PRODUCTS: Record<string, RoProductText> = {
     ],
   },
   "necklace-milano-twist": {
-    badge: BADGE_EARLY_BF,
+    badge: BADGE_LAST_PIECES,
     warranty: WARRANTY_LIFETIME,
     shortDescription: "Funie de aur",
     description:
@@ -522,7 +522,7 @@ export const RO_PRODUCTS: Record<string, RoProductText> = {
 
   // ─── WALLETS ───────────────────────────────────────────────────────────────
   "wallet-alabastro": {
-    badge: BADGE_EARLY_BF,
+    badge: BADGE_LAST_PIECES,
     warranty: WARRANTY_NONE,
     shortDescription: "Portofel alb din piele de crocodil",
     description: LEATHER_DESC,
@@ -578,7 +578,7 @@ export const RO_PRODUCTS: Record<string, RoProductText> = {
 
   // ─── CARDHOLDERS ───────────────────────────────────────────────────────────
   "cardholder-ambra": {
-    badge: BADGE_EARLY_BF,
+    badge: BADGE_LAST_PIECES,
     warranty: WARRANTY_NONE,
     shortDescription: "Port-card portocaliu din piele de crocodil",
     description: LEATHER_DESC,
@@ -595,7 +595,7 @@ export const RO_PRODUCTS: Record<string, RoProductText> = {
     ],
   },
   "cardholder-bianco": {
-    badge: BADGE_EARLY_BF,
+    badge: BADGE_LAST_PIECES,
     warranty: WARRANTY_NONE,
     shortDescription: "Port-card alb din piele de crocodil",
     description: LEATHER_DESC,
@@ -613,7 +613,7 @@ export const RO_PRODUCTS: Record<string, RoProductText> = {
     ],
   },
   "cardholder-valentina": {
-    badge: BADGE_EARLY_BF,
+    badge: BADGE_LAST_PIECES,
     warranty: WARRANTY_NONE,
     shortDescription: "Port-card roz din piele de crocodil",
     description: LEATHER_DESC,
@@ -630,7 +630,7 @@ export const RO_PRODUCTS: Record<string, RoProductText> = {
     ],
   },
   "cardholder-zaffiro": {
-    badge: BADGE_EARLY_BF,
+    badge: BADGE_LAST_PIECES,
     warranty: WARRANTY_NONE,
     shortDescription: "Port-card albastru închis din piele de crocodil",
     description: LEATHER_DESC,
@@ -647,7 +647,7 @@ export const RO_PRODUCTS: Record<string, RoProductText> = {
     ],
   },
   "cardholder-onice": {
-    badge: BADGE_EARLY_BF,
+    badge: BADGE_LAST_PIECES,
     warranty: WARRANTY_NONE,
     shortDescription: "Port-card negru din piele de crocodil",
     description: LEATHER_DESC,
@@ -663,7 +663,7 @@ export const RO_PRODUCTS: Record<string, RoProductText> = {
     ],
   },
   "cardholder-giada": {
-    badge: BADGE_EARLY_BF,
+    badge: BADGE_LAST_PIECES,
     warranty: WARRANTY_NONE,
     shortDescription: "Port-card verde închis din piele de crocodil",
     description: LEATHER_DESC,
@@ -679,7 +679,7 @@ export const RO_PRODUCTS: Record<string, RoProductText> = {
     ],
   },
   "cardholder-cremisi": {
-    badge: BADGE_EARLY_BF,
+    badge: BADGE_LAST_PIECES,
     warranty: WARRANTY_NONE,
     shortDescription: "Port-card roșu din piele de crocodil",
     description: LEATHER_DESC,
@@ -696,7 +696,7 @@ export const RO_PRODUCTS: Record<string, RoProductText> = {
     ],
   },
   "cardholder-perla": {
-    badge: BADGE_EARLY_BF,
+    badge: BADGE_LAST_PIECES,
     warranty: WARRANTY_NONE,
     shortDescription: "Port-card gri din piele de crocodil",
     description: LEATHER_DESC,
@@ -712,7 +712,7 @@ export const RO_PRODUCTS: Record<string, RoProductText> = {
     ],
   },
   "cardholder-topazio": {
-    badge: BADGE_EARLY_BF,
+    badge: BADGE_LAST_PIECES,
     warranty: WARRANTY_NONE,
     shortDescription: "Port-card galben din piele de crocodil",
     description: LEATHER_DESC,
@@ -728,7 +728,7 @@ export const RO_PRODUCTS: Record<string, RoProductText> = {
     ],
   },
   "cardholder-marina": {
-    badge: BADGE_EARLY_BF,
+    badge: BADGE_LAST_PIECES,
     warranty: WARRANTY_NONE,
     shortDescription: "Port-card albastru din piele de crocodil",
     description: LEATHER_DESC,
@@ -745,7 +745,7 @@ export const RO_PRODUCTS: Record<string, RoProductText> = {
     ],
   },
   "cardholder-panna": {
-    badge: BADGE_EARLY_BF,
+    badge: BADGE_LAST_PIECES,
     warranty: WARRANTY_NONE,
     shortDescription: "Port-card alb-crem din piele de crocodil",
     description: LEATHER_DESC,
@@ -849,7 +849,7 @@ export const RO_PRODUCTS: Record<string, RoProductText> = {
     ],
   },
   "clutch-torino": {
-    badge: BADGE_EARLY_BF,
+    badge: BADGE_LAST_PIECES,
     warranty: WARRANTY_NONE,
     shortDescription: "Clutch de seară negru din piele de crocodil",
     description: CLUTCH_DESC,
@@ -867,7 +867,7 @@ export const RO_PRODUCTS: Record<string, RoProductText> = {
     ],
   },
   "clutch-verona": {
-    badge: BADGE_EARLY_BF,
+    badge: BADGE_LAST_PIECES,
     warranty: WARRANTY_NONE,
     shortDescription: "Clutch de seară bordo din piele de crocodil",
     description: CLUTCH_DESC,
@@ -885,7 +885,7 @@ export const RO_PRODUCTS: Record<string, RoProductText> = {
     ],
   },
   "clutch-toscana": {
-    badge: BADGE_EARLY_BF,
+    badge: BADGE_LAST_PIECES,
     warranty: WARRANTY_NONE,
     shortDescription: "Clutch de seară verde închis din piele de crocodil",
     description: CLUTCH_DESC,
@@ -903,7 +903,7 @@ export const RO_PRODUCTS: Record<string, RoProductText> = {
     ],
   },
   "clutch-portofino": {
-    badge: BADGE_EARLY_BF,
+    badge: BADGE_LAST_PIECES,
     warranty: WARRANTY_NONE,
     shortDescription: "Clutch de seară crem din piele de crocodil",
     description: CLUTCH_DESC,
@@ -921,7 +921,7 @@ export const RO_PRODUCTS: Record<string, RoProductText> = {
     ],
   },
   "clutch-capri": {
-    badge: BADGE_EARLY_BF,
+    badge: BADGE_LAST_PIECES,
     warranty: WARRANTY_NONE,
     shortDescription: "Clutch de seară albastru închis din piele de crocodil",
     description: CLUTCH_DESC,

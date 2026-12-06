@@ -68,8 +68,8 @@ async function route(request: NextRequest): Promise<NextResponse> {
     to.search = request.nextUrl.search;
     return NextResponse.redirect(to, 302);
   }
-  // Matched only for the attribution cookie: the Romanian store and the sale page never had a geo redirect.
-  if (pathname === "/ro" || pathname.startsWith("/ro/") || pathname === "/namalenia") return NextResponse.next();
+  // Matched only for the attribution cookie: the Romanian store and the sale pages never had a geo redirect.
+  if (pathname === "/ro" || pathname.startsWith("/ro/") || pathname === "/namalenia" || pathname === "/razprodazhba") return NextResponse.next();
 
   if (!pathname.startsWith("/lr-panel-v8m3q") && !pathname.startsWith("/api/admin") && !pathname.startsWith("/api/ingest/")) return geoRedirect(request);
 
@@ -152,5 +152,6 @@ export const config = {
     { source: "/ro", missing: [{ type: "header", key: "rsc" }, { type: "header", key: "next-router-prefetch" }] },
     { source: "/ro/:path*", missing: [{ type: "header", key: "rsc" }, { type: "header", key: "next-router-prefetch" }] },
     { source: "/namalenia", missing: [{ type: "header", key: "rsc" }, { type: "header", key: "next-router-prefetch" }] },
+    { source: "/razprodazhba", missing: [{ type: "header", key: "rsc" }, { type: "header", key: "next-router-prefetch" }] },
   ],
 };

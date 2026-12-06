@@ -1,14 +1,14 @@
 "use client";
 import { useState, useEffect } from "react";
 import Link from "next/link";
-import { Award, Truck, Eye, Flame, PackageX, Gem } from "lucide-react";
+import { Award, Truck, Eye, Flame, PackageX } from "lucide-react";
 import type { Product } from "@/lib/types";
 import { useCartStore } from "@/lib/store";
 import { reviewSummary } from "@/lib/reviews";
 import { useCountry } from "@/lib/country";
 import { displayPrice, eurText, isOnSale, requiresPrepayment } from "@/lib/price";
 import { PayLine } from "@/components/product/CodNote";
-import { ProductCountdown } from "@/components/product/ProductCountdown";
+import { LAST_SALE, retireLine, RETIRE_DELIVERY_LINE } from "@/lib/promo-phases";
 import { StickyCartBar } from "@/components/product/StickyCartBar";
 import { CARD_PAYMENTS_ENABLED } from "@/lib/payments";
 import { trackFbEvent, trackWithCapi, genEventId } from "@/lib/fbq";
@@ -326,6 +326,10 @@ export function ProductInfo({ product, reviewCount = 0, reviewAvg, soldOut = [],
   // line below (effectiveInStock already covers product.inStock + liveCount from the real API above -
   // a genuinely sold-out piece still falls through to the real "Изчерпан" block, not this one).
   const showFakeJewelUrgency = isJewelUrgencyEligible(product) && effectiveInStock && jewelUrgency !== null;
+  // "N души разглеждат" stays where it was before the last sale: women's jewellery, and next to a low real stock elsewhere.
+  const shownViewers = showFakeJewelUrgency && jewelUrgency
+    ? jewelUrgency.viewers
+    : viewerCount !== null && shownCount !== null && shownCount > 0 && shownCount <= PAGE_LOW_STOCK_MAX ? viewerCount : null;
 
   // Cap the cart quantity at the LIVE stock (not the static products.ts value)
   // for leather goods, so the +/− stepper and re-adds can't exceed what we hold.
@@ -506,6 +510,10 @@ export function ProductInfo({ product, reviewCount = 0, reviewAvg, soldOut = [],
         {watchGift ? ADD_WATCH_ONLY_BG : clutchGift ? ADD_CLUTCH_ONLY_BG : ADD_ONE_BG}
       </button>
     )}
+    {/* Last sale (lib/promo-phases.ts): right under the order button */}
+    {effectiveInStock && !requiresPrepayment(product) && (
+      <p data-testid="retire-delivery" className="mt-2 text-center font-sans text-[12.5px] leading-snug text-ink-soft">{RETIRE_DELIVERY_LINE}</p>
+    )}
   
     </>
   );
@@ -634,74 +642,32 @@ export function ProductInfo({ product, reviewCount = 0, reviewAvg, soldOut = [],
           {opo && <OnePlusOneBadge text={opo.text.bg.badge} />}
           {/* Watches (lib/watch-gift.ts): the same red badge - "+ КАРДХОЛДЪР ПОДАРЪК" */}
           {watchGift && <OnePlusOneBadge text={WATCH_GIFT_TEXT.badge} />}
+          {/* Last sale (lib/promo-phases.ts): "Последни бройки" on every product that can be bought */}
+          {shownCount !== 0 && (
+            <span data-testid="last-pieces-badge" className="bg-white text-navy border border-navy/25 font-sans text-[10px] font-medium tracking-[0.18em] uppercase px-2.5 py-1 whitespace-nowrap">
+              {LAST_SALE.badge}
+            </span>
+          )}
         </div>
         <SavingsLine text={saved !== null ? `Спестявате ${eurText(saved)}` : null} campaign={campaign} />
-        {/* Promo countdown under the price (lib/promo-phases.ts); nothing when the running phase has none */}
-        <ProductCountdown />
-        {/* Women's jewellery only (owner, 21.11.2026): fake "останали" / "разглеждат" pair, independent
-            of the real stock - lib/jewel-urgency.ts. Replaces the real low-stock block below while the
-            piece is genuinely in stock; a genuinely sold-out piece still shows the real block (not this one). */}
-        {showFakeJewelUrgency && jewelUrgency && (
-          <div data-testid="stock-viewers" className="mt-3 border border-[#B3121F]/20 bg-[#B3121F]/[0.035] px-3.5 py-2.5 flex flex-col gap-1.5">
+        {/* Last sale (lib/promo-phases.ts, owner 06.12.2026): every product that can be bought says it is being retired, with the
+            REAL available number (/api/stock, the same as the panel) only at or below RETIRE_COUNT_MAX. Sold out: the grey box. */}
+        {shownCount === 0 ? (
+          <div data-testid="stock-viewers" className="mt-3 border border-ink-faint/40 bg-ink-faint/[0.06] px-3.5 py-2.5 flex items-center gap-2">
+            <PackageX aria-hidden className="h-3.5 w-3.5 shrink-0 text-ink-muted" strokeWidth={1.75} />
+            <p className="font-sans text-[12.5px] leading-snug text-ink-muted">Изчерпан</p>
+          </div>
+        ) : (
+          <div data-testid="retire-line" className="mt-3 border border-[#B3121F]/20 bg-[#B3121F]/[0.035] px-3.5 py-2.5 flex flex-col gap-1.5">
             <div className="flex items-center gap-2">
               <Flame aria-hidden className="h-3.5 w-3.5 shrink-0 text-[#B3121F]" strokeWidth={1.75} />
-              <p className="font-sans text-[12.5px] leading-snug text-charcoal">
-                <span className="font-medium text-[#B3121F]">
-                  {jewelUrgency.stock === 1 ? "Остава последният брой" : `Остават само ${jewelUrgency.stock} броя`}
-                </span>
-                {" · поръчайте, преди да се "}
-                {jewelUrgency.stock === 1 ? "изчерпи" : "изчерпат"}
-              </p>
+              <p className="font-sans text-[12.5px] leading-snug font-medium text-[#B3121F]">{retireLine(shownCount)}</p>
             </div>
-            <div className="flex items-center gap-2">
-              <Eye aria-hidden className="h-3.5 w-3.5 shrink-0 text-ink-muted" strokeWidth={1.75} />
-              <p className="font-sans text-[12.5px] leading-snug text-ink-soft">
-                {jewelUrgency.viewers} души разглеждат този продукт в момента
-              </p>
-            </div>
-          </div>
-        )}
-        {/* Stock + live viewers (owner, 15.11.2026; restyled 21.11.2026 to match the jewellery urgency box below -
-            same bordered-box language, real numbers/logic untouched): right under the price row, above the box /
-            warranty / exchange lines. Stock = the number AVAILABLE from live inventory (/api/stock), only below the
-            low-stock threshold. Viewers = only next to the low-stock line. */}
-        {!showFakeJewelUrgency && shownCount !== null && shownCount <= PAGE_LOW_STOCK_MAX && (
-          <div
-            data-testid="stock-viewers"
-            className={`mt-3 border px-3.5 py-2.5 flex flex-col gap-1.5 ${
-              shownCount === 0
-                ? "border-ink-faint/40 bg-ink-faint/[0.06]"
-                : product.slug === "bag-milano-avorio"
-                ? "border-navy/20 bg-navy/[0.035]"
-                : "border-[#B3121F]/20 bg-[#B3121F]/[0.035]"
-            }`}
-          >
-            <div className="flex items-center gap-2">
-              {shownCount === 0 ? (
-                <>
-                  <PackageX aria-hidden className="h-3.5 w-3.5 shrink-0 text-ink-muted" strokeWidth={1.75} />
-                  <p className="font-sans text-[12.5px] leading-snug text-ink-muted">Изчерпан</p>
-                </>
-              ) : product.slug === "bag-milano-avorio" ? (
-                // A one-of-one is limited, not "running out".
-                <>
-                  <Gem aria-hidden className="h-3.5 w-3.5 shrink-0 text-navy" strokeWidth={1.75} />
-                  <p className="font-sans text-[12.5px] leading-snug text-navy font-medium">Лимитиран до 1 брой</p>
-                </>
-              ) : (
-                <>
-                  <Flame aria-hidden className="h-3.5 w-3.5 shrink-0 text-[#B3121F]" strokeWidth={1.75} />
-                  <p className="font-sans text-[12.5px] leading-snug font-medium text-[#B3121F]">
-                    {shownCount === 1 ? "Остава последният брой" : `Остават само ${shownCount} броя`}
-                  </p>
-                </>
-              )}
-            </div>
-            {viewerCount !== null && shownCount > 0 && (
+            {shownViewers !== null && (
               <div className="flex items-center gap-2">
                 <Eye aria-hidden className="h-3.5 w-3.5 shrink-0 text-ink-muted" strokeWidth={1.75} />
                 <p className="font-sans text-[12.5px] leading-snug text-ink-soft">
-                  {viewerCount} души разглеждат този продукт в момента
+                  {shownViewers} души разглеждат този продукт в момента
                 </p>
               </div>
             )}

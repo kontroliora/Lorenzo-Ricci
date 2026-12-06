@@ -9,11 +9,7 @@ import { promoSaleLabel } from "./promo-phases";
 // `labelRo` is the same phase in Romanian (the /ro hero; formal Romanian, proper diacritics).
 export const CAMPAIGN_PHASES: { from: string; to: string; label: string; labelRo: string }[] = [
   { from: "23.10", to: "29.10", label: "Есенно намаление", labelRo: "Reducere de toamnă" },
-  { from: "30.10", to: "14.11", label: "Черен петък", labelRo: "Black Friday timpuriu" },
-  { from: "15.11", to: "26.11", label: "Черен петък", labelRo: "Black Friday" },
-  { from: "27.11", to: "30.11", label: "Черен петък · финал", labelRo: "Black Friday · ultimele zile" },
-  { from: "01.12", to: "15.12", label: "Коледно намаление", labelRo: "Reduceri de Crăciun" },
-  { from: "16.12", to: "31.12", label: "Финална разпродажба", labelRo: "Lichidare finală" },
+  { from: "30.10", to: "31.12", label: "Последна разпродажба", labelRo: "Ultima lichidare de stoc" },
 ];
 
 /** "26.10" for the given moment, in Bulgarian time. */
@@ -30,8 +26,7 @@ function currentPhase(now: Date) {
 }
 
 /** The label of the campaign phase running at `now` (Europe/Sofia), or null outside every phase. */
-// A running promo phase with its own sale label (lib/promo-phases.ts: "Кибер понеделник", "Кибер седмица") wins over this table,
-// so the 00:01 cron (app/api/cron/campaign-phase) also rebuilds the pages when such a phase starts.
+// The last sale's label (lib/promo-phases.ts: "Последна разпродажба") wins over this table (owner, 06.12.2026).
 export function campaignLabel(now: Date = new Date()): string | null {
   return promoSaleLabel(now.getTime()) ?? currentPhase(now)?.label ?? null;
 }

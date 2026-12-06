@@ -27,8 +27,6 @@ const inter = localFont({
 });
 import { Header } from "@/components/layout/Header";
 import { AnnouncementBar } from "@/components/layout/AnnouncementBar";
-import { BlackFridayBar } from "@/components/layout/BlackFridayBar";
-import { PROMO_PREPAINT_JS } from "@/lib/promo-phases";
 import { PromoProvider } from "@/components/promo/PromoProvider";
 import { BgFooter } from "@/components/layout/BgFooter";
 import { LazyCartDrawer, LazySalesNotification } from "@/components/layout/DeferredChrome";
@@ -111,14 +109,10 @@ export default async function RootLayout({
         <CartPersistence />
         <MetaPixel />
         <ThemeProvider>
-          {/* The running promo phase (lib/promo-phases.ts): server render time first, then the browser clock (or ?promoPreview) */}
-          <PromoProvider initialAt={Date.now()}>
+          {/* The last-sale texts (lib/promo-phases.ts) */}
+          <PromoProvider>
           <HideOnAdmin>
             <AnnouncementBar />
-            {/* Promo countdown strip (lib/promo-phases.ts): drawn by the client while the running phase has a countdown. The inline
-                check marks the tone (last day / last hours) or hides it before first paint, so a page built earlier never flashes. */}
-            <script dangerouslySetInnerHTML={{ __html: PROMO_PREPAINT_JS }} />
-            <BlackFridayBar />
             <Header />
           </HideOnAdmin>
           <main>{children}</main>

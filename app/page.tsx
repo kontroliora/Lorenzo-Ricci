@@ -1,5 +1,5 @@
 import { Hero } from "@/components/home/Hero";
-import { BlackFridayHero } from "@/components/home/BlackFridayHero";
+import { PromoHero } from "@/components/home/PromoHero";
 import { TrustBar } from "@/components/home/TrustBar";
 import { heroJewel } from "@/lib/hero";
 import { FeaturedWatches } from "@/components/home/FeaturedWatches";
@@ -74,9 +74,8 @@ export default async function HomePage() {
 
   return (
     <>
-      {/* Promo hero by date (lib/promo-phases.ts: Black Friday -> Cyber week -> Christmas), picked in the browser too, so it
-          switches at midnight without a deploy; outside every phase the usual "Дамска колекция" hero */}
-      <BlackFridayHero fallback={<Hero jewel={jewel} />} />
+      {/* Last-sale hero (lib/promo-phases.ts): the women's collection photo with the last-sale texts */}
+      <PromoHero fallback={<Hero jewel={jewel} />} />
       <ReviewsLine stats={reviewStats} />
       <TrustBar />
       {saleLabel && salePct >= 5 && <SaleBanner label={saleLabel} pct={salePct} />}

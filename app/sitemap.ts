@@ -16,6 +16,7 @@ const STATIC_PATHS = [
   ...(SHELF.leather ? ["/leather-goods"] : []),
   "/bundles",
   "/namalenia",
+  "/razprodazhba",
   "/story",
   "/otzivi",
   "/faq",

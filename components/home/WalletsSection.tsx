@@ -59,7 +59,7 @@ function LeatherCard({ item, sold, sizes }: { item: LeatherItem; sold: boolean; 
   const left = !sold ? lowStockCount(stockMap?.[item.slug]) : null;
   // Clutches: the free cardholder that comes with the bag (none when no cardholder is left to give).
   const giftSlug = useGiftFor(item.slug, 1);
-  const badge = usePromoBadge(product?.badge); // "ЧЕРЕН ПЕТЪК" follows the promo phase
+  const badge = usePromoBadge(product?.badge); // "Последни бройки" on every product (lib/promo-phases.ts)
   const opo = sold ? undefined : opoGroupOf(item.slug); // 1+1 group: badge on the photo + line under the price (as ProductCard)
   return (
     <Link href={`/products/${item.slug}`} className="group flex flex-col">

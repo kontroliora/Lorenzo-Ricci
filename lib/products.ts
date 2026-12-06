@@ -28,11 +28,11 @@ const catalog: Product[] = [
     sku: "LR-YACHT-BLK",
     name: "Yachting Black",
     category: "watches",
-    // Early Black Friday 2026-10-30: €140 → €79. originalPrice = €140.
+    // Early sale 2026-10-30: €140 → €79. originalPrice = €140.
     price: 74,
     originalPrice: 140,
     currency: "€",
-    badge: "ЧЕРЕН ПЕТЪК",
+    badge: "Последни бройки",
     inStock: true,
     warranty: "Търговска гаранция 5 години",
     shortDescription: "Италиански дизайн. Японска точност.",
@@ -80,11 +80,11 @@ const catalog: Product[] = [
     sku: "LR-YACHT-BLU",
     name: "Yachting Blue",
     category: "watches",
-    // Early Black Friday 2026-10-30: €140 → €79. originalPrice = €140.
+    // Early sale 2026-10-30: €140 → €79. originalPrice = €140.
     price: 74,
     originalPrice: 140,
     currency: "€",
-    badge: "ЧЕРЕН ПЕТЪК",
+    badge: "Последни бройки",
     inStock: true,
     warranty: "Търговска гаранция 5 години",
     shortDescription: "Италиански дизайн. Японска точност.",
@@ -131,11 +131,11 @@ const catalog: Product[] = [
     sku: "LR-YACHT-WHT",
     name: "Yachting White",
     category: "watches",
-    // Early Black Friday 2026-10-30: €140 → €79. originalPrice = €140.
+    // Early sale 2026-10-30: €140 → €79. originalPrice = €140.
     price: 74,
     originalPrice: 140,
     currency: "€",
-    badge: "ЧЕРЕН ПЕТЪК",
+    badge: "Последни бройки",
     inStock: true,
     warranty: "Търговска гаранция 5 години",
     shortDescription: "Италиански дизайн. Японска точност.",
@@ -357,11 +357,11 @@ const catalog: Product[] = [
     name: "Гривна Diamante Cross",
     category: "jewellery",
     subcategory: "bracelet",
-    // Early Black Friday 2026-10-31: €39 → €29. originalPrice = €39 (regular price, pre-autumn-sale; EU Omnibus note: was at €32 in the 30 days prior).
+    // Early sale 2026-10-31: €39 → €29. originalPrice = €39 (regular price, pre-autumn-sale; EU Omnibus note: was at €32 in the 30 days prior).
     price: 29,
     originalPrice: 39,
     currency: "€",
-    badge: "ЧЕРЕН ПЕТЪК",
+    badge: "Последни бройки",
     inStock: true,
     warranty: "Доживотна гаранция",
     shortDescription: "Блясък, който не натежава",
@@ -401,11 +401,11 @@ const catalog: Product[] = [
     name: "Гривна Milano Forte",
     category: "jewellery",
     subcategory: "bracelet",
-    // Early Black Friday 2026-10-31 (Havana restock): €49 → €29. stock=4 set in wallet_inventory.
+    // Early sale 2026-10-31 (Havana restock): €49 → €29. stock=4 set in wallet_inventory.
     price: 29,
     originalPrice: 49,
     currency: "€",
-    badge: "ЧЕРЕН ПЕТЪК",
+    badge: "Последни бройки",
     inStock: true,
     warranty: "Доживотна гаранция",
     shortDescription: "Осем милиметра присъствие",
@@ -446,11 +446,11 @@ const catalog: Product[] = [
     name: "Гривна Milano Twist",
     category: "jewellery",
     subcategory: "bracelet",
-    // Early Black Friday 2026-10-31: €44 → €29.
+    // Early sale 2026-10-31: €44 → €29.
     price: 24, // 22.11.2026 (owner): €29 → €24, struck price unchanged.
     originalPrice: 44,
     currency: "€",
-    badge: "ЧЕРЕН ПЕТЪК",
+    badge: "Последни бройки",
     inStock: true,
     warranty: "Доживотна гаранция",
     shortDescription: "Спирала от светлина",
@@ -491,11 +491,11 @@ const catalog: Product[] = [
     name: "Гривна Signature",
     category: "jewellery",
     subcategory: "bracelet",
-    // Early Black Friday 2026-10-31: €55 → €35.
+    // Early sale 2026-10-31: €55 → €35.
     price: 24, // 22.11.2026 (owner): €35 → €24, struck price unchanged.
     originalPrice: 55,
     currency: "€",
-    badge: "ЧЕРЕН ПЕТЪК",
+    badge: "Последни бройки",
     inStock: true,
     warranty: "Доживотна гаранция",
     shortDescription: "Твоят подпис на китката",
@@ -540,7 +540,7 @@ const catalog: Product[] = [
     // like the other discounted jewellery (sale badge, "Спестявате", cart, cross-sell).
     price: 29, // 22.11.2026 (owner): €33.6 → €29, struck price unchanged.
     originalPrice: 42,
-    badge: "ЧЕРЕН ПЕТЪК",
+    badge: "Последни бройки",
     currency: "€",
     inStock: true,
     warranty: "Доживотна гаранция",
@@ -584,11 +584,11 @@ const catalog: Product[] = [
     name: "Колие Grande Imperiale",
     category: "jewellery",
     subcategory: "necklace",
-    // Early Black Friday 2026-10-31: €62 → €32 (was €37 autumn sale). originalPrice = €62 (regular price; EU Omnibus note: was at €37 in the 30 days prior).
+    // Early sale 2026-10-31: €62 → €32 (was €37 autumn sale). originalPrice = €62 (regular price; EU Omnibus note: was at €37 in the 30 days prior).
     price: 24, // 22.11.2026 (owner): €32 → €24, struck price unchanged.
     originalPrice: 62,
     currency: "€",
-    badge: "ЧЕРЕН ПЕТЪК",
+    badge: "Последни бройки",
     inStock: true,
     warranty: "Доживотна гаранция",
     shortDescription: "Влиза преди теб",
@@ -629,11 +629,11 @@ const catalog: Product[] = [
     name: "Колие Milano Forte",
     category: "jewellery",
     subcategory: "necklace",
-    // Early Black Friday 2026-10-31 (Havana restock): €55 → €29. stock=3 set in wallet_inventory.
+    // Early sale 2026-10-31 (Havana restock): €55 → €29. stock=3 set in wallet_inventory.
     price: 29,
     originalPrice: 55,
     currency: "€",
-    badge: "ЧЕРЕН ПЕТЪК",
+    badge: "Последни бройки",
     inStock: true,
     warranty: "Доживотна гаранция",
     shortDescription: "Тежестта на Милано",
@@ -673,11 +673,11 @@ const catalog: Product[] = [
     name: "Колие Milano Twist",
     category: "jewellery",
     subcategory: "necklace",
-    // Early Black Friday 2026-10-31: €51 → €29 (was €32 autumn sale). originalPrice = €51 (regular price; EU Omnibus note: was at €32 in the 30 days prior).
+    // Early sale 2026-10-31: €51 → €29 (was €32 autumn sale). originalPrice = €51 (regular price; EU Omnibus note: was at €32 in the 30 days prior).
     price: 24, // 22.11.2026 (owner): €29 → €24, struck price unchanged.
     originalPrice: 51,
     currency: "€",
-    badge: "ЧЕРЕН ПЕТЪК",
+    badge: "Последни бройки",
     inStock: true,
     warranty: "Доживотна гаранция",
     shortDescription: "Въже Gold",
@@ -719,12 +719,12 @@ const catalog: Product[] = [
     sku: "WLT-ALA",
     name: 'Lorenzo Ricci "Alabastro"',
     category: "wallets",
-    // Early Black Friday 2026-10-30: €178 → €139. originalPrice = €178.
+    // Early sale 2026-10-30: €178 → €139. originalPrice = €178.
     price: 134,
     originalPrice: 178,
     priceAED: 1200,
     currency: "€",
-    badge: "ЧЕРЕН ПЕТЪК",
+    badge: "Последни бройки",
     inStock: true,
     stock: 5,
     warranty: "", // leather: no warranty is offered (owner, 2026-09-27)
@@ -842,12 +842,12 @@ const catalog: Product[] = [
     sku: "CRD-AMB",
     name: 'Lorenzo Ricci "Ambra"',
     category: "cardholders",
-    // Early Black Friday 2026-10-30: €65 → €39. originalPrice = €65.
+    // Early sale 2026-10-30: €65 → €39. originalPrice = €65.
     price: 39,
     originalPrice: 65,
     priceAED: 500,
     currency: "€",
-    badge: "ЧЕРЕН ПЕТЪК",
+    badge: "Последни бройки",
     inStock: true,
     stock: 10,
     warranty: "", // leather: no warranty is offered (owner, 2026-09-27)
@@ -882,12 +882,12 @@ const catalog: Product[] = [
     sku: "CRD-BIA",
     name: 'Lorenzo Ricci "Bianco"',
     category: "cardholders",
-    // Early Black Friday 2026-10-30: €65 → €34. originalPrice = €65.
+    // Early sale 2026-10-30: €65 → €34. originalPrice = €65.
     price: 34,
     originalPrice: 65,
     priceAED: 500,
     currency: "€",
-    badge: "ЧЕРЕН ПЕТЪК",
+    badge: "Последни бройки",
     inStock: true,
     stock: 88,
     warranty: "", // leather: no warranty is offered (owner, 2026-09-27)
@@ -922,10 +922,10 @@ const catalog: Product[] = [
     sku: "CRD-VAL",
     name: 'Lorenzo Ricci "Valentina"',
     category: "cardholders",
-    // Early Black Friday 2026-10-30: €65 → €34. originalPrice = €65.
+    // Early sale 2026-10-30: €65 → €34. originalPrice = €65.
     price: 34,
     originalPrice: 65,
-    badge: "ЧЕРЕН ПЕТЪК",
+    badge: "Последни бройки",
     priceAED: 500,
     currency: "€",
     inStock: true,
@@ -962,12 +962,12 @@ const catalog: Product[] = [
     sku: "CRD-ZAF",
     name: 'Lorenzo Ricci "Zaffiro"',
     category: "cardholders",
-    // Early Black Friday 2026-10-30: €65 → €39. originalPrice = €65.
+    // Early sale 2026-10-30: €65 → €39. originalPrice = €65.
     price: 39,
     originalPrice: 65,
     priceAED: 500,
     currency: "€",
-    badge: "ЧЕРЕН ПЕТЪК",
+    badge: "Последни бройки",
     inStock: true,
     stock: 15,
     warranty: "", // leather: no warranty is offered (owner, 2026-09-27)
@@ -1008,12 +1008,12 @@ const catalog: Product[] = [
     sku: "CRD-ONI",
     name: 'Lorenzo Ricci "Onice"',
     category: "cardholders",
-    // Early Black Friday 2026-10-30: €65 → €34. originalPrice = €65.
+    // Early sale 2026-10-30: €65 → €34. originalPrice = €65.
     price: 34,
     originalPrice: 65,
     currency: "€",
     inStock: true,
-    badge: "ЧЕРЕН ПЕТЪК",
+    badge: "Последни бройки",
     stock: 46,
     warranty: "", // leather: no warranty is offered (owner, 2026-09-27)
     shortDescription: "Черен кардхолдър от крокодилска кожа",
@@ -1045,12 +1045,12 @@ const catalog: Product[] = [
     sku: "CRD-GIA",
     name: 'Lorenzo Ricci "Giada"',
     category: "cardholders",
-    // Early Black Friday 2026-10-30: €65 → €34. originalPrice = €65.
+    // Early sale 2026-10-30: €65 → €34. originalPrice = €65.
     price: 34,
     originalPrice: 65,
     currency: "€",
     inStock: true,
-    badge: "ЧЕРЕН ПЕТЪК",
+    badge: "Последни бройки",
     stock: 27,
     warranty: "", // leather: no warranty is offered (owner, 2026-09-27)
     shortDescription: "Тъмнозелен кардхолдър от крокодилска кожа",
@@ -1082,12 +1082,12 @@ const catalog: Product[] = [
     sku: "CRD-CRE",
     name: 'Lorenzo Ricci "Cremisi"',
     category: "cardholders",
-    // Early Black Friday 2026-10-30: €65 → €34. originalPrice = €65.
+    // Early sale 2026-10-30: €65 → €34. originalPrice = €65.
     price: 34,
     originalPrice: 65,
     currency: "€",
     inStock: true,
-    badge: "ЧЕРЕН ПЕТЪК",
+    badge: "Последни бройки",
     stock: 38,
     warranty: "", // leather: no warranty is offered (owner, 2026-09-27)
     shortDescription: "Червен кардхолдър от крокодилска кожа",
@@ -1121,11 +1121,11 @@ const catalog: Product[] = [
     sku: "CRD-PER",
     name: 'Lorenzo Ricci "Perla"',
     category: "cardholders",
-    // Early Black Friday 2026-10-30: €65 → €39. originalPrice = €65.
+    // Early sale 2026-10-30: €65 → €39. originalPrice = €65.
     price: 39,
     originalPrice: 65,
     currency: "€",
-    badge: "ЧЕРЕН ПЕТЪК",
+    badge: "Последни бройки",
     inStock: true,
     stock: 3,
     warranty: "", // leather: no warranty is offered (owner, 2026-09-27)
@@ -1158,12 +1158,12 @@ const catalog: Product[] = [
     sku: "CRD-TOP",
     name: 'Lorenzo Ricci "Topazio"',
     category: "cardholders",
-    // Early Black Friday 2026-10-30: €65 → €34. originalPrice = €65.
+    // Early sale 2026-10-30: €65 → €34. originalPrice = €65.
     price: 34,
     originalPrice: 65,
     currency: "€",
     inStock: true,
-    badge: "ЧЕРЕН ПЕТЪК",
+    badge: "Последни бройки",
     stock: 23,
     warranty: "", // leather: no warranty is offered (owner, 2026-09-27)
     shortDescription: "Жълт кардхолдър от крокодилска кожа",
@@ -1201,7 +1201,7 @@ const catalog: Product[] = [
     originalPrice: 65,
     currency: "€",
     inStock: true,
-    badge: "ЧЕРЕН ПЕТЪК",
+    badge: "Последни бройки",
     stock: 30,
     warranty: "", // leather: no warranty is offered (owner, 2026-09-27)
     shortDescription: "Син кардхолдър от крокодилска кожа",
@@ -1241,7 +1241,7 @@ const catalog: Product[] = [
     originalPrice: 65,
     currency: "€",
     inStock: true,
-    badge: "ЧЕРЕН ПЕТЪК",
+    badge: "Последни бройки",
     stock: 30,
     warranty: "", // leather: no warranty is offered (owner, 2026-09-27)
     shortDescription: "Кремаво бял кардхолдър от крокодилска кожа",
@@ -1408,12 +1408,12 @@ const catalog: Product[] = [
     sku: "CLU-TORINO",
     name: 'Lorenzo Ricci "Torino"',
     category: "bags",
-    // Early Black Friday 2026-10-30: €749 → €299. originalPrice = €749.
+    // Early sale 2026-10-30: €749 → €299. originalPrice = €749.
     price: 244, // 22.11.2026 (owner): €299 → €249, struck €749 unchanged.
     originalPrice: 749,
     currency: "€",
     inStock: true,
-    badge: "ЧЕРЕН ПЕТЪК",
+    badge: "Последни бройки",
     stock: 5,
     warranty: "", // leather: no warranty is offered (owner, 2026-09-27)
     shortDescription: "Черен вечерен клъч от крокодилска кожа",
@@ -1452,12 +1452,12 @@ const catalog: Product[] = [
     sku: "CLU-VERONA",
     name: 'Lorenzo Ricci "Verona"',
     category: "bags",
-    // Early Black Friday 2026-10-30: €749 → €299. originalPrice = €749.
+    // Early sale 2026-10-30: €749 → €299. originalPrice = €749.
     price: 244, // 22.11.2026 (owner): €299 → €249, struck €749 unchanged.
     originalPrice: 749,
     currency: "€",
     inStock: true,
-    badge: "ЧЕРЕН ПЕТЪК",
+    badge: "Последни бройки",
     stock: 5,
     warranty: "", // leather: no warranty is offered (owner, 2026-09-27)
     shortDescription: "Бордо вечерен клъч от крокодилска кожа",
@@ -1500,7 +1500,7 @@ const catalog: Product[] = [
     price: 244, // 22.11.2026 (owner): €299 → €249, struck €749 unchanged.
     originalPrice: 749,
     currency: "€",
-    badge: "ЧЕРЕН ПЕТЪК",
+    badge: "Последни бройки",
     inStock: true,
     stock: 2,
     warranty: "", // leather: no warranty is offered (owner, 2026-09-27)
@@ -1543,12 +1543,12 @@ const catalog: Product[] = [
     sku: "CLU-PORTOFINO",
     name: 'Lorenzo Ricci "Portofino"',
     category: "bags",
-    // Early Black Friday 2026-10-30: €749 → €299. originalPrice = €749.
+    // Early sale 2026-10-30: €749 → €299. originalPrice = €749.
     price: 244, // 22.11.2026 (owner): €299 → €249, struck €749 unchanged.
     originalPrice: 749,
     currency: "€",
     inStock: true,
-    badge: "ЧЕРЕН ПЕТЪК",
+    badge: "Последни бройки",
     stock: 5,
     warranty: "", // leather: no warranty is offered (owner, 2026-09-27)
     shortDescription: "Кремав вечерен клъч от крокодилска кожа",
@@ -1594,7 +1594,7 @@ const catalog: Product[] = [
     price: 244, // 22.11.2026 (owner): €299 → €249, struck €749 unchanged.
     originalPrice: 749,
     currency: "€",
-    badge: "ЧЕРЕН ПЕТЪК",
+    badge: "Последни бройки",
     inStock: true,
     stock: 3,
     warranty: "", // leather: no warranty is offered (owner, 2026-09-27)

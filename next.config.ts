@@ -19,7 +19,7 @@ const nextConfig: NextConfig = {
     minimumCacheTTL: 86400,
     dangerouslyAllowSVG: false,
   },
-  // Short link of the Black Friday SMS (owner, 23.11.2026): lorenzo-ricci.com/bf -> home page (Black Friday hero) with the SMS UTM.
+  // Short link of the November SMS (owner, 23.11.2026): lorenzo-ricci.com/bf -> home page (promo hero) with the SMS UTM.
   // Temporary (307), so it can point elsewhere later without browsers having cached it.
   async redirects() {
     return [

@@ -185,22 +185,7 @@ html.dark .divide-border > * + * { border-color: rgba(255, 255, 255, 0.08) !impo
 
 html.dark .logo-invert { filter: none; }
 
-/* ─── Promo countdown strip (components/layout/BlackFridayBar.tsx, lib/promo-phases.ts) ───
-   --bf-h is the strip's height while it is on the page; the Header sits that much lower and a spacer of the same height pushes
-   <main> down, so every page keeps its own offsets. Off (0) when the strip is not rendered (/ro, panel, after the end) or when
-   the pre-paint check marked the page as past the end (html.bf-off). */
-:root { --bf-h: 0px; }
-html:has(#bf-bar):not(.bf-off) { --bf-h: 28px; }
-/* bf-off = the running promo phase has no countdown (lib/promo-phases.ts); the hero itself stays (it has its own texts per phase). */
-html.bf-off #bf-bar, html.bf-off .bf-spacer, html.bf-off .bf-sale { display: none; }
-/* Tone of the phase step: html.bf-day / html.bf-hours (last day / last hours), set before first paint and by PromoProvider. */
-html.bf-day #bf-bar, html.bf-hours #bf-bar { background-color: #5A0F14; }
-/* Seconds: a soft settle each tick (no blinking). */
-@keyframes bf-pulse { 0% { opacity: 0.45; transform: translateY(-1px) scale(1.06); } 100% { opacity: 1; transform: none; } }
-.bf-pulse { animation: bf-pulse 650ms cubic-bezier(0.22, 1, 0.36, 1); }
-@media (prefers-reduced-motion: reduce) { .bf-pulse { animation: none; } }
-
-/* Home Black Friday hero (components/home/BlackFridayHero.tsx). The box has the photo's own proportions (1920x1072), so the
+/* Home promo hero (components/home/PromoHero.tsx). The box has the photo's own proportions (1920x1072), so the
    gradient is placed on the photo itself: it hides the edge at ~45% of its width (black -> lighter backdrop).
    Desktop/tablet: the box covers the hero (like object-cover), anchored right - only black on the left is cut.
    Phones: the box is sized so the part with the box and the bracelet (x 900-1720 of 1920) fills the width, at the bottom;

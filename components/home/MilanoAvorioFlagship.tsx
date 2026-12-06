@@ -19,7 +19,7 @@ export function MilanoAvorioFlagship({ product }: Props) {
   // (No early return any more - it also used to skip the useCountry() hook below.)
   const liveStock = useLeatherStock(true)?.[product.slug];
 
-  const badge = usePromoBadge(product.badge); // "ЧЕРЕН ПЕТЪК" follows the promo phase
+  const badge = usePromoBadge(product.badge); // "Последни бройки" on every product (lib/promo-phases.ts)
   const isSoldOut = (typeof liveStock === "number" && liveStock <= 0) || !product.inStock;
   const price = displayPrice(product, useCountry());
 
