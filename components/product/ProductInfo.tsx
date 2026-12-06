@@ -651,19 +651,21 @@ export function ProductInfo({ product, reviewCount = 0, reviewAvg, soldOut = [],
           )}
         </div>
         <SavingsLine text={saved !== null ? `Спестявате ${eurText(saved)}` : null} campaign={campaign} />
-        {/* Last sale (lib/promo-phases.ts, owner 06.12.2026): every product that can be bought says it is being retired, with the
+        {/* Last sale (lib/promo-phases.ts, owner 06.12.2026): only "Остават само N бр." with the
             REAL available number (/api/stock, the same as the panel) only at or below RETIRE_COUNT_MAX. Sold out: the grey box. */}
         {shownCount === 0 ? (
           <div data-testid="stock-viewers" className="mt-3 border border-ink-faint/40 bg-ink-faint/[0.06] px-3.5 py-2.5 flex items-center gap-2">
             <PackageX aria-hidden className="h-3.5 w-3.5 shrink-0 text-ink-muted" strokeWidth={1.75} />
             <p className="font-sans text-[12.5px] leading-snug text-ink-muted">Изчерпан</p>
           </div>
-        ) : (
+        ) : (retireLine(shownCount) !== null || shownViewers !== null) && (
           <div data-testid="retire-line" className="mt-3 border border-[#B3121F]/20 bg-[#B3121F]/[0.035] px-3.5 py-2.5 flex flex-col gap-1.5">
-            <div className="flex items-center gap-2">
-              <Flame aria-hidden className="h-3.5 w-3.5 shrink-0 text-[#B3121F]" strokeWidth={1.75} />
-              <p className="font-sans text-[12.5px] leading-snug font-medium text-[#B3121F]">{retireLine(shownCount)}</p>
-            </div>
+            {retireLine(shownCount) !== null && (
+              <div className="flex items-center gap-2">
+                <Flame aria-hidden className="h-3.5 w-3.5 shrink-0 text-[#B3121F]" strokeWidth={1.75} />
+                <p className="font-sans text-[12.5px] leading-snug font-medium text-[#B3121F]">{retireLine(shownCount)}</p>
+              </div>
+            )}
             {shownViewers !== null && (
               <div className="flex items-center gap-2">
                 <Eye aria-hidden className="h-3.5 w-3.5 shrink-0 text-ink-muted" strokeWidth={1.75} />
