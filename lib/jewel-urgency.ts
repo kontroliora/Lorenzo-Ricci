@@ -4,11 +4,9 @@
 // still comes from lib/live-stock.ts / /api/stock and decides the real sold-out state. This is
 // cosmetic only, shown instead of the real low-stock line while the piece is genuinely in stock.
 //
-// Scope: ALL gold jewellery (owner, 22.11.2026) - the classic line (always gold, no silver variant)
-// and every gold piece of the 2026 collection, 17 pieces in all. Silver is about half of its 9
-// pieces (owner, 22.11.2026), picked by a stable per-slug coin flip (hashSlug below) rather than a
-// named list - every silver piece showing it at once would look staged. Silver's split is the only
-// thing still held back; gold shows it everywhere since that's where the ad traffic goes.
+// Scope (owner, 07.12.2026): every gold piece (the classic line + the whole 2026 collection) AND
+// every silver piece now get their own independent random pair - no more half-split on silver.
+// GOLD_EXCLUDED is a short list of specific gold pieces held back from the owner's own request.
 //
 // Persisted in localStorage per slug for a couple of hours, so a customer who orders and comes
 // straight back to the same piece sees the number they just "took" off; switching to a different
@@ -24,34 +22,14 @@ export interface JewelUrgency {
   ts: number;
 }
 
-// A stable (non-random) hash of the slug, so the same silver piece always lands in the same half -
-// it never flickers between "shows it" and "doesn't" across visits or reloads. FNV-1a + a
-// murmur3-style finalizer: a plain "h*31+c" accumulator's lowest bit is just the parity of the
-// slug's character codes (multiplying by an odd constant never changes a sum's lowest bit), which
-// skews badly for similar slugs ("-silver" contributing the same parity to every one); the
-// finalizer's shifts mix every bit together so %2 is actually close to a coin flip.
-function hashSlug(slug: string): number {
-  let h = 2166136261;
-  for (let i = 0; i < slug.length; i++) {
-    h ^= slug.charCodeAt(i);
-    h = Math.imul(h, 16777619);
-  }
-  h ^= h >>> 16;
-  h = Math.imul(h, 0x45d9f3b);
-  h ^= h >>> 13;
-  h = Math.imul(h, 0xc2b2ae35);
-  h ^= h >>> 16;
-  return h >>> 0;
-}
-
-// A fixed salt, not a secret - just picked (and checked against the 9 silver slugs) so the parity
-// split actually lands close to half instead of happening to skew for this small, similarly-named set.
-const SILVER_SALT = "silver:0";
+// TODO (07.12.2026): owner wants this block removed from 3 specific gold pieces - names not given
+// yet, so nothing is excluded until they're confirmed. Fill this in, then nothing else changes.
+const GOLD_EXCLUDED = new Set<string>([]);
 
 export function isJewelUrgencyEligible(product: { category: string; metal?: "gold" | "silver"; slug: string }): boolean {
   if (product.category !== "jewellery") return false;
-  if (product.metal === "silver") return hashSlug(product.slug + SILVER_SALT) % 2 === 0;
-  return true; // gold (or unset, which means gold on the classic line)
+  if (product.metal !== "silver" && GOLD_EXCLUDED.has(product.slug)) return false;
+  return true;
 }
 
 // Mostly 3-5 (owner, 21.11.2026: 7 read as "doesn't that defeat the point"); a 6 shows up now and
