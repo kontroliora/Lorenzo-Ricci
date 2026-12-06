@@ -7,22 +7,22 @@
 //   - /api/order re-derives it from the watch lines (lib/gifts.ts reserveWithGifts): the cardholder's stock is reserved with the
 //     watch in one all-or-nothing call, and it becomes an order line at price 0 (gift: true) - so the e-mails, the panel, the
 //     partner view and every restock (cancel / return / Econt) treat it like the clutch gifts.
-//   - After WATCH_GIFT_PROMO.endsAt (or with enabled: false) everything returns to normal on its own: no badge, no bar line, no
-//     box 2, no reminder, and the server ignores any giftSlugs still in an old cart.
+//   - No end date (owner, 06.12.2026): it runs while there are cardholders to give (only in-stock ones can be picked or reserved).
+//     With enabled: false everything returns to normal on its own: no badge, no bar line, no box 2, no reminder, and the server
+//     ignores any giftSlugs still in an old cart.
 
 import { CARDHOLDER_SLUGS } from "./one-plus-one";
 import { SHELF } from "./storefront";
 
-/** SWITCH + last moment of the offer: 31.12.2026 23:59 Sofia (EET, UTC+2). Extended from 24.12 (owner, 15.11.2026). */
+/** SWITCH. No end date since 06.12.2026 (owner; was 31.12.2026 23:59 Sofia, extended from 24.12 on 15.11.2026). */
 export const WATCH_GIFT_PROMO = {
   enabled: true,
-  endsAt: "2026-12-31T23:59:59+02:00",
 } as const;
 
 // Also off while the watches (or the cardholders that are the gift) are not on the shelf (lib/storefront.ts): no bar line, no hero
-// line, no reminder; it resumes by itself when both collections are switched back on (and the end date has not passed).
-export const watchGiftActive = (now: Date = new Date()): boolean =>
-  WATCH_GIFT_PROMO.enabled && SHELF.watches && SHELF.leather && now.getTime() <= Date.parse(WATCH_GIFT_PROMO.endsAt);
+// line, no reminder; it resumes by itself when both collections are switched back on. `now` is kept for the callers (no date rule).
+export const watchGiftActive = (_now: Date = new Date()): boolean =>
+  WATCH_GIFT_PROMO.enabled && SHELF.watches && SHELF.leather;
 
 /** Every cardholder can be the gift (the page greys out the sold-out ones). */
 export const WATCH_GIFT_CHOICES: readonly string[] = CARDHOLDER_SLUGS;
