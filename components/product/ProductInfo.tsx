@@ -28,6 +28,7 @@ import { previewProductPhoto, warmProductPhoto } from "@/lib/warm-product";
 import { opoGroupOf, opoPriceLineBg, opoPairPrice, opoPairPriceBg } from "@/lib/one-plus-one";
 import { useLeatherStock } from "@/lib/use-gifts";
 import { savingsWithWatchGiftEur, watchGiftActive, WATCH_GIFT_CHOICES, WATCH_GIFT_TEXT } from "@/lib/watch-gift";
+import { WatchForCardholder } from "@/components/product/WatchForCardholder";
 import { CLUTCH_GIFT_CHOICES, defaultClutchGift, giftDisplayName, isGiftClutch, matchingCardholder } from "@/lib/gifts";
 import { SHELF } from "@/lib/storefront";
 import { ChristmasDeliveryLine } from "@/components/ui/ChristmasDeliveryLine";
@@ -688,6 +689,13 @@ export function ProductInfo({ product, reviewCount = 0, reviewAvg, soldOut = [],
           <p data-testid="watch-gift-line" className="mt-2 font-sans text-[13px] leading-snug text-[#2E6B3F]">
             <Link href="/watches" className="underline underline-offset-2 decoration-[#2E6B3F]/40 hover:decoration-[#2E6B3F]">{WATCH_GIFT_TEXT.cardholderLine}</Link>
           </p>
+        )}
+        {/* Cardholders (owner, 06.12.2026): pick a watch here, this cardholder rides on it as the free gift */}
+        {product.category === "cardholders" && (
+          <WatchForCardholder
+            cardholderSlug={product.slug}
+            cardholderAvailable={effectiveInStock && (typeof effectiveStock === "number" ? effectiveStock : Infinity) - giftUsed(product.slug) >= 1}
+          />
         )}
         {/* 1+1 group (lib/one-plus-one.ts): "2 картодържателя за €65 ..." and the free second one, picked here */}
         {opo && !twoBoxes && <OnePlusOneLine badge={opo.text.bg.badge} line={opoPriceLineBg(product.slug)} size="page" />}
