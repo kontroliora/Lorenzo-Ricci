@@ -4,7 +4,6 @@ import { allProducts as products } from "@/lib/products";
 import { NEW_COLLECTION_SLUGS } from "@/lib/new-collection"; // the whole catalogue, as before the shop window was narrowed (lib/storefront.ts)
 import { usePriceOverrides } from "@/lib/use-price-overrides";
 import { calcBundleDiscount, bundleLineText } from "@/lib/bundles";
-import { BG_SHIPPING_EUR } from "@/lib/shipping-rules";
 import { opoGroupOf } from "@/lib/one-plus-one";
 import { isOnSale, eurText } from "@/lib/price";
 import type { Product } from "@/lib/types";
@@ -92,7 +91,6 @@ export function CreateOrderForm({ onClose, from, fromCart, onlyNewCollection = f
   // (За обаждане / За изпълнение) and not paid by card; a sent / delivered / returned / cancelled one stays as it is.
   const srcOpen = !!from && (from.status === "new" || from.status === "confirmed") && !isPaidCard(from);
   const [cancelSource, setCancelSource] = useState(false);
-  const fee = freeShipping ? 0 : BG_SHIPPING_EUR;
 
   // The same prices the website shows: the catalogue already carries the 1+1 fixed
   // prices (lib/products.ts), and this hook layers today's sale overrides on top
@@ -113,8 +111,10 @@ export function CreateOrderForm({ onClose, from, fromCart, onlyNewCollection = f
   // Сетове и 1+1 — точно сметката на количката (lib/bundles.ts).
   const { totalDiscount, active } = calcBundleDiscount(lines);
   const goods = Math.round(Math.max(0, gross - totalDiscount) * 100) / 100;
-  // Наложен платеж = стока + доставка €5 на поръчка (lib/shipping-rules.ts, от 01.12.2026), както на сайта.
-  const due = goods > 0 ? Math.round((goods + fee) * 100) / 100 : 0;
+  // Наложен платеж = САМО стоката (owner 06.12.2026), както при поръчките от сайта: доставката (€5) клиентът я плаща на Еконт
+  // (платец получател). При „Безплатна доставка" същото НП, доставката е за наша сметка; при рекламация 0. Сървърът записва
+  // доставката отделно (shipping_cost), а товарителницата взима НП = total − shipping_cost = тази сума.
+  const due = goods > 0 ? goods : 0;
 
   // Пре-попълни сумата с авто-изчислената (цена × количество), докато не бъде
   // редактирана ръчно. Изтриване на полето връща авто-режима. Пази срещу
@@ -321,13 +321,14 @@ export function CreateOrderForm({ onClose, from, fromCart, onlyNewCollection = f
           />
           {underGoods ? (
             <p style={{ color: "#F0A855", fontSize: 11, margin: "6px 0 0", lineHeight: 1.4 }}>
-              ⚠️ Под изчислената сума ({freeShipping ? "стока, безплатна доставка" : "стока + доставка"} = <b>{due.toFixed(2)} €</b>). Разлика −{(due - totalNum).toFixed(2)} €. Ако е нарочна отстъпка — ОК; иначе натисни „↺ авто".
+              ⚠️ Под изчислената сума (стоката = <b>{due.toFixed(2)} €</b>). Разлика −{(due - totalNum).toFixed(2)} €. Ако е нарочна отстъпка — ОК; иначе натисни „↺ авто".
             </p>
           ) : (
             <p style={{ color: "rgba(255,255,255,0.35)", fontSize: 11, margin: "6px 0 0" }}>
               {freeShipping
-                ? (manualTotal ? "Ръчно въведена (само стоката: доставката е безплатна)." : "Автоматично — само стоката (цените от сайта, отстъпките). Доставката е безплатна, за наша сметка.")
-                : manualTotal ? `Ръчно въведена (вкл. доставка €${BG_SHIPPING_EUR}).` : `Автоматично — цените от сайта (с промоциите), отстъпките за комплект / 1+1 и доставка €${BG_SHIPPING_EUR}. Промени само при допълнителна отстъпка.`}
+                ? "Само стоката, с промоциите и 1+1. Доставката е за наша сметка."
+                : "Само стоката, с промоциите и 1+1. Доставката я плаща клиентът в Еконт."}
+              {manualTotal ? " (въведена ръчно)" : ""}
             </p>
           )}
         </div>

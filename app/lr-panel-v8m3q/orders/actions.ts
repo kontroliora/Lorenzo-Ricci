@@ -876,7 +876,8 @@ export type ManualOrderInput = {
   courier: "econt" | "home";   // office vs personal address
   address: string;             // office name OR personal address
   items: ManualItemInput[];
-  /** COD amount the owner typed, or null to let the server price the basket (catalogue + live promotions). */
+  /** Cash on delivery the owner typed = the GOODS only (owner 06.12.2026: the customer pays the delivery to Econt, like on the site),
+   *  or null to let the server price the basket (catalogue + live promotions). The delivery fee is stored apart (shipping_cost). */
   total: number | null;
   /**
    * Замяна по рекламация: the order reference of the parcel this one replaces. The
@@ -956,8 +957,13 @@ export async function createManualOrder(input: ManualOrderInput): Promise<{ ok: 
     input.notes.trim(),
   ].filter(Boolean).join(" · ");
   // The same delivery + total the row stores below (flat €5 per order, 01.12.2026): the optional customer e-mail shows exactly these.
-  const shippingCost = fee;
-  const codTotal = freeReplacement ? 0 : (typeof input.total === "number" && Number.isFinite(input.total) ? input.total : Math.round((goods + fee) * 100) / 100);
+  // Stored like a site order: total = goods + delivery, shipping_cost = delivery, so the label's cash on delivery (total − shipping_cost,
+  // lib/econt-shipping-core.ts labelCodOf) is the goods only and the customer pays the delivery to Econt. A typed sum is the GOODS
+  // (owner 06.12.2026: before it was read as "goods + €5" and the form showed €79 for a €74 watch).
+  const typedGoods = typeof input.total === "number" && Number.isFinite(input.total) ? Math.max(0, Math.round(input.total * 100) / 100) : null;
+  const codGoods = freeReplacement ? 0 : (typedGoods ?? goods);
+  const shippingCost = codGoods > 0 ? fee : 0;
+  const codTotal = Math.round((codGoods + shippingCost) * 100) / 100;
 
   // Unified model: a manual order decrements stock too. Reserve atomically BEFORE
   // insert (fail-closed — no overselling); if the insert then fails, restock to
@@ -987,7 +993,7 @@ export async function createManualOrder(input: ManualOrderInput): Promise<{ ok: 
     courier:         input.courier,
     items:           lines.map((l) => ({ name: l.name, sku: l.sku, slug: l.slug, price: l.price, currency: l.currency, quantity: l.quantity, qty: l.quantity })),
     subtotal:        freeReplacement ? 0 : goods,
-    // Delivery €5 per order like the site (lib/shipping-rules.ts, 01.12.2026); a typed total is taken as including it.
+    // Delivery €5 per order like the site (lib/shipping-rules.ts, 01.12.2026); a typed sum is the goods, the fee comes on top.
     shipping_cost:   shippingCost,
     // null = auto (the priced basket + delivery). A number = the owner typed it in the form.
     total:           codTotal,
