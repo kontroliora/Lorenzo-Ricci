@@ -103,5 +103,19 @@ export function externalLine(r: CustomerRisk | null | undefined, configured: boo
   return failedLast ? { text: `${base} · последната проверка: недостъпна`, down: true, title } : { text: base, down: false };
 }
 
+/**
+ * The Nekorekten.com answer as a pill (owner 07.12.2026): "clean" = checked, no reports (green); "reported" = ≥1 report (red).
+ * null = not checked yet, or the last try failed with no earlier answer - then there is nothing to show.
+ */
+export function externalVerdict(r: CustomerRisk | null | undefined): { kind: "clean" | "reported"; n: number; at: string } | null {
+  const e = r?.external;
+  if (!e || e.reports == null || !e.checkedAt) return null;
+  return { kind: e.reports > 0 ? "reported" : "clean", n: e.reports, at: e.checkedAt };
+}
+
+/** "✓ Nekorekten: чист" / "⛔ Nekorekten: 2 сигнала". */
+export const verdictText = (v: { kind: "clean" | "reported"; n: number }): string =>
+  v.kind === "clean" ? "✓ Nekorekten: чист" : `⛔ Nekorekten: ${v.n} ${plural(v.n, "сигнал", "сигнала")}`;
+
 export const INCIDENT_WORD: Record<string, string> = { uncollected: "непотърсена", refused: "отказана" };
 export const incidentWord = (kind: string): string => INCIDENT_WORD[kind] ?? "върната";

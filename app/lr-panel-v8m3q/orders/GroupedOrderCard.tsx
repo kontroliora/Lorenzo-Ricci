@@ -96,7 +96,7 @@ export function GroupedOrderCard({
 
   // ✕ on ONE order of the merged card: cancelled as a duplicate (stock goes back, no e-mail to the customer); the card keeps the rest.
   const removeOne = (o: AdminOrder) => {
-    if (!window.confirm(`Да махна ли поръчка #${o.order_ref ?? o.id} (${fmtDT(o.created_at)}) като дубликат?\n\nНаличността се връща. Клиентът НЕ получава имейл.`)) return;
+    if (!window.confirm(`Сигурни ли сте? Да махна ли поръчка #${o.order_ref ?? o.id} (${fmtDT(o.created_at)}) като дубликат?\n\nНаличността се връща. Клиентът НЕ получава имейл.`)) return;
     run(() => cancelAsDuplicate(o.id), "cancelled", [o]);
   };
 

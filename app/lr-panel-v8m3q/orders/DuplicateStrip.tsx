@@ -52,7 +52,7 @@ export function DuplicateStrip({
   });
 
   const cancelDup = (o: DupOrder) => {
-    if (!window.confirm(`Да откажа ли поръчка #${o.order_ref ?? o.id} като дубликат?\n\nНаличността се връща. Клиентът НЕ получава имейл.`)) return;
+    if (!window.confirm(`Сигурни ли сте? Да откажа ли поръчка #${o.order_ref ?? o.id} като дубликат?\n\nНаличността се връща. Клиентът НЕ получава имейл.`)) return;
     run(() => cancelAsDuplicate(o.id));
   };
   const notDup = () => {

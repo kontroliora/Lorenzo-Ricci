@@ -23,6 +23,7 @@ import {
   openComplaint,
   setComplaintState,
   clearComplaint,
+  cancelAsDuplicate,
   type ComplaintOutcome,
 } from "./actions";
 import { callTimer, sofiaHHMM, formatAttemptList, formatAttemptAudit } from "@/lib/callSchedule";
@@ -92,7 +93,7 @@ const sofiaDateTime = (iso: string) =>
   new Date(iso).toLocaleString("bg-BG", { timeZone: "Europe/Sofia", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
 
 export function OrderCard({
-  order, history, log, now, onNotice, stripeKey = "none", dup, onFocusOrder, labelsMode = "off", risk, role, staffGroup = null, extConfigured = false,
+  order, history, log, now, onNotice, stripeKey = "none", dup, onFocusOrder, labelsMode = "off", risk, role, staffGroup = null, extConfigured = false, siblings = [],
 }: {
   order: AdminOrder;
   history?: CustomerHistory;
@@ -107,6 +108,7 @@ export function OrderCard({
   role?: string;
   staffGroup?: "koko" | "womens_jewelry" | null;   // Коко / Деивид: "Ти пращаш" on a mixed order (lib/mixed-view.ts)
   extConfigured?: boolean;               // NEKOREKTEN_API_KEY is set (the value never reaches the browser)
+  siblings?: AdminOrder[];               // the same customer's OTHER open orders (за обаждане / за изпълнение) on this board
 }) {
   const seen = order.updated_at ?? null;   // optimistic lock: the action is refused if someone else changed the order since
   const lastAction = [...(log ?? [])].reverse().find((r) => r.old_status !== "печат");
@@ -363,6 +365,9 @@ export function OrderCard({
 
       {/* Repeat orders of this customer (badge + banner + group) */}
       {dupHere && dup && <DuplicateStrip group={dup} currentIds={[order.id]} onFocusOrder={onFocusOrder ?? (() => {})} onNotice={onNotice} />}
+      {!dupHere && !readOnly && !excluded && siblings.length > 0 && (order.status === "new" || order.status === "confirmed") && (
+        <SiblingStrip order={order} siblings={siblings} onFocusOrder={onFocusOrder} onNotice={onNotice} />
+      )}
 
 
       {/* Phone */}
@@ -781,6 +786,47 @@ export function OrderCard({
           )}
         </details>
       )}
+    </div>
+  );
+}
+
+/**
+ * "Този клиент има още 1 отворена поръчка" + "✕ Махни тази поръчка" (owner 07.12.2026): for every role on the board, Коко / Деивид
+ * included (the server action re-checks that the order is his). Asks "Сигурни ли сте?" first. Same action as the 72 h duplicate strip:
+ * cancelled as a duplicate, the stock goes back, the customer gets NO e-mail. A card-paid order is refused (it needs the refund path).
+ */
+function SiblingStrip({ order, siblings, onFocusOrder, onNotice }: {
+  order: AdminOrder; siblings: AdminOrder[]; onFocusOrder?: (ref: string) => void; onNotice?: (msg: string) => void;
+}) {
+  const [pending, start] = useTransition();
+  const [error, setError] = useState("");
+  const paid = isPaidCard(order);
+  const remove = () => {
+    const ref = order.order_ref ?? `#${order.id}`;
+    if (!window.confirm(`Сигурни ли сте, че искате да махнете поръчка ${ref} като дубликат?\n\nОстава другата поръчка на клиента. Наличността се връща. Клиентът НЕ получава имейл.`)) return;
+    start(async () => {
+      setError("");
+      try { const e = await cancelAsDuplicate(order.id); if (e) { setError(e); onNotice?.(e); } }
+      catch (e) { setError(e instanceof Error ? e.message : "Възникна грешка. Опитай пак."); }
+    });
+  };
+  const link = { background: "none", border: "none", padding: 0, cursor: "pointer", color: "#85B7EB", fontFamily: "monospace", fontSize: 12, textDecoration: "underline" } as const;
+  return (
+    <div data-testid="sibling-strip" style={{ margin: "10px 0 2px", background: "rgba(250,199,117,0.08)", border: "0.5px solid rgba(250,199,117,0.45)", borderRadius: 10, padding: "9px 12px", display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
+      <span style={{ color: "#FAC775", fontSize: 12, flex: "1 1 220px" }}>
+        ⚠ Този клиент има още {siblings.length} {siblings.length === 1 ? "отворена поръчка" : "отворени поръчки"}:{" "}
+        {siblings.map((o, i) => (
+          <span key={o.id}>{i > 0 && ", "}<button type="button" style={link} onClick={() => o.order_ref && onFocusOrder?.(o.order_ref)}>{o.order_ref ?? `#${o.id}`}</button>{" "}
+            <span style={{ color: "rgba(255,255,255,0.5)" }}>({o.status === "new" ? "за обаждане" : "за изпълнение"})</span></span>
+        ))}
+      </span>
+      {paid
+        ? <span style={{ color: "rgba(255,255,255,0.4)", fontSize: 11 }}>платена с карта: откажи я отделно</span>
+        : <button type="button" disabled={pending} onClick={remove} data-testid="sibling-remove"
+            style={{ border: "0.5px solid #A32D2D", color: "#F09595", background: "transparent", fontSize: 12, padding: "6px 11px", borderRadius: 8, cursor: "pointer", opacity: pending ? 0.6 : 1 }}>
+            {pending ? "…" : "✕ Махни тази поръчка"}
+          </button>}
+      {error && <p style={{ color: "#F09595", fontSize: 12, margin: 0, flexBasis: "100%" }}>{error}</p>}
     </div>
   );
 }

@@ -146,3 +146,68 @@ export async function checkCustomer(
     return { status: "failed", error };
   }
 }
+
+// ── Automatic check of the whole call list (owner 07.12.2026) ────────────────────────────────────────────────
+// Every order "Нова · за обаждане" gets its phone checked, without waiting for a new order. /api/cron/nekorekten-check runs this every
+// 10 min: a few phones per run, spaced out (their limit is 10 requests/min), and only while today's search quota has room
+// (read from GET /api/v1/api-keys/current/usage, which is not a search). Phones answered in the last 7 days are skipped.
+
+/** Today's searches: used / limit (plan "Старт" = 100/day). null when it cannot be read. */
+export async function searchQuota(): Promise<{ used: number; limit: number; plan: string | null } | null> {
+  const r = await call("GET", "/api/v1/api-keys/current/usage");
+  if (!r.ok) return null;
+  const items = (r.json.items ?? {}) as { plan?: { name?: unknown }; searchRequests?: { used?: unknown; limit?: unknown } };
+  const used = Number(items.searchRequests?.used), limit = Number(items.searchRequests?.limit);
+  if (!Number.isFinite(used) || !Number.isFinite(limit)) return null;
+  return { used, limit, plan: typeof items.plan?.name === "string" ? items.plan.name : null };
+}
+
+const QUOTA_RESERVE = 5;   // left for "Провери отново" by hand
+
+export type CallListRun = {
+  waiting: number; checked: number; reported: number; failed: number; stopped?: string;
+  quota?: { used: number; limit: number } | null;
+};
+
+export async function checkCallList(sb: SupabaseClient, opts: { max?: number; gapMs?: number } = {}): Promise<CallListRun> {
+  const max = opts.max ?? 5, gap = opts.gapMs ?? 7_000;
+  const out: CallListRun = { waiting: 0, checked: 0, reported: 0, failed: 0 };
+  if (!nekorektenConfigured()) return { ...out, stopped: "NEKOREKTEN_API_KEY не е зададен" };
+
+  const { data, error } = await sb.from("orders").select("phone, email, created_at").eq("status", "new").order("created_at", { ascending: false }).limit(1000);
+  if (error) throw new Error(error.message);
+  const byPhone = new Map<string, { phone: string; email: string | null }>();   // newest order first
+  for (const o of (data ?? []) as { phone: string | null; email: string | null }[]) {
+    const n = normPhone(o.phone);
+    if (n && !byPhone.has(n)) byPhone.set(n, { phone: o.phone ?? "", email: o.email });
+  }
+  if (!byPhone.size) return out;
+
+  const { data: prev, error: e2 } = await sb.from("external_risk_checks").select("phone, checked_at, last_error_at").eq("source", SOURCE).in("phone", [...byPhone.keys()]);
+  if (e2) throw new Error(e2.message);
+  const now = Date.now();
+  const fresh = new Set(((prev ?? []) as { phone: string; checked_at: string | null; last_error_at: string | null }[])
+    .filter((p) => (p.checked_at && now - Date.parse(p.checked_at) < CACHE_DAYS * 86_400_000) || (p.last_error_at && now - Date.parse(p.last_error_at) < ERROR_BACKOFF_MS))
+    .map((p) => p.phone));
+  const todo = [...byPhone.entries()].filter(([n]) => !fresh.has(n));
+  out.waiting = todo.length;
+  if (!todo.length) return out;
+
+  const q = await searchQuota();
+  out.quota = q ? { used: q.used, limit: q.limit } : null;
+  if (!q) return { ...out, stopped: "лимитът не може да се прочете" };
+  const n = Math.min(max, todo.length, Math.max(0, q.limit - q.used - QUOTA_RESERVE));
+  if (n === 0) return { ...out, stopped: "дневният лимит е изчерпан" };
+
+  for (let i = 0; i < n; i++) {
+    await new Promise((r) => setTimeout(r, gap));   // also after the usage call: stays far under 10 requests/min
+    const [, o] = todo[i];
+    const r = await checkCustomer(sb, o.phone, o.email);
+    if (r.status === "checked" || r.status === "cached") { out.checked++; if ((r.count ?? 0) > 0) out.reported++; }
+    else if (r.status === "failed") {
+      out.failed++;
+      if (/HTTP 429|лимит|HTTP 40[13]/.test(r.error ?? "")) { out.stopped = r.error; break; }   // limit / key / IP: no point going on
+    }
+  }
+  return out;
+}

@@ -77,7 +77,7 @@ export function PartnerOrders({ preview }: { preview?: { orders: PartnerOrderVie
   }, [focus, data]);
 
   // a mark comes back without the Econt part (pickup): keep the one already on the card
-  const onSaved = (o: PartnerOrderView) => setData((d) => d && ({ ...d, orders: d.orders.map((x) => (x.ref === o.ref ? { ...o, pickup: o.pickup ?? x.pickup, duplicate: o.duplicate ?? x.duplicate, risk: o.risk ?? x.risk } : x)) }));
+  const onSaved = (o: PartnerOrderView) => setData((d) => d && ({ ...d, orders: d.orders.map((x) => (x.ref === o.ref ? { ...o, pickup: o.pickup ?? x.pickup, duplicate: o.duplicate ?? x.duplicate, risk: o.risk ?? x.risk, nekorekten: o.nekorekten ?? x.nekorekten } : x)) }));
   const [toast, setToast] = useState("");
   useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(""), 2600); return () => clearTimeout(t); }, [toast]);
 
@@ -127,7 +127,7 @@ function OrderCard({ o, highlight, onSaved, onToast, preview }: { o: PartnerOrde
   };
 
   return (
-    <article id={`o-${o.ref}`} data-risk={o.risk?.level} className={`rounded-xl overflow-hidden shadow-sm scroll-mt-36 ${cancelled ? "border-2 border-[#b42318] " : ""}${o.risk?.level === "bad" ? "bg-red-50 border-l-[5px] border-[#E24B4A]" : o.risk?.level === "warn" ? "bg-white border-l-[5px] border-[#EF8A17]" : "bg-white"} ${highlight ? "ring-2 ring-[#0a0e1f]" : ""}`}>
+    <article id={`o-${o.ref}`} data-risk={o.risk?.level} className={`rounded-xl overflow-hidden shadow-sm scroll-mt-36 ${cancelled ? "border-2 border-[#b42318] " : ""}${o.risk?.level === "bad" ? "bg-red-50 border-l-[5px] border-[#E24B4A]" : o.risk?.level === "warn" ? "bg-red-50 border-l-[5px] border-[#E24B4A]" : "bg-white"} ${highlight ? "ring-2 ring-[#0a0e1f]" : ""}`}>
       {cancelled ? (
         <div data-testid="partner-cancelled" className="px-4 py-3 bg-[#b42318] text-white">
           <p className="font-extrabold text-[17px] tracking-wide">❌ ОТКАЗАНА</p>
@@ -145,10 +145,15 @@ function OrderCard({ o, highlight, onSaved, onToast, preview }: { o: PartnerOrde
           <div>
             <p className="text-[12px] text-[#6b6456]">#{o.ref} · {when(o.createdAt)}{o.market === "ro" ? " · 🇷🇴" : ""}</p>
             <p className={`text-[17px] font-semibold mt-0.5 ${cancelled ? "line-through decoration-[#b42318] decoration-2 text-[#6b6456]" : ""}`}>{o.name || "-"}</p>
-            {o.risk && (
+            {(o.risk?.level === "bad" || o.nekorekten != null) && (
               <div className="mt-1">
-                <span className={`inline-block text-white font-extrabold text-[11px] tracking-wider px-2.5 py-0.5 rounded ${o.risk.level === "bad" ? "bg-[#E24B4A]" : "bg-[#EF8A17]"}`}>{o.risk.level === "bad" ? "НЕКОРЕКТЕН" : "ВНИМАНИЕ"}</span>
-                <p className={`text-[12px] mt-0.5 ${o.risk.level === "bad" ? "text-red-700" : "text-orange-700"}`}>{o.risk.reason}</p>
+                <div className="flex flex-wrap gap-1.5 items-center">
+                  {o.risk?.level === "bad" && <span className="inline-block text-white font-extrabold text-[11px] tracking-wider px-2.5 py-0.5 rounded bg-[#E24B4A]">НЕКОРЕКТЕН</span>}
+                  {o.nekorekten != null && (o.nekorekten > 0
+                    ? <span data-testid="nekorekten-pill" className="inline-block text-white font-extrabold text-[11px] px-2.5 py-0.5 rounded bg-[#E24B4A]">⛔ Nekorekten: {o.nekorekten} {o.nekorekten === 1 ? "сигнал" : "сигнала"}</span>
+                    : <span data-testid="nekorekten-pill" className="inline-block font-semibold text-[11px] px-2.5 py-0.5 rounded bg-green-50 text-green-800 border border-green-600">✓ Nekorekten: чист</span>)}
+                </div>
+                {o.risk?.level === "bad" && <p className="text-[12px] mt-0.5 text-red-700">{o.risk.reason}</p>}
               </div>
             )}
             {o.history?.length ? (() => { const h = o.history[o.history.length - 1]; return <p className="text-[12px] text-[#6b6456] mt-0.5">↻ {h.text}{h.who ? ` – ${h.who},` : " ·"} {when(h.at)}</p>; })() : null}

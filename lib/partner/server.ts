@@ -5,7 +5,7 @@ import { NEW_COLLECTION_PRODUCTS } from "../new-collection-products";
 import { applyOverride, getPriceOverrides } from "../price-overrides";
 import type { PartnerHistoryRow } from "./orders";
 import { getRiskMap } from "../customer-risk";
-import { riskLevel, internalReason, externalReason } from "../customer-risk-shared";
+import { riskLevel, internalReason, externalReason, externalVerdict } from "../customer-risk-shared";
 import { PARTNER_COOKIE, partnerFromCookie, type Partner } from "./access";
 import { pickupInfoOf } from "./pickup";
 import { econtPickupFacts } from "../pickup-facts";
@@ -107,6 +107,8 @@ export async function listPartnerOrders(filter: PartnerFilter): Promise<{ orders
       const k = risk[String(r.phone ?? "").trim()];
       const level = riskLevel(k);
       if (k && level) all[i].risk = { level, reason: [internalReason(k), externalReason(k), k.manual?.flagged ? "маркиран от магазина" : ""].filter(Boolean).join(" · ") };
+      const v = externalVerdict(k);
+      if (v) all[i].nekorekten = v.n;   // green "чист" (0) / red "N сигнала" pill (owner 07.12.2026)
     });
   } catch (e) { console.error("[partner] risk unavailable:", e instanceof Error ? e.message : e); }
   const counts = Object.fromEntries(PARTNER_FILTERS.map((f) => [f, all.filter((o) => matchesFilter(o.real.key, f, o.pickup)).length])) as Record<PartnerFilter, number>;

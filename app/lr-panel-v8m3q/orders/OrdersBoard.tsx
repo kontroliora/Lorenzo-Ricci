@@ -23,7 +23,7 @@ import { isCard } from "@/lib/payments";
 import { isRoOrder, marketOf, type Market } from "@/lib/market";
 import { activeWindow, nextWindow, callTimer } from "@/lib/callSchedule";
 import { buildDuplicateGroups, countsForDuplicates } from "@/lib/duplicate-orders";
-import { riskLevel, type CustomerRisk } from "@/lib/customer-risk-shared";
+import { riskLevel, normPhone, type CustomerRisk } from "@/lib/customer-risk-shared";
 import { isFakeMarkRow } from "@/lib/fake-reason";
 
 const TABS: { key: Tab; label: string; accent: string; fg: string; bg: string }[] = [
@@ -189,6 +189,15 @@ export function OrdersBoard({
   // changes who counts as a repeat). Cancelled, "не е дубликат", fake and unpaid card attempts do not count.
   const dup = buildDuplicateGroups(orders as never, { eligible: (o) => countsForDuplicates(o) && notLead(o as AdminOrder) && !isUnpaidCardAttempt(o as AdminOrder) });
   const dupCount = salesOrders.filter((o) => dup.byId.has(o.id)).length;
+  // Same customer, another OPEN order (за обаждане / за изпълнение), at any distance in time (owner 07.12.2026): every role that sees
+  // both - Коко / Деивид included - may remove one of them as a duplicate (after "Сигурни ли сте?"). The 72 h strip above is unchanged.
+  const openByPhone = new Map<string, AdminOrder[]>();
+  for (const o of orders as AdminOrder[]) {
+    if ((o.status !== "new" && o.status !== "confirmed") || isPendingPayment(o) || isUnpaidCardAttempt(o) || o.excluded_from_stock) continue;
+    const k = normPhone(o.phone);
+    if (k) openByPhone.set(k, [...(openByPhone.get(k) ?? []), o]);
+  }
+  const siblingsOf = (o: AdminOrder): AdminOrder[] => (openByPhone.get(normPhone(o.phone) ?? "") ?? []).filter((x) => x.id !== o.id);
   // The payment filters combine with the tabs, the summary counters and the search.
   const pickedByFilters = (o: AdminOrder) => matchesPayment(o, payMethod, payState) && (!partnerOnly || !!o.partner_mark) && (!dupOnly || dup.byId.has(o.id)) && (!riskOnly || isBad(o)) && (!over24 || ageH(o) > 24);
   const real = salesOrders.filter(pickedByFilters);
@@ -283,7 +292,7 @@ export function OrdersBoard({
   const openFromCard = (v: View, onlyOld = false) => { setQuery(""); setView(v); if (onlyOld) setFilters((f) => ({ ...f, over24: true })); };
 
   const card = (o: AdminOrder) => (
-    <OrderCard key={o.id} order={o} history={o.phone ? histories[o.phone] : undefined} log={log[o.id]} now={now} onNotice={setNotice} stripeKey={stripeKey} dup={dup.byId.get(o.id)} onFocusOrder={setQuery} labelsMode={labelsMode} risk={riskOf(o)} role={role} staffGroup={staffGroup} extConfigured={extConfigured} />
+    <OrderCard key={o.id} order={o} history={o.phone ? histories[o.phone] : undefined} log={log[o.id]} now={now} onNotice={setNotice} stripeKey={stripeKey} dup={dup.byId.get(o.id)} onFocusOrder={setQuery} labelsMode={labelsMode} risk={riskOf(o)} role={role} staffGroup={staffGroup} extConfigured={extConfigured} siblings={siblingsOf(o)} />
   );
 
   // Render a same-customer cluster: single → normal card; 2+ identical address →

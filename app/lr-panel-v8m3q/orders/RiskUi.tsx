@@ -6,31 +6,43 @@ import type { AdminOrder } from "@/lib/orders";
 import { isReturn } from "@/lib/order-status";
 import { whoName } from "@/lib/admin-names";
 import {
-  riskLevel, riskReason, externalLine, internalReason, incidentWord, bgDate, type CustomerRisk, type RiskLevel,
+  riskLevel, riskReason, externalLine, internalReason, incidentWord, bgDate, externalVerdict, verdictText, type CustomerRisk, type RiskLevel,
 } from "@/lib/customer-risk-shared";
 import { recheckExternal, setCustomerFlag, previewNekorektenReport, sendNekorektenReport, type ReportPreview } from "./risk-actions";
 
 export const RISK_RED = "#E24B4A";
-export const RISK_ORANGE = "#EF8A17";
 
 /** The whole card/row: light red background + red border on the left (bad), orange left border (warn). Merged over the card's own style. */
 export function riskCardStyle(level: RiskLevel): CSSProperties {
   if (level === "bad") return { background: "rgba(226,75,74,0.16)", borderLeft: `5px solid ${RISK_RED}`, boxShadow: "inset 0 0 0 1px rgba(240,149,149,0.35)" };
-  if (level === "warn") return { borderLeft: `5px solid ${RISK_ORANGE}` };
+  if (level === "warn") return { background: "rgba(226,75,74,0.09)", borderLeft: `5px solid ${RISK_RED}` };   // reports in Nekorekten: red too (owner 07.12.2026)
   return {};
 }
 
-/** Badge next to the name + the small reason under it. Nothing for a normal customer. */
+/**
+ * Badges next to the name: the red НЕКОРЕКТЕН (our returned parcels / marked by hand) and the Nekorekten.com pill - green
+ * "✓ Nekorekten: чист" when it was checked and has nothing, red "⛔ Nekorekten: N сигнала" when it has reports (owner 07.12.2026).
+ * Nothing before the first check.
+ */
 export function RiskBadge({ risk }: { risk?: CustomerRisk | null }) {
   const level = riskLevel(risk);
-  if (!level || !risk) return null;
+  const v = externalVerdict(risk);
+  if (!risk || (!level && !v)) return null;
   const bad = level === "bad";
   return (
-    <div data-risk={level} style={{ marginTop: 6 }}>
-      <span style={{ display: "inline-block", background: bad ? RISK_RED : RISK_ORANGE, color: "#fff", fontWeight: 800, fontSize: 11, letterSpacing: "0.1em", padding: "3px 10px", borderRadius: 6 }}>
-        {bad ? "НЕКОРЕКТЕН" : "ВНИМАНИЕ"}
-      </span>
-      <div style={{ color: bad ? "#F7B4B4" : "#F8C58A", fontSize: 11.5, marginTop: 4 }}>{riskReason(risk)}</div>
+    <div data-risk={level ?? "clean"} style={{ marginTop: 6 }}>
+      <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+        {bad && <span style={{ display: "inline-block", background: RISK_RED, color: "#fff", fontWeight: 800, fontSize: 11, letterSpacing: "0.1em", padding: "3px 10px", borderRadius: 6 }}>НЕКОРЕКТЕН</span>}
+        {v && (
+          <span data-testid="nekorekten-pill" data-verdict={v.kind} title={`Проверено в Nekorekten.com на ${bgDate(v.at)}`}
+            style={v.kind === "clean"
+              ? { display: "inline-block", background: "rgba(151,196,89,0.16)", border: "0.5px solid #97C459", color: "#C0DD97", fontWeight: 600, fontSize: 11, padding: "3px 10px", borderRadius: 6 }
+              : { display: "inline-block", background: RISK_RED, color: "#fff", fontWeight: 800, fontSize: 11, padding: "3px 10px", borderRadius: 6 }}>
+            {verdictText(v)}
+          </span>
+        )}
+      </div>
+      {bad && <div style={{ color: "#F7B4B4", fontSize: 11.5, marginTop: 4 }}>{riskReason(risk)}</div>}
     </div>
   );
 }
@@ -106,7 +118,7 @@ export function RiskPanel({
         </div>
       ) : (
         <div style={{ borderTop: "0.5px solid rgba(255,255,255,0.08)", paddingTop: 8 }}>
-          <div title={extTitle} style={{ color: level === "warn" ? "#F8C58A" : ext.down ? "#FAC775" : "rgba(255,255,255,0.45)", fontSize: 11.5, cursor: extTitle ? "help" : undefined }}>
+          <div title={extTitle} style={{ color: level === "warn" ? "#F7B4B4" : ext.down ? "#FAC775" : "rgba(255,255,255,0.45)", fontSize: 11.5, cursor: extTitle ? "help" : undefined }}>
             {extShown ? ext.text : ""}{extShown && extTitle ? " ⓘ" : ""}{level === "warn" ? `${extShown ? " — " : ""}нямаме наши непотърсени/отказани пратки` : ""}
             {risk?.manual && !risk.manual.flagged ? ` · маркировката е премахната (${whoName(risk.manual.by)}): „${risk.manual.note}“` : ""}
           </div>
