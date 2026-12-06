@@ -43,6 +43,9 @@ export type AdminOrder = {
   call_attempts: number;
   tracking_number: string | null;
   excluded_from_stock: boolean;
+  // Авто-потвърждение (supabase/auto_confirm.sql, 07.12.2026) - absent until the SQL runs
+  risk_reports_count?: number | null; risk_check_status?: string | null; risk_checked_at?: string | null;
+  auto_confirm_state?: string | null; auto_confirm_at?: string | null; auto_confirm_skip_reason?: string | null;
   last_attempt_at: string | null;
   call_attempt_times?: string[]; // ISO timestamps, one per "не вдига" press
   return_reviewed?: boolean; // undefined until the migration runs (resilient fallback)

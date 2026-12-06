@@ -1,4 +1,5 @@
 "use client";
+import { ORDER_ACCEPTED_TEXT } from "@/lib/customer-texts";
 import { eurText } from "@/lib/price";
 import { Suspense, useEffect, useRef, useState } from "react";
 import Link from "next/link";
@@ -153,7 +154,7 @@ function PaidView({ orderRef, paid }: { orderRef: string; paid: Paid }) {
         Изпратихме потвърждение на вашия имейл.
       </p>
       <p className="font-sans text-sm text-ink-soft leading-relaxed mt-2">
-        Доставка за 1–2 работни дни с Еконт. Не се плаща нищо при доставка.
+        {ORDER_ACCEPTED_TEXT} Не се плаща нищо при доставка.
       </p>
 
       <Link href="/" className="btn-primary w-full mt-8">Продължи пазаруването</Link>

@@ -111,8 +111,14 @@ export async function listPartnerOrders(filter: PartnerFilter): Promise<{ orders
       if (v) all[i].nekorekten = v.n;   // green "чист" (0) / red "N сигнала" pill (owner 07.12.2026)
     });
   } catch (e) { console.error("[partner] risk unavailable:", e instanceof Error ? e.message : e); }
-  const counts = Object.fromEntries(PARTNER_FILTERS.map((f) => [f, all.filter((o) => matchesFilter(o.real.key, f, o.pickup)).length])) as Record<PartnerFilter, number>;
-  return { orders: all.filter((o) => matchesFilter(o.real.key, filter, o.pickup)), counts };
+  // Авто-потвърждение (owner 07.12.2026): an order waiting for it is not his to call - not under "Нови" (still under "Всички").
+  try {
+    const w = await sb.from("orders").select("order_ref").eq("status", "new").eq("auto_confirm_state", "pending").in("order_ref", all.map((o) => o.ref));
+    if (!w.error) { const set = new Set((w.data ?? []).map((r: { order_ref: string }) => r.order_ref)); for (const o of all) if (set.has(o.ref)) o.autoWait = true; }
+  } catch { /* the columns are not there yet: nothing waits */ }
+  const fits = (o: PartnerOrderView, f: PartnerFilter) => !(f === "new" && o.autoWait) && matchesFilter(o.real.key, f, o.pickup);
+  const counts = Object.fromEntries(PARTNER_FILTERS.map((f) => [f, all.filter((o) => fits(o, f)).length])) as Record<PartnerFilter, number>;
+  return { orders: all.filter((o) => fits(o, filter)), counts };
 }
 
 const awbOf = (t: unknown) => String(t ?? "").replace(/\s+/g, "");

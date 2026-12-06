@@ -1,6 +1,8 @@
 "use client";
 import { useState, useTransition } from "react";
 import { RiskBadge, RiskPanel, riskCardStyle } from "./RiskUi";
+import { AutoConfirmBadge } from "./AutoConfirmUi";
+import { DEFAULT_AUTO_CONFIRM_START } from "@/lib/auto-confirm-rules";
 import { riskLevel, type CustomerRisk } from "@/lib/customer-risk-shared";
 import { isRoOfficeMethod } from "@/lib/ro/config";
 import type { AdminOrder, CustomerHistory } from "@/lib/orders";
@@ -41,7 +43,7 @@ const backLink: React.CSSProperties = {
 // Merged view of 2+ NEW orders from the same customer with an IDENTICAL address.
 // Actions apply to every order in the group at once. Nothing is merged in the DB.
 export function GroupedOrderCard({
-  orders, history, onSplit, onNotice, dup, onFocusOrder, risk, role, extConfigured = false,
+  orders, history, onSplit, onNotice, dup, onFocusOrder, risk, role, extConfigured = false, autoStartMs = Date.parse(DEFAULT_AUTO_CONFIRM_START),
 }: {
   orders: AdminOrder[];
   history?: CustomerHistory;
@@ -51,6 +53,7 @@ export function GroupedOrderCard({
   onFocusOrder?: (ref: string) => void;
   risk?: CustomerRisk | null;   // некоректен клиент (one phone = one customer for the whole group)
   role?: string;
+  autoStartMs?: number;
   extConfigured?: boolean;
 }) {
   const [pending, start] = useTransition();
@@ -127,6 +130,7 @@ export function GroupedOrderCard({
             <PaymentBadge order={last} />
           </div>
           <RiskBadge risk={risk} />
+          <AutoConfirmBadge order={last} startMs={autoStartMs} now={Date.now()} onNotice={onNotice} />
         </div>
         <span style={{ background: "#412402", color: "#FAC775", fontSize: 10, letterSpacing: "0.12em", textTransform: "uppercase", padding: "4px 9px", borderRadius: 20 }}>Нова · за обаждане</span>
       </div>

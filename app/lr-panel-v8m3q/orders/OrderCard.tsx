@@ -35,6 +35,8 @@ import { refundPlan } from "@/lib/stripe-mode";
 import { onePlusOneOfOrder } from "@/lib/one-plus-one";
 import type { DupGroup } from "@/lib/duplicate-orders";
 import { DuplicateStrip, DUP_BG, DUP_BORDER } from "./DuplicateStrip";
+import { AutoConfirmBadge } from "./AutoConfirmUi";
+import { DEFAULT_AUTO_CONFIRM_START } from "@/lib/auto-confirm-rules";
 import { hasJewelleryLines } from "@/lib/fulfillment-filter";
 import { hasPartnerPart } from "@/lib/shipment-split";
 import { actionText, actionLine, whoName, shortWhen, isEmailConfirm, EMAIL_CONFIRM_TEXT } from "@/lib/admin-names";
@@ -93,7 +95,7 @@ const sofiaDateTime = (iso: string) =>
   new Date(iso).toLocaleString("bg-BG", { timeZone: "Europe/Sofia", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
 
 export function OrderCard({
-  order, history, log, now, onNotice, stripeKey = "none", dup, onFocusOrder, labelsMode = "off", risk, role, staffGroup = null, extConfigured = false, siblings = [],
+  order, history, log, now, onNotice, stripeKey = "none", dup, onFocusOrder, labelsMode = "off", risk, role, staffGroup = null, extConfigured = false, siblings = [], autoStartMs = Date.parse(DEFAULT_AUTO_CONFIRM_START),
 }: {
   order: AdminOrder;
   history?: CustomerHistory;
@@ -109,6 +111,7 @@ export function OrderCard({
   staffGroup?: "koko" | "womens_jewelry" | null;   // Коко / Деивид: "Ти пращаш" on a mixed order (lib/mixed-view.ts)
   extConfigured?: boolean;               // NEKOREKTEN_API_KEY is set (the value never reaches the browser)
   siblings?: AdminOrder[];               // the same customer's OTHER open orders (за обаждане / за изпълнение) on this board
+  autoStartMs?: number;                  // AUTO_CONFIRM_START (lib/auto-confirm-rules.ts)
 }) {
   const seen = order.updated_at ?? null;   // optimistic lock: the action is refused if someone else changed the order since
   const lastAction = [...(log ?? [])].reverse().find((r) => r.old_status !== "печат");
@@ -311,6 +314,7 @@ export function OrderCard({
             <PaymentBadge order={order} />
           </div>
           <RiskBadge risk={excluded ? null : risk} />
+          {!excluded && <AutoConfirmBadge order={order} startMs={autoStartMs} now={now} readOnly={readOnly} onNotice={onNotice} />}
           {lastAction && (
             <div title="Последно действие по поръчката" style={{ color: "rgba(255,255,255,0.5)", fontSize: 11.5, marginTop: 6 }}>
               ↻ {actionLine(lastAction)}

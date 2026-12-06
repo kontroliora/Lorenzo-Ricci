@@ -150,7 +150,9 @@ export type PartnerOrderView = {
   state: { status: PartnerStatus; label: string; note: string; updatedAt: string | null };   // HIS mark ("new" = none yet)
   duplicate: PartnerDuplicate | null;   // "ДУБЛИРАЩА ПОРЪЧКА": set by the server, which sees e-mail / address (he never does); null = not a repeat
   risk?: { level: "bad" | "warn"; reason: string } | null;
-  nekorekten?: number | null;   // Nekorekten.com reports for this phone (0 = checked, clean); absent = not checked yet   // НЕКОРЕКТЕН / ВНИМАНИЕ (set by the server from lib/customer-risk.ts)
+  nekorekten?: number | null;
+  callLine?: string | null;
+  autoWait?: boolean;           // waits for the automatic confirmation: not under "Нови" (lib/partner/server.ts)     // new-order e-mails only: "Авто – не звъни" / "Звънни – причина" (lib/auto-confirm-rules.ts)   // Nekorekten.com reports for this phone (0 = checked, clean); absent = not checked yet   // НЕКОРЕКТЕН / ВНИМАНИЕ (set by the server from lib/customer-risk.ts)
   history?: PartnerHistoryRow[];        // who did what on this order, oldest first (set by the server; comment TEXT is never copied)
 };
 
@@ -235,4 +237,4 @@ export function partnerView(row: Row, state?: PartnerState, duplicate?: PartnerD
 }
 
 /** Keys a view may hold: the self-test checks every record against this list (and that no e-mail address appears anywhere). */
-export const PARTNER_VIEW_KEYS = ["ref", "createdAt", "market", "currency", "name", "phone", "delivery", "items", "goods", "discount", "shipping", "total", "payment", "mixed", "mixedInfo", "real", "pickup", "state", "duplicate", "risk", "nekorekten"];
+export const PARTNER_VIEW_KEYS = ["ref", "createdAt", "market", "currency", "name", "phone", "delivery", "items", "goods", "discount", "shipping", "total", "payment", "mixed", "mixedInfo", "real", "pickup", "state", "duplicate", "risk", "nekorekten", "autoWait"];

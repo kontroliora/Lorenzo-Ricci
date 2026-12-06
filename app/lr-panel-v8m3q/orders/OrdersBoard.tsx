@@ -24,6 +24,7 @@ import { isRoOrder, marketOf, type Market } from "@/lib/market";
 import { activeWindow, nextWindow, callTimer } from "@/lib/callSchedule";
 import { buildDuplicateGroups, countsForDuplicates } from "@/lib/duplicate-orders";
 import { riskLevel, normPhone, type CustomerRisk } from "@/lib/customer-risk-shared";
+import { isAutoPending, DEFAULT_AUTO_CONFIRM_START } from "@/lib/auto-confirm-rules";
 import { isFakeMarkRow } from "@/lib/fake-reason";
 
 const TABS: { key: Tab; label: string; accent: string; fg: string; bg: string }[] = [
@@ -40,6 +41,9 @@ function inTab(o: AdminOrder, tab: Tab | "all"): boolean {
   if (tab === "all") return true;
   // Коко + a mixed order still to be called: Деивид's call - not in his "За обаждане" (it stays in Всички and in the search)
   if (tab === "new" && o.staff_part?.viewOnly) return false;
+  // Waits for the automatic confirmation (owner 07.12.2026): not in anybody's "За обаждане" - under "Чакат авто-потвърждение".
+  // "Спри авто" brings it back here at once.
+  if (tab === "new" && isAutoPending(o)) return false;
   // The "Върнати" tab holds both return sub-statuses (returning / restocked) +
   // the legacy value, so returns never vanish after the split.
   if (tab === "returned") return isReturn(o.status);
@@ -95,7 +99,7 @@ function sameAddress(g: AdminOrder[]): boolean {
 type MarketFilter = "all" | Market;
 
 export function OrdersBoard({
-  orders: ordersRaw, histories, log, nowMs, query: urlQuery = {}, carts = [], stuck = null, stripeKey = "none", role = "employee", staffGroup = null, ship = [], labelsMode = "off", risk = {}, extConfigured = false, initialQuery = "", loadedSince = null,
+  orders: ordersRaw, histories, log, nowMs, query: urlQuery = {}, carts = [], stuck = null, stripeKey = "none", role = "employee", staffGroup = null, ship = [], labelsMode = "off", risk = {}, extConfigured = false, autoStart = DEFAULT_AUTO_CONFIRM_START, initialQuery = "", loadedSince = null,
 }: {
   orders: AdminOrder[];
   histories: Record<string, CustomerHistory>;
@@ -113,6 +117,7 @@ export function OrdersBoard({
   labelsMode?: "off" | "demo" | "live";   // Econt labels from the panel (lib/econt-shipping.ts): off = no label UI at all
   risk?: Record<string, CustomerRisk>;   // некоректни клиенти, keyed by the order's phone as stored (lib/customer-risk.ts)
   extConfigured?: boolean;
+  autoStart?: string;                    // AUTO_CONFIRM_START: orders before it are "Стара – ръчно" (never auto-confirmed)
 }) {
   // A PAID card order needs no confirmation call: it is shown under "За изпълнение" (also when its row still says "new"), never under "За обаждане".
   // Just-moved orders (board-moves.tsx): shown under their new status at once, until the fresh page brings the order back.
@@ -165,6 +170,7 @@ export function OrdersBoard({
     return () => clearInterval(t);
   }, []);
 
+  const autoStartMs = Date.parse(autoStart);
   const ageH = (o: AdminOrder) => (now - new Date(o.created_at).getTime()) / 3_600_000;
 
   // International "soft decline" waitlist orders never enter the normal queue —
@@ -218,9 +224,13 @@ export function OrdersBoard({
   const showPending = shownView === "pending";
   // "Непотърсени (в офиса)": parcels at the customer's Econt office since day 3+, the longest-waiting first (the page set o.pickups)
   const showPickup = shownView === "pickup";
+  // Авто-потвърждение (owner 07.12.2026): the orders waiting for it (soonest first), and the old ones (before the start) still to call
+  const showAuto = shownView === "autowait";
+  const autoWaiting = salesOrders.filter((o) => isAutoPending(o)).sort((a, b) => Date.parse(a.auto_confirm_at ?? "") - Date.parse(b.auto_confirm_at ?? ""));
+  const oldToCall = salesOrders.filter((o) => inTab(o, "new") && Date.parse(o.created_at) < autoStartMs).length;
   const maxPickupDay = (o: AdminOrder) => Math.max(0, ...(o.pickups ?? []).map((p) => p.info.day));
   const pickupOrders = salesOrders.filter((o) => (o.pickups?.length ?? 0) > 0).sort((a, b) => maxPickupDay(b) - maxPickupDay(a));
-  const otherView = cartsOpen || showFake || showPending || showPickup;
+  const otherView = cartsOpen || showFake || showPending || showPickup || showAuto;
   const tab: Tab | "all" = otherView ? "all" : (shownView as Tab | "all");
   const cartsRecent = carts.filter((c) => cartSection(c.updatedAt, now) === "recent").length;
   const cartsMissed = carts.filter((c) => cartSection(c.updatedAt, now) === "missed").length;
@@ -260,7 +270,7 @@ export function OrdersBoard({
 
   const cartsShown = cartsRecent + cartsMissed;
   const shownNow = searching ? matches.length
-    : otherView ? (showFake ? fake.length : 0) + (showPending ? openAttempts.length : 0) + (cartsOpen ? cartsShown : 0) + (showPickup ? pickupOrders.length : 0)
+    : otherView ? (showFake ? fake.length : 0) + (showPending ? openAttempts.length : 0) + (cartsOpen ? cartsShown : 0) + (showPickup ? pickupOrders.length : 0) + (showAuto ? autoWaiting.length : 0)
     : tabOrders.length;
   // Y = what the same view holds with no filter: every order (search), the whole tab, or - for the "Още" lists, which the
   // payment / mark filters never narrow - those lists themselves.
@@ -276,6 +286,7 @@ export function OrdersBoard({
       key: t.key, label: t.label, count: count(t.key), shown: narrowed(t.key),
       tone: t.key === "new" ? "warn" : t.key === "complaints" && count(t.key) > 0 ? "alert" : undefined,
     })),
+    { key: "autowait", label: "Чакат авто-потвърждение", count: autoWaiting.length },
     { key: "pickup", label: "Непотърсени (в офиса)", count: pickupOrders.length, tone: pickupOrders.length > 0 ? "alert" : undefined },
     // owner, 04.12.2026: abandoned carts are a big tab of their own (were under "Още"), for Коко / Деивид too (only theirs)
     ...(cartsAllowed ? [{ key: "carts" as View, label: "Изоставени колички", count: `${cartsRecent}${cartsMissed > 0 ? ` (+${cartsMissed})` : ""}`, tone: cartsRecent > 0 ? "warn" as const : undefined }] : []),
@@ -292,7 +303,7 @@ export function OrdersBoard({
   const openFromCard = (v: View, onlyOld = false) => { setQuery(""); setView(v); if (onlyOld) setFilters((f) => ({ ...f, over24: true })); };
 
   const card = (o: AdminOrder) => (
-    <OrderCard key={o.id} order={o} history={o.phone ? histories[o.phone] : undefined} log={log[o.id]} now={now} onNotice={setNotice} stripeKey={stripeKey} dup={dup.byId.get(o.id)} onFocusOrder={setQuery} labelsMode={labelsMode} risk={riskOf(o)} role={role} staffGroup={staffGroup} extConfigured={extConfigured} siblings={siblingsOf(o)} />
+    <OrderCard key={o.id} order={o} history={o.phone ? histories[o.phone] : undefined} log={log[o.id]} now={now} onNotice={setNotice} stripeKey={stripeKey} dup={dup.byId.get(o.id)} onFocusOrder={setQuery} labelsMode={labelsMode} risk={riskOf(o)} role={role} staffGroup={staffGroup} extConfigured={extConfigured} siblings={siblingsOf(o)} autoStartMs={autoStartMs} />
   );
 
   // Render a same-customer cluster: single → normal card; 2+ identical address →
@@ -329,6 +340,7 @@ export function OrdersBoard({
         risk={riskOf(last)}
         role={role}
         extConfigured={extConfigured}
+        autoStartMs={autoStartMs}
         onSplit={() => setSplitGroups((s) => { const next = new Set(s); next.add(key); return next; })}
       />
     );
@@ -421,6 +433,16 @@ export function OrdersBoard({
                   ? <Empty text="Няма маркирани като фалшиви." />
                   : fake.map(card)}
               </>)}
+              {showAuto && (<>
+                <SectionHeader label={`Чакат авто-потвърждение · ${autoWaiting.length}`} color="#97C459" />
+                <p style={{ color: "rgba(255,255,255,0.5)", fontSize: 12, margin: 0 }}>
+                  Чисти в Nekorekten.com и по всички условия: потвърждават се сами след изчакването (товарителницата се прави както при „Потвърди“).
+                  Не се звънят. „Спри авто“ връща поръчката в „За обаждане“ веднага.
+                </p>
+                {autoWaiting.length === 0
+                  ? <Empty text="Няма поръчки, които чакат авто-потвърждение." />
+                  : autoWaiting.map(card)}
+              </>)}
               {showPickup && (<>
                 <SectionHeader label={`Непотърсени · в офиса на Еконт от 3+ дни · ${pickupOrders.length}`} color="#F0997B" />
                 <p style={{ color: "rgba(255,255,255,0.5)", fontSize: 12, margin: 0 }}>
@@ -453,6 +475,11 @@ export function OrdersBoard({
               </>
             ) : tab === "new" ? (
               <>
+                {oldToCall > 0 && (
+                  <div data-testid="old-to-call" style={{ color: "rgba(255,255,255,0.6)", fontSize: 12.5, background: "rgba(255,255,255,0.04)", border: "0.5px solid rgba(255,255,255,0.12)", borderRadius: 8, padding: "7px 12px" }}>
+                    Стари за обаждане (преди авто-потвърждението): <b style={{ color: "#fff" }}>{oldToCall}</b>
+                  </div>
+                )}
                 <SectionHeader label={`Нови · за първо обаждане (${fresh.length})`} />
                 {fresh.length === 0
                   ? <Empty text="Няма нови поръчки за първо обаждане." />

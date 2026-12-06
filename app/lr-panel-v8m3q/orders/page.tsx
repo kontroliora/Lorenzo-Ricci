@@ -27,7 +27,7 @@ import { econtPickupFacts } from "@/lib/pickup-facts";
 import { pickupInfoOf } from "@/lib/partner/pickup";
 import { labelMode } from "@/lib/econt-shipping";
 import { getRiskMap } from "@/lib/customer-risk";
-import { nekorektenConfigured } from "@/lib/nekorekten";
+import { nekorektenConfigured, autoConfirmStartIso } from "@/lib/nekorekten";
 import { adminDb } from "@/lib/supabase/admin-db";
 import type { CustomerRisk } from "@/lib/customer-risk-shared";
 
@@ -162,7 +162,7 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
       <AdminNav role={role} />
 
       {/* Summary counters + filterable list */}
-      <OrdersBoard orders={orders} histories={histories} log={log} nowMs={nowMs} query={query} carts={carts} stuck={stuck} stripeKey={stripeKey} role={role} staffGroup={staff} ship={ship} labelsMode={labelMode()} risk={risk} extConfigured={nekorektenConfigured()} initialQuery={initialQuery} loadedSince={loadedSince} />
+      <OrdersBoard orders={orders} histories={histories} log={log} nowMs={nowMs} query={query} carts={carts} stuck={stuck} stripeKey={stripeKey} role={role} staffGroup={staff} ship={ship} labelsMode={labelMode()} risk={risk} extConfigured={nekorektenConfigured()} autoStart={autoConfirmStartIso()} initialQuery={initialQuery} loadedSince={loadedSince} />
     </div>
   );
 }

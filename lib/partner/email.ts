@@ -1,5 +1,7 @@
 // mail-policy: internal
 import { Resend } from "resend";
+import { callLineOf } from "@/lib/auto-confirm";
+import { staffCallBoxHtml } from "@/lib/auto-confirm-rules";
 import { EMAIL_IVORY, EMAIL_NAVY, emailHead, emailHeaderRow, goldButton } from "../email-layout";
 import { SITE_ORIGIN } from "../meta-capi";
 import { sendTelegram } from "../telegram";
@@ -67,7 +69,7 @@ export function buildPartnerOrderEmail(v: PartnerOrderView, url: string = partne
   <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">${emailHeaderRow(600)}</table>
   <div style="padding:8px 20px 24px">
    ${v.duplicate ? `<div style="background:#fdecec;border:2px solid #b42318;color:#7a1410;padding:14px 18px;font-size:15px;font-weight:700;margin-bottom:10px">⚠ ДУБЛИРАЩА ПОРЪЧКА<br><span style="font-weight:400;font-size:14px">${esc(partnerDuplicateText(v.duplicate))}</span></div>` : ""}
-   ${badge}${mixedNote}
+   ${badge}${v.callLine ? staffCallBoxHtml(v.callLine) : ""}${mixedNote}
    <p style="margin:18px 0 6px;font-size:13px;color:#6b6456">Поръчка <strong style="color:${EMAIL_NAVY}">#${esc(v.ref)}</strong> · ${esc(fmtDate(v.createdAt))}</p>
    <table style="width:100%;border-collapse:collapse;font-size:15px;margin:8px 0 20px">
     ${row("Клиент", esc(v.name || "-"), true)}
@@ -155,6 +157,7 @@ export async function notifyPartnerOnce(ref: string, opts: { to?: string[] } = {
     if (!claim.data?.length) return "already-sent";
 
     const v = partnerView(r, undefined, await duplicateOf(ref));
+    v.callLine = await callLineOf(sb, ref).catch(() => null);
     try {
       await sendWithRetry({ to, subject: partnerSubject(v), html: buildPartnerOrderEmail(v, await deividOrderUrl(v.ref, !!v.mixed, partnerOrderUrl(v.ref))) });
       return "sent";

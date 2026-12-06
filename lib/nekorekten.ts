@@ -2,6 +2,14 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { fetch as undiciFetch, ProxyAgent, type Dispatcher } from "undici";
 import { normPhone } from "./customer-risk-shared";
+import { DEFAULT_AUTO_CONFIRM_START } from "./auto-confirm-rules";
+
+/** AUTO_CONFIRM_START (env) as ISO, default 07.12.2026 00:00 Sofia. */
+export function autoConfirmStartIso(): string {
+  const v = (process.env.AUTO_CONFIRM_START ?? "").trim();
+  const t = Date.parse(v || DEFAULT_AUTO_CONFIRM_START);
+  return new Date(Number.isFinite(t) ? t : Date.parse(DEFAULT_AUTO_CONFIRM_START)).toISOString();
+}
 
 // Nekorekten.com API (official doc: https://nekorekten.com/bg/api/doc, read 27.11.2026). Only the two documented calls are used:
 //   GET  https://api.nekorekten.com/api/v1/reports?phone=&email=&searchMode=one-of   -> { items: [...], count, ... }
@@ -70,14 +78,14 @@ function errorText(status: number, body: unknown): string {
   return [kind === "other" ? why[status] ?? FAIL_LABEL.other : FAIL_LABEL[kind], `HTTP ${status}`, msg].filter(Boolean).join(" · ").slice(0, 300);
 }
 
-async function call(method: "GET" | "POST", path: string, body?: unknown): Promise<{ ok: true; json: Record<string, unknown> } | { ok: false; error: string }> {
+async function call(method: "GET" | "POST", path: string, body?: unknown, timeoutMs = TIMEOUT_MS): Promise<{ ok: true; json: Record<string, unknown> } | { ok: false; error: string }> {
   const key = apiKey();
   if (!key) return { ok: false, error: "NEKOREKTEN_API_KEY не е зададен" };
   try {
     const r = await proxiedFetch(BASE + path, {
       method,
       headers: { "Api-Key": key, Accept: "application/json", ...(body ? { "Content-Type": "application/json" } : {}) },
-      body: body ? JSON.stringify(body) : undefined,
+      body: body ? JSON.stringify(body) : undefined, timeoutMs,
     });
     const json = await r.json().catch(() => null);
     if (!r.ok) return { ok: false, error: errorText(r.status, json) };
@@ -85,17 +93,17 @@ async function call(method: "GET" | "POST", path: string, body?: unknown): Promi
     return { ok: true, json: json as Record<string, unknown> };
   } catch (e) {
     const name = e instanceof Error ? e.name : "";
-    const detail = name === "TimeoutError" || name === "AbortError" ? `няма отговор за ${TIMEOUT_MS / 1000} s` : `мрежова грешка: ${e instanceof Error ? e.message : String(e)}`;
+    const detail = name === "TimeoutError" || name === "AbortError" ? `няма отговор за ${timeoutMs / 1000} s` : `мрежова грешка: ${e instanceof Error ? e.message : String(e)}`;
     return { ok: false, error: `${FAIL_LABEL.down} · ${detail}`.slice(0, 300) };
   }
 }
 
 /** Search the reports about this phone (and e-mail, either one matching). */
-export async function searchReports(phoneNorm: string, email?: string | null): Promise<{ ok: true; count: number; json: Record<string, unknown> } | { ok: false; error: string }> {
+export async function searchReports(phoneNorm: string, email?: string | null, timeoutMs = TIMEOUT_MS): Promise<{ ok: true; count: number; json: Record<string, unknown> } | { ok: false; error: string }> {
   const q = new URLSearchParams({ phone: apiPhone(phoneNorm), itemsPerPage: "20" });
   const mail = String(email ?? "").trim().toLowerCase();
   if (mail && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(mail)) { q.set("email", mail); q.set("searchMode", "one-of"); }
-  const r = await call("GET", `/api/v1/reports?${q}`);
+  const r = await call("GET", `/api/v1/reports?${q}`, undefined, timeoutMs);
   if (!r.ok) return r;
   const items = Array.isArray(r.json.items) ? r.json.items : [];
   const count = Number.isFinite(Number(r.json.count)) ? Number(r.json.count) : items.length;
@@ -114,8 +122,8 @@ export async function createReport(p: ReportPayload): Promise<{ ok: true; json: 
  * (no request), and a failure is not retried for 30 min. Never throws: a dead API only writes last_error.
  */
 export async function checkCustomer(
-  sb: SupabaseClient, phone: unknown, email?: string | null, opts: { force?: boolean } = {},
-): Promise<{ status: "cached" | "checked" | "failed" | "skipped"; count?: number; error?: string }> {
+  sb: SupabaseClient, phone: unknown, email?: string | null, opts: { force?: boolean; timeoutMs?: number; retryFailed?: boolean } = {},
+): Promise<{ status: "cached" | "checked" | "failed" | "skipped"; count?: number; error?: string; checkedAt?: string }> {
   const norm = normPhone(phone);
   if (!norm) return { status: "skipped", error: "няма телефон" };
   if (!nekorektenConfigured()) return { status: "skipped", error: "NEKOREKTEN_API_KEY не е зададен" };
@@ -123,10 +131,10 @@ export async function checkCustomer(
     const { data: prev } = await sb.from("external_risk_checks").select("reports_count, checked_at, last_error_at").eq("phone", norm).eq("source", SOURCE).maybeSingle();
     const p = prev as { reports_count: number | null; checked_at: string | null; last_error_at: string | null } | null;
     if (!opts.force && p) {
-      if (p.checked_at && Date.now() - Date.parse(p.checked_at) < CACHE_DAYS * 86_400_000) return { status: "cached", count: p.reports_count ?? 0 };
-      if (p.last_error_at && Date.now() - Date.parse(p.last_error_at) < ERROR_BACKOFF_MS) return { status: "skipped", error: "скорошна грешка" };
+      if (p.checked_at && Date.now() - Date.parse(p.checked_at) < CACHE_DAYS * 86_400_000) return { status: "cached", count: p.reports_count ?? 0, checkedAt: p.checked_at };
+      if (!opts.retryFailed && p.last_error_at && Date.now() - Date.parse(p.last_error_at) < ERROR_BACKOFF_MS) return { status: "skipped", error: "скорошна грешка" };
     }
-    const r = await searchReports(norm, email);
+    const r = await searchReports(norm, email, opts.timeoutMs);
     const now = new Date().toISOString();
     if (!r.ok) {
       console.error("[nekorekten] check failed:", r.error);
@@ -139,7 +147,7 @@ export async function checkCustomer(
       { onConflict: "phone,source" },
     );
     if (up.error) console.error("[nekorekten] cache write failed:", up.error.message);
-    return { status: "checked", count: r.count };
+    return { status: "checked", count: r.count, checkedAt: now };
   } catch (e) {
     const error = e instanceof Error ? e.message : String(e);
     console.error("[nekorekten] check crashed:", error);
@@ -164,6 +172,16 @@ export async function searchQuota(): Promise<{ used: number; limit: number; plan
 
 const QUOTA_RESERVE = 5;   // left for "Провери отново" by hand
 
+/**
+ * One quota for both (owner 07.12.2026): the check at every NEW order goes first. The call-list cron leaves room for the new orders
+ * still to come today - ~3 per hour until midnight UTC (their day; ~46 COD orders a day) - plus the hand reserve.
+ */
+export function reserveForNewOrders(now = Date.now()): number {
+  const d = new Date(now);
+  const hoursLeft = 24 - d.getUTCHours() - d.getUTCMinutes() / 60;
+  return QUOTA_RESERVE + Math.ceil(hoursLeft * 3);
+}
+
 export type CallListRun = {
   waiting: number; checked: number; reported: number; failed: number; stopped?: string;
   quota?: { used: number; limit: number } | null;
@@ -174,7 +192,8 @@ export async function checkCallList(sb: SupabaseClient, opts: { max?: number; ga
   const out: CallListRun = { waiting: 0, checked: 0, reported: 0, failed: 0 };
   if (!nekorektenConfigured()) return { ...out, stopped: "NEKOREKTEN_API_KEY не е зададен" };
 
-  const { data, error } = await sb.from("orders").select("phone, email, created_at").eq("status", "new").order("created_at", { ascending: false }).limit(1000);
+  // Orders from AUTO_CONFIRM_START on are checked by the auto-confirm flow (lib/auto-confirm.ts), first and with priority.
+  const { data, error } = await sb.from("orders").select("phone, email, created_at").eq("status", "new").lt("created_at", autoConfirmStartIso()).order("created_at", { ascending: false }).limit(1000);
   if (error) throw new Error(error.message);
   const byPhone = new Map<string, { phone: string; email: string | null }>();   // newest order first
   for (const o of (data ?? []) as { phone: string | null; email: string | null }[]) {
@@ -196,7 +215,7 @@ export async function checkCallList(sb: SupabaseClient, opts: { max?: number; ga
   const q = await searchQuota();
   out.quota = q ? { used: q.used, limit: q.limit } : null;
   if (!q) return { ...out, stopped: "лимитът не може да се прочете" };
-  const n = Math.min(max, todo.length, Math.max(0, q.limit - q.used - QUOTA_RESERVE));
+  const n = Math.min(max, todo.length, Math.max(0, q.limit - q.used - reserveForNewOrders()));
   if (n === 0) return { ...out, stopped: "дневният лимит е изчерпан" };
 
   for (let i = 0; i < n; i++) {

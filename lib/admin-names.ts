@@ -50,6 +50,7 @@ export function actionText(r: LogLike): string {
   if (o === "партньор") return `(партньор) ${n}`;
   if (o === "некоректен") return `Некоректен клиент: ${n}`.slice(0, 160);
   if (o === "nekorekten") return "Докладван в Nekorekten.com";
+  if (o === "авто-потвърждение") return `Авто-потвърждение: ${n}`.slice(0, 200);
   if (o.startsWith("редакция · ")) return `Редакция ${o.slice("редакция · ".length)}: ${n}`.slice(0, 300);
   return STATUS_WORD[n] ?? n;
 }
@@ -60,10 +61,11 @@ export function actionText(r: LogLike): string {
 export const EMAIL_CONFIRM_TEXT = "Потвърдена от клиента през имейл";
 export const isEmailConfirm = (r: Pick<LogLike, "old_status" | "new_status">) => r.old_status === "имейл" && r.new_status === "потвърдена (имейл)";
 export function collapseEmailConfirm<T extends LogLike>(rows: T[]): T[] {
-  const at = rows.filter(isEmailConfirm).map((r) => Date.parse(r.changed_at));
+  // the automatic confirmation (lib/auto-confirm.ts) writes its own "авто-потвърждение" row: its twin trigger row goes the same way
+  const at = rows.filter((r) => isEmailConfirm(r) || (r.old_status === "авто-потвърждение" && /^потвърдена автоматично/.test(r.new_status ?? ""))).map((r) => Date.parse(r.changed_at));
   if (!at.length) return rows;
   return rows.filter((r) => !(r.old_status === "new" && r.new_status === "confirmed" && !r.changed_by_email
-    && at.some((t) => Math.abs(t - Date.parse(r.changed_at)) < 10_000)));
+    && at.some((t) => Math.abs(t - Date.parse(r.changed_at)) < 60_000)));
 }
 
 /** "Отказва – Давид, 27.11 14:32"; the e-mail confirmation: "Потвърдена от клиента през имейл, 28.11 14:54" (no "who"). */

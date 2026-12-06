@@ -156,7 +156,8 @@ function OrderCard({ o, highlight, onSaved, onToast, preview }: { o: PartnerOrde
                 {o.risk?.level === "bad" && <p className="text-[12px] mt-0.5 text-red-700">{o.risk.reason}</p>}
               </div>
             )}
-            {o.history?.length ? (() => { const h = o.history[o.history.length - 1]; return <p className="text-[12px] text-[#6b6456] mt-0.5">↻ {h.text}{h.who ? ` – ${h.who},` : " ·"} {when(h.at)}</p>; })() : null}
+            {o.autoWait && <p className="text-[12px] mt-0.5 text-green-800 font-semibold">⏳ Чака авто-потвърждение – не звъни</p>}
+                        {o.history?.length ? (() => { const h = o.history[o.history.length - 1]; return <p className="text-[12px] text-[#6b6456] mt-0.5">↻ {h.text}{h.who ? ` – ${h.who},` : " ·"} {when(h.at)}</p>; })() : null}
           </div>
           <span title="Статус на поръчката (магазин)" className={`shrink-0 text-[11px] font-bold uppercase tracking-wide px-2 py-1 rounded ${REAL_CLS[o.real.key]}`}>{o.real.label}</span>
         </div>

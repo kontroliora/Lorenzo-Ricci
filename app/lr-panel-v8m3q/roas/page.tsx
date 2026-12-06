@@ -7,6 +7,9 @@ import { computeRoas } from "@/lib/roas";
 import { RoasBoard } from "./RoasBoard";
 import { MetaAdsBlock } from "./MetaAdsBlock";
 import { getAdPerformance } from "../marketing-actions";
+import { autoConfirmReport } from "@/lib/auto-confirm-report";
+import { supabaseAdmin } from "@/lib/supabase-admin";
+import { AutoConfirmReport } from "./AutoConfirmReport";
 
 export const dynamic = "force-dynamic";
 
@@ -20,7 +23,10 @@ export default async function RoasPage() {
   const start = new Date(end);
   start.setDate(start.getDate() - 29);
   start.setHours(0, 0, 0, 0);
-  const [initial, ads] = await Promise.all([computeRoas(start.toISOString(), end.toISOString()), getAdPerformance("7d", "all").catch(() => null)]);
+  const [initial, ads, autoReport] = await Promise.all([
+    computeRoas(start.toISOString(), end.toISOString()), getAdPerformance("7d", "all").catch(() => null),
+    autoConfirmReport(supabaseAdmin()).catch((e) => { console.error("[auto-report]", e); return null; }),   // owner-only page (isOwner above)
+  ]);
 
   return (
     <div className="min-h-screen bg-[#0a0e1f] text-white">
@@ -41,6 +47,7 @@ export default async function RoasPage() {
       {initial
         ? <RoasBoard initial={initial} metaAds={<MetaAdsBlock initial={ads} initialPeriod="7d" />} />
         : <p className="text-white/40 text-sm text-center py-20">Няма достъп.</p>}
+      {initial && <div className="max-w-5xl mx-auto px-6 pb-10"><AutoConfirmReport data={autoReport} /></div>}
     </div>
   );
 }

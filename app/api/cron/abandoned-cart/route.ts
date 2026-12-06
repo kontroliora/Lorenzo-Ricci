@@ -9,7 +9,7 @@ import { getSuppressedEmails } from "@/lib/marketing-suppression";
 import { getProductBySlug } from "@/lib/products";
 import { getPriceOverrides, applyOverride } from "@/lib/price-overrides";
 import { repriceBgRecovery, repriceRoRecovery } from "@/lib/recovery-reprice";
-import { convertCartsOfCustomersWhoOrdered } from "@/lib/abandoned-carts-server";
+import { convertCartsOfCustomersWhoOrdered, orderedSinceCart } from "@/lib/abandoned-carts-server";
 import type { SessionContact } from "@/lib/abandoned-carts";
 
 // mail-policy: abandoned_cart
@@ -123,6 +123,12 @@ export async function GET(req: NextRequest) {
     const live = ro ? repriceRoRecovery(session.items, findProduct) : repriceBgRecovery(session.items, findProduct);
     if (!live) {
       console.log(`[AbandonedCart] Nothing orderable left in ${session.session_id}`);
+      continue;
+    }
+    // ordered in the meantime (seconds since the batch check)? -> no e-mail, the cart is converted
+    if (await orderedSinceCart(session as unknown as SessionContact)) {
+      await supabase.from("cart_sessions").update({ status: "converted", converted_at: new Date().toISOString() }).eq("session_id", session.session_id).eq("status", "pending");
+      console.log(`[AbandonedCart] Ordered just now, not sent ${session.session_id}`);
       continue;
     }
     try {

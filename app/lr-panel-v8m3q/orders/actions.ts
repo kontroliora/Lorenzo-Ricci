@@ -32,6 +32,9 @@ import { lockCheck, CHANGED_JUST_NOW } from "@/lib/order-conflict";
 import { buildCustomerEmail, customerSubjects, sendCustomerEmail } from "@/lib/order-notify";
 import { langOf, mayEmail } from "@/lib/mail-policy";
 import { fakeReasonText, fakeLogStatus } from "@/lib/fake-reason";
+import { stopAutoConfirm } from "@/lib/auto-confirm";
+import { whoName } from "@/lib/admin-names";
+import { snapshot, refundedBlock, cancelledBlock, roUnpaidBlock, notifyRo, confirmOrderCore, type Snap } from "@/lib/order-confirm";
 
 const ORDERS_PATH = "/lr-panel-v8m3q/orders";
 
@@ -142,64 +145,17 @@ async function cancelParcelsOf(supabase: SupabaseClient, ids: number[]): Promise
 // ── Romanian orders share this board with the Bulgarian ones. Every action that changes a Romanian order also sends the customer a
 // Romanian e-mail (lib/ro/panel-mail.ts), but only when the order really moves into that state (a repeated click mails nobody) and
 // never for a Bulgarian order. A mail problem never undoes the status change: it is returned as a warning text for the card. ─────
-type Snap = {
-  id: number; status: string; items: OrderItem[]; ship_country: string | null; order_ref: string | null; total?: number | null;
-  payment_method?: string | null; payment_status?: string | null; stripe_payment_intent?: string | null; stripe_session_id?: string | null;
-  created_at?: string | null;
-};
-
-async function snapshot(supabase: SupabaseClient, ids: number[]): Promise<Snap[]> {
-  if (!ids.length) return [];
-  const { data } = await supabase.from("orders").select("*").in("id", ids); // * : the payment columns exist only after stripe_payments.sql
-  return (data ?? []) as Snap[];
-}
-
-// A card payment that was refunded in Stripe: the order must not be confirmed or shipped (the webhook already cancels an
-// unshipped one; this stops a stale screen). Never blocks on a read problem.
-function refundedBlock(snaps: Snap[]): string | null {
-  const bad = snaps.filter((o) => o.payment_status === "refunded");
-  return bad.length ? `Плащането е върнато в Stripe (${bad.map((o) => o.order_ref).join(", ")}): поръчката не може да се потвърди или изпрати.` : null;
-}
-
-// A cancelled order never goes out (owner, 01.12.2026): no "shipped", no tracking number. (The Econt label itself is refused in
-// lib/econt-shipping-core.ts labelBlockReason; a parcel in shipParcel.) Undo the cancel first if it really must go.
-function cancelledBlock(snaps: Snap[]): string | null {
-  const bad = snaps.filter((o) => o.status === "cancelled");
-  return bad.length ? `СТОП: поръчка ${bad.map((o) => o.order_ref ?? `#${o.id}`).join(", ")} е ОТКАЗАНА: не се изпраща.` : null;
-}
-
-// Romania is card only (25.10.2026): a Romanian order goes to "За изпълнение" or out to the courier ONLY with a succeeded card
-// payment (Stripe). An unpaid one (an old ramburs order, or a card order whose payment never arrived) is refused here.
-function roUnpaidBlock(snaps: Snap[]): string | null {
-  const bad = snaps.filter((o) => isRoOrder(o) && !hasCardMoney(o));
-  return bad.length ? `СТОП: румънска поръчка ${bad.map((o) => o.order_ref ?? `#${o.id}`).join(", ")} е НЕПЛАТЕНА (няма успешно плащане с карта). Не потвърждавай и не изпращай.` : null;
-}
-
-async function notifyRo(
-  supabase: SupabaseClient, before: Snap[], alreadyThere: (status: string) => boolean, mail: RoPanelMail,
-): Promise<string | null> {
-  const warnings: string[] = [];
-  for (const o of before) {
-    if (!isRoOrder(o) || alreadyThere(o.status)) continue;   // a Bulgarian order, or it was in this state already: no e-mail
-    const w = await sendRoPanelMail(supabase, o.id, mail);
-    if (w) warnings.push(before.length > 1 ? `${o.order_ref ?? o.id}: ${w}` : w);
-  }
-  return warnings.length ? warnings.join(" ") : null;
-}
-
 // Потвърждава / big ПОТВЪРДИ button → confirmed (stock stays reserved).
 export async function confirmOrder(id: number, expected?: string | null): Promise<string | null> {
   { const denied = await fulfillmentBlock([id]); if (denied) return denied; }
   const supabase = await adminDb();
   const lock = await guard(id, expected);
   if (lock.conflict) return lock.conflict;
-  const before = await snapshot(supabase, [id]);
-  const blocked = cancelledBlock(before) ?? refundedBlock(before) ?? roUnpaidBlock(before);
-  if (blocked) return blocked;
-  const err = await patchOrder(id, { status: "confirmed", call_state: "confirmed" }, lock.token);
-  if (err) return err;
-  autoLabels(supabase, [id]);
-  return notifyRo(supabase, before, (st) => st === "confirmed", { kind: "order_confirmed" });
+  // The SAME function the automatic confirmation uses (lib/order-confirm.ts, lib/auto-confirm.ts): blocks, the conditional write,
+  // the Econt label with every rule (lib/econt-shipping.ts), the Romanian e-mail.
+  const r = await confirmOrderCore(supabase, id, { token: lock.token, labels: "after" });
+  if (r.wrote) revalidatePath(ORDERS_PATH);
+  return r.error ?? r.warning;
 }
 
 // Отказва → cancelled, with a structured reason so an ACTIVE refusal (lost sale)
@@ -291,6 +247,24 @@ async function autoConfirmRequest(supabase: SupabaseClient, id: number): Promise
 
 // „Не вдига" → never locks. Atomic server-side increment (no race on rapid
 // presses); the audit trigger logs each attempt with the exact time + who.
+// "Спри авто" (owner 07.12.2026): the order stops waiting for the automatic confirmation and goes into the call list at once
+// (Коко / Деивид too, on their own orders - fulfillmentBlock). History row with the admin's name.
+export async function stopAutoConfirmAction(id: number): Promise<string | null> {
+  { const denied = await fulfillmentBlock([id]); if (denied) return denied; }
+  const me = await getAdminSession();
+  if (!me) return "Нямате достъп (влезте отново в панела).";
+  const supabase = await adminDb();
+  const err = await stopAutoConfirm(supabase, id, whoName(me.email ?? null));
+  if (err) return err;
+  const { count } = await supabase.from("order_status_log").select("order_id", { count: "exact", head: true }).eq("order_id", id);
+  await supabase.from("order_status_log").insert({
+    order_id: id, old_status: "авто-потвърждение", new_status: "спряно ръчно - за обаждане",
+    changed_by: me.userId ?? null, changed_by_email: me.email ?? null, change_number: (count ?? 0) + 1,
+  });
+  revalidatePath(ORDERS_PATH);
+  return null;
+}
+
 export async function markNoAnswer(id: number, expected?: string | null): Promise<string | null> {
   { const denied = await fulfillmentBlock([id]); if (denied) return denied; }
   { const lock = await guard(id, expected); if (lock.conflict) return lock.conflict; }

@@ -3,7 +3,7 @@ import { ATTR_COOKIE, attributionFromCookie } from "@/lib/attribution";
 import { isValidFullName, FULL_NAME_ERROR_BG } from "@/lib/full-name";
 import { isValidPhoneBg, PHONE_ERROR_BG } from "@/lib/phone-bg";
 import { insertOrderResilient } from "@/lib/order-insert";
-import { checkCustomer } from "@/lib/nekorekten";
+import { evaluateNewOrder } from "@/lib/auto-confirm";
 import { langOf, mayEmail } from "@/lib/mail-policy";
 import { supabase } from "@/lib/supabase";
 import { buildAdminEmail, buildCustomerEmail, customerSubjects, sendAdminEmail, NEW_ORDER_RECIPIENTS, sendCustomerEmail, sendCapiPurchase, type CapiContext } from "@/lib/order-notify";
@@ -441,6 +441,8 @@ export async function POST(req: NextRequest) {
         },
       });
       if (!started.ok) return cardUnavailable();
+      // Авто-потвърждение (07.12.2026): a card order is confirmed by its payment - only the Nekorekten result is stored on it.
+      after(() => evaluateNewOrder(supabaseAdmin(), orderRef).then(() => undefined, () => undefined));
       return NextResponse.json({ success: true, paymentMethod: "card", orderRef, checkoutUrl: started.url }, { status: 200 });
     }
 
@@ -528,14 +530,17 @@ export async function POST(req: NextRequest) {
     // Partner e-mail (women's jewellery only, lib/partner/email.ts): right after the order is SAVED, at most once; after the
     // response, so the customer never waits for it.
     const savedRef = String(order.orderRef ?? "");
-    after(() => notifyPartnerOnce(savedRef));
-    // Коко's e-mail (lib/koko/email.ts): orders with at least one non-women's-jewellery line; same moment, never blocks the order.
-    after(() => notifyKoko(savedRef).then(() => undefined));
+    // Авто-потвърждение (owner 07.12.2026, lib/auto-confirm.ts): Nekorekten.com (5 s) + every condition -> 'pending' (confirmed by the
+    // cron after AUTO_CONFIRM_DELAY_MIN) or 'skipped' (the call list, with the reason). after(): Vercel keeps the function alive for it.
+    // The e-mails to Деивид / Коко go right AFTER it, so they say "Авто – не звъни" or "Звънни – причина"; they go even if it fails.
+    // (Коко's e-mail, lib/koko/email.ts: orders with at least one non-women's-jewellery line; never blocks the order.)
+    after(async () => {
+      await evaluateNewOrder(supabaseAdmin(), savedRef).catch((e) => console.error("[auto-confirm] new order:", e));
+      await Promise.allSettled([notifyPartnerOnce(savedRef), notifyKoko(savedRef)]);
+    });
     // Repeat order (same e-mail / phone / name+address within 72 h): tell the team right away (Telegram, else e-mail).
     after(() => notifyDuplicateOrder(savedRef));
-    // Некоректни клиенти: ask Nekorekten.com about this phone (+ e-mail) AFTER the response - never slows the checkout; cached 7 days,
-    // a dead API only writes last_error (lib/nekorekten.ts). Skipped silently while NEKOREKTEN_API_KEY is not set.
-    after(() => checkCustomer(supabaseAdmin(), orderRow.phone, orderRow.email as string | null).then(() => undefined, () => undefined));
+    // (Некоректни клиенти: the Nekorekten.com check of this phone is part of evaluateNewOrder above.)
 
     // 4. Mark cart session as converted (best-effort). Uses the service key -
     //    anon can't UPDATE cart_sessions under RLS, so this silently no-op'd

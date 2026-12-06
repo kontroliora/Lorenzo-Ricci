@@ -12,6 +12,8 @@
 // ONCE per order: the claim on orders.koko_email_sent_at (supabase/order_shipments.sql) before sending; before that column exists
 // it is sent without the claim, as it always was (the callers fire once per order).
 import { EMAIL_IVORY, EMAIL_NAVY, emailHead, emailHeaderRow, goldButton } from "../email-layout";
+import { callLineOf } from "@/lib/auto-confirm";
+import { staffCallBoxHtml } from "@/lib/auto-confirm-rules";
 import { SITE_ORIGIN } from "../meta-capi";
 import { supabaseAdmin } from "../supabase-admin";
 import { hasMainLines } from "../fulfillment-filter";
@@ -69,7 +71,7 @@ export function buildKokoOrderEmail(v: PartnerOrderView): string {
  <div style="max-width:600px;margin:0 auto;background:#ffffff;overflow:hidden">
   <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">${emailHeaderRow(600)}</table>
   <div style="padding:8px 20px 24px">
-   ${badge}
+   ${badge}${v.callLine ? staffCallBoxHtml(v.callLine) : ""}
    ${v.mixed ? `<div data-testid="koko-mixed" style="background:#fff8e6;border:1px solid #e8c37a;color:#6b4a00;padding:10px 14px;font-size:15px;margin-top:8px">${esc(v.mixed)}</div>` : ""}
    <p style="margin:18px 0 6px;font-size:13px;color:#6b6456">Поръчка <strong style="color:${EMAIL_NAVY}">${esc(v.ref)}</strong> · ${esc(fmtDate(v.createdAt))}</p>
    <table style="width:100%;border-collapse:collapse;font-size:15px;margin:8px 0 20px">
@@ -118,6 +120,7 @@ export async function notifyKoko(ref: string, opts: { to?: string[] } = {}): Pro
       if (!claim.data?.length) return "already-sent";
     }
     const v = kokoView(row as Row);
+    v.callLine = await callLineOf(sb, ref).catch(() => null);
     try {
       await sendWithRetry({ to, subject: kokoSubject(v), html: buildKokoOrderEmail(v) });
     } catch (e) {

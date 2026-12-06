@@ -64,3 +64,19 @@ export async function convertCartsOfCustomersWhoOrdered(sessions: SessionContact
   }
   return hit;
 }
+
+/**
+ * The same rule for ONE cart, read right before its e-mail goes out (owner 07.12.2026): closes the gap between the batch check above
+ * and the send (an order placed in those seconds - auto-confirmed, waiting or called, any status). Orders since the cart's start - 48 h,
+ * by e-mail or phone. A read error counts as "ordered" (no e-mail: the safe side).
+ */
+export async function orderedSinceCart(s: SessionContact): Promise<boolean> {
+  try {
+    const since = ordersNeededSince([s]);
+    let q = supabaseAdmin().from("orders").select("phone, email, created_at, status, payment_method, payment_status, stripe_payment_intent");
+    if (since !== null) q = q.gte("created_at", new Date(since).toISOString());
+    const { data, error } = await q.order("created_at", { ascending: false }).limit(1000);
+    if (error) return true;
+    return sessionsWithOrders([s], (data ?? []) as OrderRef[]).has(s.session_id);
+  } catch { return true; }
+}
