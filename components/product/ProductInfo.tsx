@@ -487,6 +487,8 @@ export function ProductInfo({ product, reviewCount = 0, reviewAvg, soldOut = [],
   // Clutch with its cardholder picked: "Добави 2 в количката – €299" (the cardholder is free, the price stays the clutch's).
   const ctaPairLabel = clutchGift && pickedGift ? `Добави 2 в количката – ${price.text}` : pairLabel;
   const goToBox2 = () => document.querySelector("[data-testid=box-second]")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  // "Остават само N бр." (<= 20), never on the women's collection (owner 07.12.2026: leave those as they are).
+  const retireText = inCollection ? null : retireLine(shownCount);
   const cta = (
     <>
     <button
@@ -658,12 +660,12 @@ export function ProductInfo({ product, reviewCount = 0, reviewAvg, soldOut = [],
             <PackageX aria-hidden className="h-3.5 w-3.5 shrink-0 text-ink-muted" strokeWidth={1.75} />
             <p className="font-sans text-[12.5px] leading-snug text-ink-muted">Изчерпан</p>
           </div>
-        ) : (retireLine(shownCount) !== null || shownViewers !== null) && (
+        ) : (retireText !== null || shownViewers !== null) && (
           <div data-testid="retire-line" className="mt-3 border border-[#B3121F]/20 bg-[#B3121F]/[0.035] px-3.5 py-2.5 flex flex-col gap-1.5">
-            {retireLine(shownCount) !== null && (
+            {retireText !== null && (
               <div className="flex items-center gap-2">
                 <Flame aria-hidden className="h-3.5 w-3.5 shrink-0 text-[#B3121F]" strokeWidth={1.75} />
-                <p className="font-sans text-[12.5px] leading-snug font-medium text-[#B3121F]">{retireLine(shownCount)}</p>
+                <p className="font-sans text-[12.5px] leading-snug font-medium text-[#B3121F]">{retireText}</p>
               </div>
             )}
             {shownViewers !== null && (
