@@ -61,7 +61,7 @@ function inTab(o: AdminOrder, tab: Tab | "all"): boolean {
 // --- Group same-customer NEW orders (visual only; DB rows stay separate) ---
 // Same normalized phone, and each order within 24h of the previous → one cluster.
 const DAY_MS = 24 * 3_600_000;
-function groupByCustomer(orders: AdminOrder[]): AdminOrder[][] {
+function groupByCustomer(orders: AdminOrder[], cmp?: (a: AdminOrder, b: AdminOrder) => number): AdminOrder[][] {
   const buckets = new Map<string, AdminOrder[]>();
   const noPhone: AdminOrder[][] = [];
   for (const o of orders) {
@@ -86,7 +86,9 @@ function groupByCustomer(orders: AdminOrder[]): AdminOrder[][] {
   }
   const all = [...groups, ...noPhone];
   const newest = (g: AdminOrder[]) => Math.max(...g.map((o) => new Date(o.created_at).getTime()));
-  all.sort((a, b) => newest(b) - newest(a)); // newest group first
+  // newest group first; with `cmp` (the call schedule, lib/call-plan.ts) by the group's most urgent order
+  const head = (g: AdminOrder[]) => [...g].sort(cmp!)[0];
+  all.sort(cmp ? (a, b) => cmp(head(a), head(b)) : (a, b) => newest(b) - newest(a));
   return all;
 }
 // Identical delivery destination? (courier + city + address, normalized)
@@ -514,7 +516,7 @@ export function OrdersBoard({
                 {late.length > 0 && (
                   <>
                     <SectionHeader label={`🔴 Закъснели · звънни сега (${late.length})`} color="#F09595" />
-                    {groupByCustomer(late).map(renderGroup)}
+                    {groupByCustomer(late, bySchedule).map(renderGroup)}
                   </>
                 )}
                 <SectionHeader label={`Нови · за първо обаждане (${fresh.length})`} />
@@ -525,7 +527,7 @@ export function OrdersBoard({
                 {recallWaiting.length > 0 && (
                   <>
                     <SectionHeader label={`⏳ Не вдига · следващо обаждане по-късно (${recallWaiting.length})`} color="rgba(250,199,117,0.6)" />
-                    {groupByCustomer(recallWaiting).map(renderGroup)}
+                    {groupByCustomer(recallWaiting, bySchedule).map(renderGroup)}
                   </>
                 )}
                 {/* abandoned carts to call, at the very bottom (owner 02.12.2026; also under "Още ▾ → Изоставени колички") */}
