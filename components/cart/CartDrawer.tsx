@@ -125,7 +125,7 @@ export function CartDrawer({ reviewStats }: { reviewStats?: ReviewStats | null }
     setGiftSoldOutMsg(null);   // another line (or unit) still without one: the block stays and asks for the next
   };
   const giftText = giftlessClutch
-    ? { title: giftSoldOutMsg ?? "Избери си подаръка – кардхолдър към клъча", sub: giftSoldOutMsg ? "Изберете друг – безплатно към клъча:" : "Към всеки клъч получавате кардхолдър от крокодилска кожа безплатно. Изберете го с едно докосване:", free: "Безплатно" }
+    ? { title: giftSoldOutMsg ?? "Избери си подаръка – портфейл за карти към клъча", sub: giftSoldOutMsg ? "Изберете друг – безплатно към клъча:" : "Към всеки клъч получавате портфейл за карти от крокодилска кожа безплатно. Изберете го с едно докосване:", free: "Безплатно" }
     : { title: "Избери си подаръка", sub: WATCH_GIFT_TEXT.reminderSub, free: WATCH_GIFT_TEXT.free };
   const startCheckout = goCheckout;
 

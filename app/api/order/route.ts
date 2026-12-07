@@ -260,7 +260,7 @@ export async function POST(req: NextRequest) {
         return isGiftClutch(slug) && !i.giftSlugs.every(isClutchGiftChoice);
       });
       if (badGift) {
-        return NextResponse.json({ success: false, code: "gift_not_allowed", error: "Безплатният кардхолдър се поръчва само заедно с клъч. Моля, презаредете страницата и опитайте отново." }, { status: 400 });
+        return NextResponse.json({ success: false, code: "gift_not_allowed", error: "Безплатният портфейл за карти се поръчва само заедно с клъч. Моля, презаредете страницата и опитайте отново." }, { status: 400 });
       }
       const reserveItems = lines
         .filter((i) => i.slug)
@@ -302,7 +302,7 @@ export async function POST(req: NextRequest) {
             success: false,
             code: "gift_sold_out",
             giftSoldOut: reservation.giftSoldOut,
-            error: `${giftDisplayName(g.giftSlug)}, който избрахте безплатно към клъч ${shortModelName(g.forSlug)}, току-що се изчерпа. Моля, изберете друг кардхолдър.`,
+            error: `${giftDisplayName(g.giftSlug)}, който избрахте безплатно към клъч ${shortModelName(g.forSlug)}, току-що се изчерпа. Моля, изберете друг портфейл за карти.`,
           }, { status: 409 });
         }
         if (!reservation.ok) {

@@ -10,7 +10,7 @@ import { LISTING_CARD_SIZES } from "@/lib/image-loader";
 export const metadata: Metadata = {
   title: "Кожени изделия",
   description:
-    "Lorenzo Ricci кожени изделия - портфейли и кардхолдъри от 100% крокодилска кожа Crocodylus Siamensis. CITES сертифициран произход. Ръчна изработка.",
+    "Lorenzo Ricci кожени изделия - портфейли за пари и за карти от 100% крокодилска кожа Crocodylus Siamensis. CITES сертифициран произход. Ръчна изработка.",
 };
 
 // Durable price overrides (supabase/product_price_overrides.sql, read via
@@ -78,7 +78,7 @@ export default async function LeatherGoodsPage() {
           <div className="flex items-center gap-5 mb-10">
             <div>
               <p className="section-tag mb-1">Колекция</p>
-              <h2 className="font-serif text-display-sm text-charcoal">Кардхолдъри</h2>
+              <h2 className="font-serif text-display-sm text-charcoal">Портфейли за карти</h2>
             </div>
             <div className="flex-1 h-px bg-border" />
           </div>

@@ -183,7 +183,7 @@ export function ProductCard({ product, priority = false, learnMore = false, size
           )}
           {hasGift && !isSoldOut && (
             <span className="bg-navy text-white font-sans text-[9px] font-medium tracking-[0.18em] uppercase px-2.5 py-1 whitespace-nowrap">
-              + Подарък кардхолдър
+              + Подарък портфейл за карти
             </span>
           )}
           {/* Watch + free cardholder (lib/watch-gift.ts): same red badge as the 1+1 */}

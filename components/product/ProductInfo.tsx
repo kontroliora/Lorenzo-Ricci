@@ -153,10 +153,10 @@ const FREE_PICKER_CARD_BG: FreePickerText = { ...FREE_PICKER_BG, title: "Изб�
 // Watch + free cardholder (lib/watch-gift.ts, owner 14.11.2026): the same two boxes - 1 the watch, 2 the cardholder gift. Nothing
 // pre-selected; until one is picked the buttons scroll to box 2 and a small link adds the watch alone (the cart reminds then).
 const TWO_BOX_WATCH_BG: TwoBoxText = {
-  ...TWO_BOX_BG, yours: "Изберете часовник", yoursShort: "Часовник", second: "Изберете кардхолдър", secondShort: "Кардхолдър –", free: "Подарък",
+  ...TWO_BOX_BG, yours: "Изберете часовник", yoursShort: "Часовник", second: "Изберете портфейл за карти", secondShort: "Портфейл за карти –", free: "Подарък",
 };
 const FREE_PICKER_WATCH_BG: FreePickerText = {
-  ...FREE_PICKER_BG, title: "Изберете кардхолдър – подарък:", groups: {}, free: "Подарък към часовника", chooseSecond: "Избери за подарък",
+  ...FREE_PICKER_BG, title: "Изберете портфейл за карти – подарък:", groups: {}, free: "Подарък към часовника", chooseSecond: "Избери за подарък",
   second: "Подарък:", freeShort: "Подарък", again: "",
 };
 const CHOOSE_LABEL_WATCH_BG = "↑ ИЗБЕРЕТЕ ПОДАРЪКА";
@@ -165,15 +165,15 @@ const ADD_WATCH_ONLY_BG = "или добави само часовника";
 // colour is pre-selected when in stock ("Съвпадащ цвят" above it), else the first one in stock. A tap on the selected one clears it:
 // the buttons then scroll to box 2 and a small link adds the clutch alone. None left: the clutch sells alone (CLUTCH_SOLO_BG).
 const TWO_BOX_CLUTCH_BG: TwoBoxText = {
-  ...TWO_BOX_BG, yours: "Изберете клъч", yoursShort: "Клъч", second: "Изберете кардхолдър", secondShort: "Кардхолдър –", free: "Безплатно",
+  ...TWO_BOX_BG, yours: "Изберете клъч", yoursShort: "Клъч", second: "Изберете портфейл за карти", secondShort: "Портфейл за карти –", free: "Безплатно",
 };
 const FREE_PICKER_CLUTCH_BG: FreePickerText = {
-  ...FREE_PICKER_BG, title: "Изберете кардхолдър – безплатно:", groups: {}, setLabel: "Съвпадащ цвят", free: "Безплатно към клъча",
-  chooseSecond: "Избери този кардхолдър", second: "Кардхолдър:", freeShort: "Безплатно", again: "",
+  ...FREE_PICKER_BG, title: "Изберете портфейл за карти – безплатно:", groups: {}, setLabel: "Съвпадащ цвят", free: "Безплатно към клъча",
+  chooseSecond: "Избери този портфейл за карти", second: "Портфейл за карти:", freeShort: "Безплатно", again: "",
 };
-const CHOOSE_LABEL_CLUTCH_BG = "↑ ИЗБЕРЕТЕ БЕЗПЛАТНИЯ КАРДХОЛДЪР";
+const CHOOSE_LABEL_CLUTCH_BG = "↑ ИЗБЕРЕТЕ БЕЗПЛАТНИЯ ПОРТФЕЙЛ ЗА КАРТИ";
 const ADD_CLUTCH_ONLY_BG = "или добави само клъча";
-const CLUTCH_SOLO_BG = "Безплатните кардхолдъри към клъча са изчерпани – в момента клъчът се продава самостоятелно, без кардхолдър.";
+const CLUTCH_SOLO_BG = "Безплатните портфейли за карти към клъча са изчерпани – в момента клъчът се продава самостоятелно, без портфейл за карти.";
 
 // Show the low-stock line only when AVAILABLE units are at or below PAGE_LOW_STOCK_MAX (lib/home-card-hints.ts).
 
@@ -599,7 +599,7 @@ export function ProductInfo({ product, reviewCount = 0, reviewAvg, soldOut = [],
       <p className="font-sans text-[10px] text-ink-muted tracking-widest uppercase">
         {product.category === "watches" ? "Часовници"
           : product.category === "wallets" ? "Портфейли"
-          : product.category === "cardholders" ? "Кардхолдъри"
+          : product.category === "cardholders" ? "Портфейли за карти"
           : product.category === "bags" ? "Чанти"
           : "Бижута"} / {product.name}
       </p>

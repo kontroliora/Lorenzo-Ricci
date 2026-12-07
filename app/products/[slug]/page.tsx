@@ -152,18 +152,18 @@ export default async function ProductPage({ params }: Props) {
     reviewPool = {
       reviews: categoryReviews,
       heading: categoryType === "cardholders"
-        ? "Ревюта за кардхолдъри Lorenzo Ricci"
+        ? "Ревюта за портфейли за карти Lorenzo Ricci"
         : categoryType === "clutches"
         ? "Ревюта за клъчове Lorenzo Ricci"
         : "Ревюта за портфейли Lorenzo Ricci",
       count: catSummary.count,
       avg: catSummary.avg,
       countLabel: categoryType === "cardholders"
-        ? "ревюта за кардхолдъри"
+        ? "ревюта за портфейли за карти"
         : categoryType === "clutches"
         ? "ревюта за клъчове"
         : "ревюта за портфейли",
-      productPrefix: categoryType === "cardholders" ? "за кардхолдър" : categoryType === "clutches" ? "за клъч" : "за портфейл",
+      productPrefix: categoryType === "cardholders" ? "за портфейл за карти" : categoryType === "clutches" ? "за клъч" : "за портфейл",
       productInfo: productInfoMap,
     };
   }
@@ -232,7 +232,7 @@ export default async function ProductPage({ params }: Props) {
           >
             {product.category === "watches" ? "Часовници" :
              product.category === "wallets" ? "Портфейли" :
-             product.category === "cardholders" ? "Кардхолдъри" :
+             product.category === "cardholders" ? "Портфейли за карти" :
              product.category === "bags" ? "Чанти" :
              "Бижута"}
           </Link>

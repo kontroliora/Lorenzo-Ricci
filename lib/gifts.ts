@@ -46,7 +46,7 @@ export function shortModelName(slug: string): string {
   return rest.charAt(0).toUpperCase() + rest.slice(1);
 }
 
-export const giftDisplayName = (giftSlug: string): string => `Кардхолдър ${shortModelName(giftSlug)}`;
+export const giftDisplayName = (giftSlug: string): string => `Портфейл за карти ${shortModelName(giftSlug)}`;
 
 /** How cart, checkout, e-mails and the panel name a clutch's free cardholder: "Кардхолдър Zaffiro (безплатно) към клъч Capri". */
 export const clutchGiftLabel = (clutchSlug: string, giftSlug: string): string =>
@@ -169,12 +169,12 @@ export function giftNotes(r: { gifts: GiftLine[]; missed: MissedGift[] }, forNam
     if (!g.swapped) continue;
     const wanted = g.wantedSlug ?? g.giftSlug;
     notes.push(
-      `Кардхолдър ${shortModelName(wanted)} вече не е наличен - към ${forName(g.clutchSlug)} получавате кардхолдър ${shortModelName(g.giftSlug)} като подарък.`,
+      `Портфейл за карти ${shortModelName(wanted)} вече не е наличен - към ${forName(g.clutchSlug)} получавате портфейл за карти ${shortModelName(g.giftSlug)} като подарък.`,
     );
   }
   for (const m of r.missed) {
     notes.push(
-      `Подаръкът към ${forName(m.clutchSlug)} (кардхолдър ${shortModelName(m.wantedSlug)}) вече не е наличен, затова поръчката е без него.`,
+      `Подаръкът към ${forName(m.clutchSlug)} (портфейл за карти ${shortModelName(m.wantedSlug)}) вече не е наличен, затова поръчката е без него.`,
     );
   }
   return notes;

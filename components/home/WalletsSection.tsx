@@ -28,18 +28,18 @@ const WALLETS: LeatherItem[] = [
 ];
 
 const CARDHOLDERS: LeatherItem[] = [
-  { id: "ambra",     slug: "cardholder-ambra",     name: 'Lorenzo Ricci "Ambra"',     sub: "Оранжев кардхолдър от крокодилска кожа", src: `/Products/wallets/Ambra/kardholder-ambra-oranjev-krokodiilska-kozha.webp` },
-  { id: "bianco",    slug: "cardholder-bianco",    name: 'Lorenzo Ricci "Bianco"',    sub: "Бял кардхолдър от крокодилска кожа",     src: `/Products/wallets/Bianco/kardholder-bianco-byal-krokodiilska-kozha.webp` },
-  { id: "valentina", slug: "cardholder-valentina", name: 'Lorenzo Ricci "Valentina"', sub: "Розов кардхолдър от крокодилска кожа",   src: `/Products/wallets/Valentina/kardholder-valentina-rozov-krokodiilska-kozha.webp` },
-  { id: "zaffiro",   slug: "cardholder-zaffiro",   name: 'Lorenzo Ricci "Zaffiro"',   sub: "Тъмносин кардхолдър от крокодилска кожа",src: `/Products/wallets/Zaffiro/kardholder-zaffiro-sinen-krokodiilska-kozha.webp` },
+  { id: "ambra",     slug: "cardholder-ambra",     name: 'Lorenzo Ricci "Ambra"',     sub: "Оранжев портфейл за карти от крокодилска кожа", src: `/Products/wallets/Ambra/kardholder-ambra-oranjev-krokodiilska-kozha.webp` },
+  { id: "bianco",    slug: "cardholder-bianco",    name: 'Lorenzo Ricci "Bianco"',    sub: "Бял портфейл за карти от крокодилска кожа",     src: `/Products/wallets/Bianco/kardholder-bianco-byal-krokodiilska-kozha.webp` },
+  { id: "valentina", slug: "cardholder-valentina", name: 'Lorenzo Ricci "Valentina"', sub: "Розов портфейл за карти от крокодилска кожа",   src: `/Products/wallets/Valentina/kardholder-valentina-rozov-krokodiilska-kozha.webp` },
+  { id: "zaffiro",   slug: "cardholder-zaffiro",   name: 'Lorenzo Ricci "Zaffiro"',   sub: "Тъмносин портфейл за карти от крокодилска кожа",src: `/Products/wallets/Zaffiro/kardholder-zaffiro-sinen-krokodiilska-kozha.webp` },
   // 2026-09-27 batch (counts in wallet_inventory_restock_2026-09-27.sql).
-  { id: "onice",     slug: "cardholder-onice",     name: 'Lorenzo Ricci "Onice"',     sub: "Черен кардхолдър от крокодилска кожа",      src: `/Products/wallets/Onice/kardholder-onice-cheren-krokodilska-kozha.webp` },
-  { id: "giada",     slug: "cardholder-giada",     name: 'Lorenzo Ricci "Giada"',     sub: "Тъмнозелен кардхолдър от крокодилска кожа", src: `/Products/wallets/Giada/kardholder-giada-zelen-krokodilska-kozha.webp` },
-  { id: "cremisi",   slug: "cardholder-cremisi",   name: 'Lorenzo Ricci "Cremisi"',   sub: "Червен кардхолдър от крокодилска кожа",     src: `/Products/wallets/Cremisi/kardholder-cremisi-cherven-krokodilska-kozha-v2.webp` },
-  { id: "perla",     slug: "cardholder-perla",     name: 'Lorenzo Ricci "Perla"',     sub: "Сив кардхолдър от крокодилска кожа",        src: `/Products/wallets/Perla/kardholder-perla-siv-krokodilska-kozha.webp` },
-  { id: "topazio",   slug: "cardholder-topazio",   name: 'Lorenzo Ricci "Topazio"',   sub: "Жълт кардхолдър от крокодилска кожа",       src: `/Products/wallets/Topazio/kardholder-topazio-zhalt-krokodilska-kozha.webp` },
-  { id: "marina",    slug: "cardholder-marina",    name: 'Lorenzo Ricci "Marina"',    sub: "Син кардхолдър от крокодилска кожа",        src: `/Products/wallets/Marina/kardholder-marina-sin-krokodilska-kozha.webp` },
-  { id: "panna",     slug: "cardholder-panna",     name: 'Lorenzo Ricci "Panna"',     sub: "Кремаво бял кардхолдър от крокодилска кожа", src: `/Products/wallets/Panna/kardholder-panna-kremavo-byal-krokodilska-kozha.webp` },
+  { id: "onice",     slug: "cardholder-onice",     name: 'Lorenzo Ricci "Onice"',     sub: "Черен портфейл за карти от крокодилска кожа",      src: `/Products/wallets/Onice/kardholder-onice-cheren-krokodilska-kozha.webp` },
+  { id: "giada",     slug: "cardholder-giada",     name: 'Lorenzo Ricci "Giada"',     sub: "Тъмнозелен портфейл за карти от крокодилска кожа", src: `/Products/wallets/Giada/kardholder-giada-zelen-krokodilska-kozha.webp` },
+  { id: "cremisi",   slug: "cardholder-cremisi",   name: 'Lorenzo Ricci "Cremisi"',   sub: "Червен портфейл за карти от крокодилска кожа",     src: `/Products/wallets/Cremisi/kardholder-cremisi-cherven-krokodilska-kozha-v2.webp` },
+  { id: "perla",     slug: "cardholder-perla",     name: 'Lorenzo Ricci "Perla"',     sub: "Сив портфейл за карти от крокодилска кожа",        src: `/Products/wallets/Perla/kardholder-perla-siv-krokodilska-kozha.webp` },
+  { id: "topazio",   slug: "cardholder-topazio",   name: 'Lorenzo Ricci "Topazio"',   sub: "Жълт портфейл за карти от крокодилска кожа",       src: `/Products/wallets/Topazio/kardholder-topazio-zhalt-krokodilska-kozha.webp` },
+  { id: "marina",    slug: "cardholder-marina",    name: 'Lorenzo Ricci "Marina"',    sub: "Син портфейл за карти от крокодилска кожа",        src: `/Products/wallets/Marina/kardholder-marina-sin-krokodilska-kozha.webp` },
+  { id: "panna",     slug: "cardholder-panna",     name: 'Lorenzo Ricci "Panna"',     sub: "Кремаво бял портфейл за карти от крокодилска кожа", src: `/Products/wallets/Panna/kardholder-panna-kremavo-byal-krokodilska-kozha.webp` },
 ];
 
 const CLUTCHES: LeatherItem[] = [
@@ -156,7 +156,7 @@ export function WalletsSection({ soldOut = [] }: { soldOut?: string[] }) {
     cardholders: (
         cardholders.length > 0 && <div className="mb-8 sm:mb-16">
           <div className="flex items-center gap-4 mb-3 sm:mb-5">
-            <p className="font-sans text-[10px] tracking-[0.28em] uppercase text-ink-faint">Кардхолдъри</p>
+            <p className="font-sans text-[10px] tracking-[0.28em] uppercase text-ink-faint">Портфейли за карти</p>
             <div className="flex-1 h-px bg-border" />
           </div>
           {chOpo && (

@@ -30,15 +30,15 @@ export const isWatchGiftChoice = (slug: unknown): slug is string => typeof slug 
 
 export const WATCH_GIFT_TEXT = {
   /** Red badge by the price (product page) and on the listing cards. */
-  badge: "+ КАРДХОЛДЪР ПОДАРЪК",
+  badge: "+ ПОРТФЕЙЛ ЗА КАРТИ ПОДАРЪК",
   /** Top black bar. */
-  bar: { desktop: "Часовник + кардхолдър от крокодилска кожа ПОДАРЪК · до 31.12", mobile: "Часовник + кардхолдър ПОДАРЪК · до 31.12" },
+  bar: { desktop: "Часовник + портфейл за карти от крокодилска кожа ПОДАРЪК · до 31.12", mobile: "Часовник + портфейл за карти ПОДАРЪК · до 31.12" },
   /** Cart reminder when a watch has no cardholder chosen. */
-  reminderTitle: "Забравихте подаръка си – кардхолдър от крокодилска кожа",
-  reminderSub: "Към всеки часовник получавате кардхолдър от крокодилска кожа безплатно. Изберете го с едно докосване:",
+  reminderTitle: "Забравихте подаръка си – портфейл за карти от крокодилска кожа",
+  reminderSub: "Към всеки часовник получавате портфейл за карти от крокодилска кожа безплатно. Изберете го с едно докосване:",
   reminderAdd: "Избери подарък",
   /** Home hero, watch slide subtitle. */
-  hero: "Часовник + кардхолдър от крокодилска кожа подарък · до 31.12",
+  hero: "Часовник + портфейл за карти от крокодилска кожа подарък · до 31.12",
   reminderDecline: "Продължи без подарък",
   free: "Подарък",
   /** Cardholder pages: a small line under the price, linking to the watches. */

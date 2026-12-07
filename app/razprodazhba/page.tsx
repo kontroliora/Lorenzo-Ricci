@@ -9,7 +9,7 @@ import type { Product } from "@/lib/types";
 
 export const metadata: Metadata = {
   title: "Разпродажба",
-  description: "Последна разпродажба на Lorenzo Ricci: колекцията се оттегля. Последните бройки бижута, часовници и изделия от крокодилска кожа.",
+  description: "Последна разпродажба на Lorenzo Ricci. Последните бройки бижута, часовници и изделия от крокодилска кожа.",
 };
 
 // Rebuilt hourly like the home page; a sell-out (STOCK_TAG, lib/stock-pages.ts) or a price change rebuilds it at once.

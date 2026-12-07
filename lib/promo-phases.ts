@@ -28,7 +28,7 @@ export const LAST_SALE: PromoTexts = {
 };
 
 /** The top bar's line (components/layout/AnnouncementBar.tsx). */
-export const LAST_SALE_BAR = "Последна разпродажба на Lorenzo Ricci · Колекцията се оттегля · Доставка за 1–2 дни";
+export const LAST_SALE_BAR = "Последна разпродажба на Lorenzo Ricci · Доставка за 1–2 дни";
 
 /** Product page, under the price: the count only at or below this many units (owner: "≤ 20"). */
 export const RETIRE_COUNT_MAX = 20;

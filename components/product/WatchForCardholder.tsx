@@ -50,8 +50,8 @@ export function WatchForCardholder({ cardholderSlug, cardholderAvailable }: { ca
 
   return (
     <div data-testid="watch-for-cardholder" className="mt-5 border border-[#2E6B3F]/25 bg-[#2E6B3F]/[0.04] p-4">
-      <p className="font-sans text-[13px] font-medium text-charcoal">Вземете този кардхолдър подарък с часовник</p>
-      <p className="mt-0.5 font-sans text-[12px] leading-snug text-ink-soft">Изберете часовник – кардхолдърът идва безплатно към него.</p>
+      <p className="font-sans text-[13px] font-medium text-charcoal">Вземете този портфейл за карти подарък с часовник</p>
+      <p className="mt-0.5 font-sans text-[12px] leading-snug text-ink-soft">Изберете часовник – портфейлът за карти идва безплатно към него.</p>
       <div role="radiogroup" aria-label="Изберете часовник" className="mt-3 grid grid-cols-3 gap-2.5">
         {watches.map(({ p, available }) => {
           const isOn = picked === p.slug;
