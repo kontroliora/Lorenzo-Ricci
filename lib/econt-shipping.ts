@@ -1262,7 +1262,8 @@ async function addSmsToPending(sb: SupabaseClient, now: number): Promise<AutoRet
   for (const s of data as ShipmentRow[]) {
     const num = String(s.econt_shipment_number);
     if (/^(ОК|има SMS)/.test(log[num] ?? "")) continue;
-    if ((tries[num] ?? 0) >= SMS_TRIES) continue;
+    // after the last update one more status read is still owed (Econt lags): only then the label is given up
+    if ((tries[num] ?? 0) >= SMS_TRIES && !/^заявено/.test(log[num] ?? "")) continue;
     const o = await readOrder(sb, s.order_id);
     if (!o || o.status !== "confirmed" || o.source_site === "chronobg") continue;
     const account = await accountOfShipment(sb, o, s);
@@ -1286,6 +1287,7 @@ async function addSmsToPending(sb: SupabaseClient, now: number): Promise<AutoRet
       continue;
     }
     if ((raw as { sendTime?: unknown }).sendTime != null) { log[num] = "Еконт вече я е приел: SMS не може да се добави"; continue; }
+    if ((tries[num] ?? 0) >= SMS_TRIES) { log[num] = `не мина след ${SMS_TRIES} опита: Еконт не показва SMS`; continue; }
     const pre = await preflightLabel(sb, o, s);
     if (pre) { log[num] = `не е пипана - новата не минава: ${pre}`; tries[num] = SMS_TRIES; continue; }
     const prep = await prepareLabel(sb, o, s, customerPaysFor(o, s));
