@@ -70,6 +70,8 @@ for (const pay of [...Object.keys(PAY), "€0 рекламация"]) for (const
     ok(validateEcontPayload(label, ctx).length === 0, `${tag}: gate refused a correct label: ${validateEcontPayload(label, ctx).join("; ")}`);
     // rule 1: Преглед AND Тест on every one
     ok(label.payAfterAccept === true && label.payAfterTest === true, `${tag}: Преглед + Тест`);
+    // owner 07.12.2026: SMS от Еконт to the receiver on every one (in services: Econt ignores it at the top level)
+    ok(label.services?.smsNotification === true, `${tag}: SMS от Еконт`);
     // sender: the company, the group's own office
     ok(label.senderClient.name === OUR_COMPANY && label.senderOfficeCode === OFFICE[s.ship_group], `${tag}: подател / офис`);
     // rule 2: money and payer
@@ -82,12 +84,13 @@ for (const pay of [...Object.keys(PAY), "€0 рекламация"]) for (const
       ok(Math.round(label.packingList.reduce((t, e) => t + e.price * e.count, 0) * 100) === Math.round(cod * 100), `${tag}: описът = НП`);
       if (label.paymentReceiverMethod === RECEIVER_PAYS_COD) customerPays++;
     } else {
-      ok(cod === 0 && !label.services, `${tag}: без НП`);
+      ok(cod === 0 && !label.services?.cdAmount, `${tag}: без НП`);
       ok(label.paymentReceiverMethod === undefined, `${tag}: доставката е за наша сметка`);
     }
     ok(o.courier === "econt" ? label.receiverOfficeCode === "1080" : !!label.receiverAddress, `${tag}: получател`);
     // every wrong variant is refused
     const refuse = (mut, why) => { const l = structuredClone(label); mut(l); ok(validateEcontPayload(l, ctx).length > 0, `${tag}: gate must refuse ${why}`); };
+    refuse((l) => { delete l.services.smsNotification; }, "a label without SMS");
     refuse((l) => delete l.payAfterAccept, "без Преглед");
     refuse((l) => delete l.payAfterTest, "без Тест");
     refuse((l) => { l.senderClient.name = "Друга фирма ЕООД"; }, "чужд подател");

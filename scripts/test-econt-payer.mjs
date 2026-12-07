@@ -29,7 +29,7 @@ ok(/трябва €104\.00/.test(codMismatch(cod, a.parcel, { services: { cdAmo
 
 const card = { ...base, id: 2, order_ref: "T-CARD", source_site: "lorenzo-ricci", payment_method: "card", payment_status: "paid", stripe_payment_intent: "pi_x" };
 const b = label(card);
-ok(!b.l.services && !b.l.paymentReceiverMethod && !b.l.paymentSenderMethod, "card: COD 0, no payer field (the sender pays)");
+ok(!b.l.services?.cdAmount && b.l.services?.smsNotification === true && !b.l.paymentReceiverMethod && !b.l.paymentSenderMethod, "card: COD 0, no payer field (the sender pays)");
 ok(codMismatch(card, b.parcel, b.l) === null, "card check accepts 0");
 
 const chr = { ...base, id: 3, order_ref: "C-1", source_site: "chronobg", payment_method: "cod", payment_status: "unpaid" };

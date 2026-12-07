@@ -997,6 +997,11 @@ export async function retryLabelsAuto(sb: SupabaseClient, opts: { shipmentId?: n
     const r = await relabelForPregled(sb, now).catch((e) => { console.error("[econt-shipping] relabel", e); return [] as AutoRetryResult["results"]; });
     for (const x of r) { out.tried++; if (x.ok) out.made++; out.results.push(x); }
   }
+  // 7. SMS от Еконт (owner 07.12.2026): labels made before it, not taken by Econt yet, get it added (same number, same PDF)
+  if (opts.shipmentId == null) {
+    const r = await addSmsToPending(sb, now).catch((e) => { console.error("[econt-shipping] sms", e); return [] as AutoRetryResult["results"]; });
+    for (const x of r) { out.tried++; if (x.ok) out.made++; out.results.push(x); }
+  }
   // 6. Paid by card / Revolut and stopped only because of an Еконтомат (owner 05.12.2026: that is fine): made now, once.
   const aps = rows.filter((r) => /Еконтомат/i.test(String(r.econt_label_error ?? "")));
   if (aps.length) {
@@ -1194,7 +1199,10 @@ export async function editCodPayoutToBank(sb: SupabaseClient): Promise<number> {
     const prep = await prepareLabel(sb, { ...o, status: "confirmed" }, s);
     if (!prep.ok) { prog.done[num] = `не е пипана: ${prep.error}`; continue; }
     const full = prep.built.label as Record<string, unknown>;
-    const label: Record<string, unknown> = { shipmentNumber: Number(num), services: full.services };
+    // only the payout: the SMS flag (07.12.2026) is not one of Econt's editions for a parcel on its way, so it is not sent here
+    const { smsNotification: _sms, ...services } = (full.services ?? {}) as Record<string, unknown>;
+    void _sms;
+    const label: Record<string, unknown> = { shipmentNumber: Number(num), services };
     if (full.packingListType) { label.packingListType = full.packingListType; label.packingList = full.packingList; }
     try {
       const r = await econtCall<unknown>("lorenzo-ricci", "Shipments/LabelService.updateLabel", { label, paymentAdditionPrice: { side: "sender", method: "credit" } });
@@ -1210,4 +1218,59 @@ export async function editCodPayoutToBank(sb: SupabaseClient): Promise<number> {
   if (prog.phase === "run" && !todo.some((s) => !prog.done[String(s.econt_shipment_number)])) prog.phase = "done";
   await save(prog);
   return n;
+}
+
+// ── SMS от Еконт to the receiver (owner 07.12.2026: "задължително") ──
+// Every new LR label has services.smsNotification (buildLabel). A label made BEFORE that and not taken by Econt yet gets it added with
+// LabelService.updateLabel: the SAME shipment number and PDF (demo 07.12.2026), so nothing is reprinted. The label is built again as
+// for real and must pass our gate and Econt's validate first; after the update Econt's status must show SMS_NOTIFICATION. A parcel
+// Econt has already taken cannot get it: SMS is not among Econt's editions for a parcel on its way (probe 04.12.2026).
+export const SMS_MARK = "SMS от Еконт добавено";
+async function addSmsToPending(sb: SupabaseClient, now: number): Promise<AutoRetryResult["results"]> {
+  if (labelMode() !== "live") return [];
+  const { data, error } = await sb.from("order_shipments").select("*").eq("status", "pending").eq("econt_label_status", "created")
+    .is("handed_over_at", null).is("tracking_number", null).not("econt_label_pdf_url", "is", null).in("econt_label_account", ["lr", "partner"])
+    .gte("econt_label_created_at", new Date(now - 14 * 86_400_000).toISOString()).limit(80);
+  if (error || !data?.length) return [];
+  const out: AutoRetryResult["results"] = [];
+  const log: Record<string, string> = {};
+  for (const s of data as ShipmentRow[]) {
+    const o = await readOrder(sb, s.order_id);
+    if (!o || o.status !== "confirmed" || o.source_site === "chronobg") continue;
+    const num = String(s.econt_shipment_number);
+    const { count } = await sb.from("order_status_log").select("order_id", { count: "exact", head: true }).eq("order_id", o.id).eq("old_status", `товарителница ${num}`).ilike("new_status", `%${SMS_MARK}%`);
+    if (count) continue;
+    const account = await accountOfShipment(sb, o, s);
+    const svcOf = (x: unknown) => (((x ?? {}) as { services?: { type?: string | null }[] | null }).services ?? []);
+    const hasSms = (x: unknown) => svcOf(x).some((v) => String(v?.type ?? "").toUpperCase() === "SMS_NOTIFICATION");
+    const raw = (await getRawStatuses([num], account === "partner" ? null : account).catch(() => null))?.get(num);
+    if (!raw) { log[num] = "Еконт не върна статус: не е пипана"; continue; }
+    if (hasSms(raw)) { log[num] = "вече има SMS"; continue; }
+    if (raw.sendTime != null) { log[num] = "Еконт вече я е приел: SMS не може да се добави"; continue; }
+    const pre = await preflightLabel(sb, o, s);
+    if (pre) { log[num] = `не е пипана - новата не минава: ${pre}`; out.push({ shipmentId: s.id, ok: false, text: `${num}: SMS не е добавено: ${pre}` }); continue; }
+    const prep = await prepareLabel(sb, o, s, customerPaysFor(o, s));
+    if (!prep.ok) continue;
+    let variant: Record<string, unknown>;
+    try { variant = (await firstAccepted<unknown>(prep.account, prep.variants, "validate")).label as Record<string, unknown>; }
+    catch (e) { log[num] = `validate: ${e instanceof Error ? e.message : e}`; continue; }
+    try {
+      await econtCall<unknown>(prep.account, "Shipments/LabelService.updateLabel", { label: { ...variant, shipmentNumber: num } });
+    } catch (e) { log[num] = `updateLabel: ${e instanceof Error ? e.message : e}`; out.push({ shipmentId: s.id, ok: false, text: `${num}: SMS не е добавено: ${e instanceof Error ? e.message : e}` }); continue; }
+    const after = (await getRawStatuses([num], account === "partner" ? null : account).catch(() => null))?.get(num);
+    const ok = hasSms(after);
+    log[num] = ok ? "ОК: SMS добавено" : "updateLabel мина, но Еконт не показва SMS";
+    const { count: n } = await sb.from("order_status_log").select("order_id", { count: "exact", head: true }).eq("order_id", o.id);
+    await sb.from("order_status_log").insert({
+      order_id: o.id, old_status: `товарителница ${num}`, changed_by: null, changed_by_email: "система", change_number: (n ?? 0) + 1,
+      new_status: ok ? `${SMS_MARK} (същият номер и етикет)` : `опит за SMS от Еконт: Еконт не го показва (${SMS_MARK}?)`,
+    });
+    out.push({ shipmentId: s.id, ok, text: `${num}: ${log[num]}` });
+  }
+  if (Object.keys(log).length) {
+    const { data: hs } = await sb.from("health_status").select("detail").eq("key", "_sms_backfill").maybeSingle();
+    const prev = hs ? (JSON.parse(String((hs as { detail: string }).detail)) as { log?: Record<string, string> }).log ?? {} : {};
+    await sb.from("health_status").upsert({ key: "_sms_backfill", ok: true, title: "SMS от Еконт: добавяне към стари товарителници", detail: JSON.stringify({ at: new Date(now).toISOString(), log: { ...prev, ...log } }), checked_at: new Date(now).toISOString() }, { onConflict: "key" });
+  }
+  return out;
 }

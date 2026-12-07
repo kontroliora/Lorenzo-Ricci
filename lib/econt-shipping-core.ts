@@ -361,6 +361,9 @@ export function buildLabel(o: LabelOrder, sender: Sender, categoryOf: CategoryOf
     // owner 04.12.2026 (rule 1, без изключение): BOTH on every LR label - COD, card / Revolut Pay, €0 рекламация, mixed, office, door
     label.payAfterAccept = true;
     label.payAfterTest = true;
+    // SMS от Еконт до получателя (owner 07.12.2026, задължително): services.smsNotification (Econt: "SMS_NOTIFICATION", ~€0.11, paid by
+    // whoever pays the delivery). The top-level label.smsNotification is IGNORED by Econt (demo 07.12.2026): it must be in services.
+    label.services = { ...((label.services as Record<string, unknown> | undefined) ?? {}), smsNotification: true };
   }
   // cash on delivery: the receiver pays the delivery + COD fee to Econt (card: no field = the sender pays). CHRONOBG: untouched.
   // a mixed order's cheaper parcel (receiver_pays false): no field = we pay it (owner, 02.12.2026)
@@ -437,6 +440,7 @@ export function validateEcontPayload(label: Record<string, unknown>, ctx: Payloa
   const bad: string[] = [];
   const c = (n: unknown) => Math.round((Number(n) || 0) * 100);
   if (label.payAfterAccept !== true || label.payAfterTest !== true) bad.push("няма „Преглед“ и „Тест“");
+  if ((label.services as { smsNotification?: unknown } | undefined)?.smsNotification !== true) bad.push("няма SMS от Еконт до получателя");
   const client = (label.senderClient ?? {}) as { name?: string };
   const norm = (t: unknown) => String(t ?? "").toUpperCase().replace(/[„“"'»«]/g, "").replace(/\s+/g, " ").trim();
   if (ctx.account === "lorenzo-ricci" && norm(client.name) !== norm(OUR_COMPANY)) bad.push(`подателят е „${client.name ?? "—"}“, а трябва „${OUR_COMPANY}“`);
