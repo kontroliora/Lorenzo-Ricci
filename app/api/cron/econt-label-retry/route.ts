@@ -5,7 +5,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import { cronAuthorized } from "@/lib/cron-auth";
-import { editCodPayoutToBank, probePregledEditions, retryLabelsAuto } from "@/lib/econt-shipping";
+import { editCodPayoutToBank, probePregledEditions, retryLabelsAuto, smsDiag } from "@/lib/econt-shipping";
 import { runLabelCheck } from "@/lib/label-check";
 
 export const runtime = "nodejs";
@@ -21,6 +21,8 @@ export async function GET(req: NextRequest) {
     if (!(id > 0)) await probePregledEditions(supabaseAdmin()).catch((e) => console.error("[econt-label-retry] probe", e));
     // owner 07.12.2026: pre-agreement COD parcels on their way -> bank payout (one probe first, see lib/econt-shipping.ts)
     if (!(id > 0)) await editCodPayoutToBank(supabaseAdmin()).catch((e) => console.error("[econt-label-retry] np bank edit", e));
+    // once, read-only (07.12.2026): what Econt really has on the labels the SMS run updated
+    if (!(id > 0)) await smsDiag(supabaseAdmin()).catch((e) => console.error("[econt-label-retry] sms diag", e));
     // once (04.12.2026): the morning label check as a DRY run (no e-mail), so its answer can be checked before the first 07:00 run
     if (!(id > 0)) {
       const sb = supabaseAdmin();

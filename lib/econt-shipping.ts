@@ -1247,10 +1247,14 @@ async function addSmsToPending(sb: SupabaseClient, now: number): Promise<AutoRet
   if (error || !data?.length) return [];
   const out: AutoRetryResult["results"] = [];
   const log: Record<string, string> = {};
+  // a number already tried is never touched again (07.12.2026: the first run's answers are checked by hand first)
+  const { data: hs0 } = await sb.from("health_status").select("detail").eq("key", "_sms_backfill").maybeSingle();
+  const tried = new Set(Object.keys(hs0 ? ((JSON.parse(String((hs0 as { detail: string }).detail)) as { log?: Record<string, string> }).log ?? {}) : {}));
   for (const s of data as ShipmentRow[]) {
+    const num = String(s.econt_shipment_number);
+    if (tried.has(num)) continue;
     const o = await readOrder(sb, s.order_id);
     if (!o || o.status !== "confirmed" || o.source_site === "chronobg") continue;
-    const num = String(s.econt_shipment_number);
     const { count } = await sb.from("order_status_log").select("order_id", { count: "exact", head: true }).eq("order_id", o.id).eq("old_status", `товарителница ${num}`).ilike("new_status", `%${SMS_MARK}%`);
     if (count) continue;
     const account = await accountOfShipment(sb, o, s);
@@ -1286,4 +1290,43 @@ async function addSmsToPending(sb: SupabaseClient, now: number): Promise<AutoRet
     await sb.from("health_status").upsert({ key: "_sms_backfill", ok: true, title: "SMS от Еконт: добавяне към стари товарителници", detail: JSON.stringify({ at: new Date(now).toISOString(), log: { ...prev, ...log } }), checked_at: new Date(now).toISOString() }, { onConflict: "key" });
   }
   return out;
+}
+
+// ONE-OFF, READ-ONLY (07.12.2026): after the SMS run Econt's status (read with our LR login) showed no SMS on 37 updated labels.
+// Asks each label's OWN account for its status (services) and lists our waybills made today, so it can be seen whether the update
+// changed the label, made a new number, or only the read was wrong. Stored in health_status "_sms_diag". Changes nothing.
+export async function smsDiag(sb: SupabaseClient): Promise<void> {
+  if (labelMode() !== "live") return;
+  const { data: done } = await sb.from("health_status").select("key").eq("key", "_sms_diag").maybeSingle();
+  if (done) return;
+  const { data: hs } = await sb.from("health_status").select("detail").eq("key", "_sms_backfill").maybeSingle();
+  const nums = Object.keys(hs ? ((JSON.parse(String((hs as { detail: string }).detail)) as { log?: Record<string, string> }).log ?? {}) : {});
+  if (!nums.length) return;
+  const { data: rows } = await sb.from("order_shipments").select("econt_shipment_number, econt_label_account").in("econt_shipment_number", nums);
+  const out: Record<string, unknown> = {};
+  const byAcc = new Map<EcontAccount, string[]>();
+  for (const r of (rows ?? []) as { econt_shipment_number: string; econt_label_account: string | null }[]) {
+    const a = accountOfDb(r.econt_label_account === "demo" ? "lr" : r.econt_label_account);
+    byAcc.set(a, [...(byAcc.get(a) ?? []), r.econt_shipment_number]);
+  }
+  for (const [acc, list] of byAcc) {
+    for (const [label, login] of [["own", acc], ["lr", "lorenzo-ricci" as EcontAccount]] as const) {
+      if (label === "lr" && acc === "lorenzo-ricci") continue;
+      try {
+        const r = await econtCall<{ shipmentStatuses?: { status?: Record<string, unknown> | null; error?: unknown }[] }>(login, "Shipments/ShipmentService.getShipmentStatuses", { shipmentNumbers: list });
+        for (const x of r.shipmentStatuses ?? []) {
+          const st = x.status ?? {};
+          const n = String(st.shipmentNumber ?? "?");
+          const svc = ((st.services ?? []) as { type?: string; price?: number; paymentSide?: string }[]).map((v) => `${v.type}:${v.price}:${v.paymentSide ?? ""}`);
+          out[`${acc}/${label}/${n}`] = { svc, send: st.sendTime ?? null, status: st.shortDeliveryStatus ?? null, recvDue: st.receiverDueAmount ?? null, err: x.error ? JSON.stringify(x.error).slice(0, 200) : null };
+        }
+      } catch (e) { out[`${acc}/${label}/error`] = e instanceof Error ? e.message : String(e); }
+    }
+    try {
+      const today = new Date().toISOString().slice(0, 10);
+      const r = await econtCall<{ results?: { shipmentNumber?: string | number; createdTime?: number; createdDate?: number; status?: string }[] }>(acc, "Shipments/ShipmentService.getMyAWB", { dateFrom: today, dateTo: today, side: "sender", page: 1 });
+      out[`${acc}/awb-today`] = (r.results ?? []).map((w) => `${w.shipmentNumber}@${new Date(Number(w.createdDate ?? w.createdTime ?? 0)).toISOString().slice(11, 16)}:${w.status ?? ""}`);
+    } catch (e) { out[`${acc}/awb-error`] = e instanceof Error ? e.message : String(e); }
+  }
+  await sb.from("health_status").upsert({ key: "_sms_diag", ok: true, title: "SMS: проверка след добавянето (само четене)", detail: JSON.stringify({ at: new Date().toISOString(), out }), checked_at: new Date().toISOString() }, { onConflict: "key" });
 }
