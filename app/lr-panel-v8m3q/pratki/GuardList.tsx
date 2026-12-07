@@ -9,7 +9,7 @@ export type GuardItem = {
 
 const when = (iso: string) => new Date(iso).toLocaleString("bg-BG", { timeZone: "Europe/Sofia", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
 
-export function GuardList({ items }: { items: GuardItem[] }) {
+export function GuardList({ items, readOnly = false }: { items: GuardItem[]; readOnly?: boolean }) {   // readOnly: Коко / Деивид
   const [hidden, setHidden] = useState<Set<string>>(new Set());
   const [busy, start] = useTransition();
   const [msg, setMsg] = useState<string | null>(null);
@@ -22,11 +22,11 @@ export function GuardList({ items }: { items: GuardItem[] }) {
         <p className="font-sans text-sm">
           {list.length ? <><b>{list.length}</b> {list.length === 1 ? "проблем" : "проблема"}{urgent ? <span className="text-red-300"> · {urgent} спешни</span> : null}</> : "Няма проблеми."}
         </p>
-        <button type="button" disabled={busy}
+        {!readOnly && <button type="button" disabled={busy}
           onClick={() => start(async () => { setMsg(null); const r = await checkNow(); setMsg(r.ok ? "Проверено." : `Грешка: ${r.error ?? "?"}`); })}
           className="ml-auto font-sans text-[12px] tracking-[0.12em] uppercase border border-white/20 rounded px-3 py-2 hover:bg-white/5 disabled:opacity-50">
           {busy ? "Проверявам…" : "Провери сега"}
-        </button>
+        </button>}
       </div>
       {msg && <p className="font-sans text-[12px] text-white/50 mt-2">{msg} Проверката от тук не праща Telegram.</p>}
       <ul className="mt-4 space-y-3">
@@ -37,14 +37,14 @@ export function GuardList({ items }: { items: GuardItem[] }) {
                 {i.urgent ? "🔴 " : "🟡 "}{i.ref ? <a className="underline" href={`/lr-panel-v8m3q/orders?order=${encodeURIComponent(i.ref)}`}>{i.ref}</a> : "без поръчка"}
                 {i.customer ? <span className="text-white/60"> · {i.customer}</span> : null}
               </p>
-              <button type="button" disabled={busy}
+              {!readOnly && <button type="button" disabled={busy}
                 onClick={() => start(async () => { const r = await resolveProblem(i.key); if (r.ok) setHidden((h) => new Set(h).add(i.key)); else setMsg("Не се записа. Опитай пак."); })}
                 className="ml-auto font-sans text-[11px] tracking-[0.12em] uppercase border border-white/20 rounded px-3 py-1.5 hover:bg-white/5 disabled:opacity-50">
                 Решено
-              </button>
+              </button>}
             </div>
             <p className="font-sans text-[13px] mt-1"><span className="text-white/60">{i.title}:</span> {i.text}</p>
-            <p className="font-sans text-[12px] text-white/40 mt-1">Отговаря: <b className="text-white/70">{i.who}</b> · открит {when(i.firstSeen)}{i.lastSent ? ` · пратен в Telegram ${when(i.lastSent)}` : ""}</p>
+            <p className="font-sans text-[12px] text-white/40 mt-1">Отговаря: <b className="text-white/70">{i.who}</b> · открит {when(i.firstSeen)}{i.lastSent && !readOnly ? ` · пратен в Telegram ${when(i.lastSent)}` : ""}</p>
           </li>
         ))}
       </ul>
