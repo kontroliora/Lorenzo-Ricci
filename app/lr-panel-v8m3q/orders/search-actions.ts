@@ -5,7 +5,7 @@
 import { adminDb, getAdminSession } from "@/lib/supabase/admin-db";
 import { orderVisible, staffGroupOf } from "@/lib/staff-scope";
 import { staffViewOfOrder } from "@/lib/staff-order-view";
-import { orderMatches, phoneCore } from "@/lib/order-search";
+import { orderMatches, phoneCore, otherAlphabet, searchKind } from "@/lib/order-search";
 import { isUnpaidCardAttempt } from "@/lib/order-status";
 import { isRoOrder } from "@/lib/market";
 import type { AdminOrder } from "@/lib/orders";
@@ -21,6 +21,11 @@ export async function searchOlderOrders(rawQuery: string, before: string): Promi
   const core = phoneCore(q);
   const conds: string[] = [];
   if (safe.length >= 3) conds.push(`name.ilike.*${safe}*`, `email.ilike.*${safe}*`, `order_ref.ilike.*${safe}*`, `tracking_number.ilike.*${safe}*`);
+  // a name typed in the other alphabet ("Васил" -> Vasil, "Vasil" -> Васил); orderMatches() below has the final, spelling-tolerant say
+  if (searchKind(q) === "text") {
+    const other = otherAlphabet(q).replace(/[^\p{L}\p{N} @.+-]/gu, "").trim();
+    if (other.length >= 3 && other !== safe.toLowerCase()) conds.push(`name.ilike.*${other}*`, `city.ilike.*${other}*`);
+  }
   const ref = safe.replace(/[^A-Za-z0-9]/g, "");
   if (ref.length >= 5) conds.push(`order_ref.ilike.*${ref.slice(-8)}*`);   // "lr 8pvnbjx5" / "8PVNBJX5"
   if (core.length >= 6) {

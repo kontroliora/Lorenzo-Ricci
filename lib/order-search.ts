@@ -1,5 +1,12 @@
 // Orders board search (owner panel, Коко, Деивид): name, e-mail, address, product, order ref, tracking and phone in ANY format.
-// Pure: OrdersBoard.tsx and npm run test:staff use it. It runs over every loaded order of every status (the board passes them all).
+// Pure: OrdersBoard.tsx, search-actions.ts and npm run test:staff use it. It runs over every loaded order of every status.
+//
+// EXACT vs SIMILAR (owner, 07.12.2026: "LR-9TZRX77T да ми показва само конкретната поръчка, а не подобни"):
+//   - anything with a digit in it (order number, tracking, phone) is EXACT: the whole order number, the whole tracking number, or the
+//     phone (any format; the last 6+ digits are enough). Before, "LR-9TZRX77T" also matched every phone containing "977".
+//   - an e-mail (has "@") is EXACT: the whole address.
+//   - only text (a name, a city, a product) is SIMILAR, and Cyrillic <-> Latin both ways: "Васил" finds Vasil / Wasil / Vassil and
+//     "Vasil" finds Васил.
 import type { AdminOrder } from "./orders";
 
 // Phone match is format-tolerant: strips spaces/+/dashes, drops 359 / leading 0,
@@ -12,37 +19,85 @@ export function phoneCore(p: string): string {
   return d.replace(/^0+/, "");
 }
 // Latin letters + digits only, lowercased — for order ref / tracking, so a dash
-// or spaces don't matter ("LR-4B2K9" ↔ "lr4b2k9" ↔ "4b2k9").
+// or spaces don't matter ("LR-4B2K9" ↔ "lr4b2k9").
 function alnum(s: string): string {
   return (s || "").toLowerCase().replace(/[^a-z0-9]/g, "");
 }
+
+// Bulgarian Cyrillic -> Latin (streamlined system), then the usual spelling variants folded together, so every way of writing one
+// name ends up as the same "skeleton": Васил / Vasil / Wasil / Vassil -> "vasil"; Йордан / Yordan / Jordan / Iordan -> "iordan";
+// Жана / Zhana / Jana -> "iana"; Цветан / Tsvetan / Cvetan / Tzvetan -> "tsvetan"; Христо / Hristo / Khristo -> "hristo".
+const CYR: Record<string, string> = {
+  а: "a", б: "b", в: "v", г: "g", д: "d", е: "e", ж: "zh", з: "z", и: "i", й: "y", к: "k", л: "l", м: "m", н: "n", о: "o", п: "p",
+  р: "r", с: "s", т: "t", у: "u", ф: "f", х: "h", ц: "ts", ч: "ch", ш: "sh", щ: "sht", ъ: "a", ь: "y", ю: "yu", я: "ya",
+  ё: "yo", э: "e", ы: "i", є: "e", і: "i", ї: "i",
+};
+export function nameSkeleton(s: string): string {
+  let t = (s || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");   // ă â î ș ț é ... -> plain letters
+  t = t.replace(/[а-яёэыєії]/g, (c) => CYR[c] ?? c);
+  t = t
+    .replace(/w/g, "v").replace(/ph/g, "f").replace(/kh/g, "h").replace(/q/g, "k").replace(/x/g, "ks")
+    .replace(/tz/g, "ts").replace(/c(?!h)/g, "ts")
+    .replace(/zh/g, "j").replace(/[jy]/g, "i")
+    .replace(/[^a-z0-9@. ]+/g, " ")
+    .replace(/([a-z])\1+/g, "$1")   // Vassil = Vasil, Anna = Ana
+    .replace(/\s+/g, " ").trim();
+  return t;
+}
+
+export type SearchKind = "exact" | "email" | "text";
+export function searchKind(rawQuery: string): SearchKind {
+  const q = rawQuery.trim();
+  if (q.includes("@")) return "email";
+  if (/\d/.test(q)) return "exact";
+  return "text";
+}
+
+/** Same order number? "LR-9TZRX77T" = "lr 9tzrx77t" = "9TZRX77T" (without the LR). */
+function sameRef(ref: string, qa: string): boolean {
+  const r = alnum(ref);
+  return !!r && !!qa && (r === qa || (r.startsWith("lr") && r.slice(2) === qa));
+}
+
 export function orderMatches(o: AdminOrder, rawQuery: string): boolean {
   const q = rawQuery.trim().toLowerCase();
   if (!q) return false;
-  // name (keeps Cyrillic)
-  if ((o.name ?? "").toLowerCase().includes(q)) return true;
-  // e-mail (full or partial, case-insensitive)
-  if ((o.email ?? "").toLowerCase().includes(q)) return true;
-  // address / city (office name, street, Econt code - whatever the customer was found by)
-  if ((o.address ?? "").toLowerCase().includes(q)) return true;
-  if ((o.city ?? "").toLowerCase().includes(q)) return true;
-  // product name / slug
-  if ((o.items ?? []).some((it) =>
-    (it.name ?? "").toLowerCase().includes(q) || (it.slug ?? "").toLowerCase().includes(q)
-  )) return true;
-  // order ref / tracking number (punctuation-tolerant)
-  const qa = alnum(q);
-  if (qa) {
-    if (alnum(o.order_ref ?? "").includes(qa)) return true;
-    if (alnum(o.tracking_number ?? "").includes(qa)) return true;
+  const kind = searchKind(q);
+
+  if (kind === "email") return (o.email ?? "").trim().toLowerCase() === q;
+
+  if (kind === "exact") {
+    const qa = alnum(q);
+    if (sameRef(o.order_ref ?? "", qa)) return true;
+    const waybills = [o.tracking_number, ...(o.shipments ?? []).flatMap((p) => [p.tracking_number, p.econt_shipment_number])];
+    if (qa && waybills.some((w) => w && alnum(String(w)) === qa)) return true;
+    // phone: only a query made of digits (+ spaces, +, -, brackets, dots) - never the digits picked out of an order number
+    if (/^[\d\s+()./-]+$/.test(q)) {
+      const pc = phoneCore(o.phone ?? ""), qc = phoneCore(q);
+      if (pc && qc && (pc === qc || (qc.length >= 6 && pc.endsWith(qc)))) return true;
+    }
+    return false;
   }
-  // phone (format-tolerant) — only once the query has enough digits to be a phone
-  const qDigits = q.replace(/\D/g, "");
-  if (qDigits.length >= 3) {
-    const pc = phoneCore(o.phone ?? "");
-    const qc = phoneCore(q);
-    if (pc && qc && pc.includes(qc)) return true;
-  }
-  return false;
+
+  // text: name / city / address / product / e-mail, similar spellings and both alphabets
+  const qs = nameSkeleton(q);
+  if (!qs) return false;
+  const fields = [o.name, o.email, o.address, o.city, ...(o.items ?? []).flatMap((it) => [it.name, it.slug?.replace(/-/g, " ")])];
+  return fields.some((f) => !!f && nameSkeleton(String(f)).includes(qs));
 }
 
+// For the server's database pre-filter (search-actions.ts): the same text in the other alphabet, plain spelling, so an older order
+// whose name was typed in Latin is found by a Cyrillic query and the other way round. orderMatches() then decides.
+const LAT2CYR: [RegExp, string][] = [
+  [/sht/g, "щ"], [/zh/g, "ж"], [/ch/g, "ч"], [/sh/g, "ш"], [/ts|tz/g, "ц"], [/yu|ju|iu/g, "ю"], [/ya|ja|ia/g, "я"], [/kh/g, "х"], [/ph/g, "ф"],
+  [/a/g, "а"], [/b/g, "б"], [/v|w/g, "в"], [/g/g, "г"], [/d/g, "д"], [/e/g, "е"], [/z/g, "з"], [/i/g, "и"], [/y|j/g, "й"], [/k|q/g, "к"],
+  [/l/g, "л"], [/m/g, "м"], [/n/g, "н"], [/o/g, "о"], [/p/g, "п"], [/r/g, "р"], [/s/g, "с"], [/t/g, "т"], [/u/g, "у"], [/f/g, "ф"],
+  [/h/g, "х"], [/c/g, "ц"], [/x/g, "кс"],
+];
+export function otherAlphabet(rawQuery: string): string {
+  const q = rawQuery.trim().toLowerCase();
+  if (/[а-я]/.test(q)) return q.replace(/[а-яё]/g, (c) => CYR[c] ?? c);
+  let t = q;
+  for (const [re, to] of LAT2CYR) t = t.replace(re, to);
+  return t;
+}

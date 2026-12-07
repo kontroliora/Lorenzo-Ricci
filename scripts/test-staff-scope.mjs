@@ -123,4 +123,24 @@ t("search: phone in any format, name, order ref - on Коко's (cut) view of LR
   for (const q of ["0888806572", "Lumen", "LR-XXXXXXX"]) assert.equal(orderMatches(v, q), false, q);
   assert.equal(phoneCore("+359 888 806 571"), phoneCore("0888806571"));
 });
+t("search (owner 07.12.2026): numbers / codes / e-mail EXACT, names similar in both alphabets", () => {
+  const a = o([jewel], { order_ref: "LR-9TZRX77T", name: "Васил Петров", phone: "0899123977", email: "vasil@abv.bg", tracking_number: "1051234567890" });
+  const b = o([jewel], { order_ref: "LR-9TZRX77Q", name: "Vasil Georgiev", phone: "0877977000", email: "v.g@gmail.com" });
+  const c = o([jewel], { order_ref: "LR-AB12CD34", name: "Йордан Цветков", phone: "0888000111" });
+  const hits = (q) => [a, b, c].filter((x) => orderMatches(x, q)).map((x) => x.order_ref);
+  assert.deepEqual(hits("LR-9TZRX77T"), ["LR-9TZRX77T"]);          // was: every phone with "977" too
+  assert.deepEqual(hits("9tzrx77t"), ["LR-9TZRX77T"]);
+  assert.deepEqual(hits("lr 9tzrx77t"), ["LR-9TZRX77T"]);
+  assert.deepEqual(hits("LR-9TZRX"), []);                           // a piece of a number is not a match
+  assert.deepEqual(hits("1051234567890"), ["LR-9TZRX77T"]);         // tracking, whole
+  assert.deepEqual(hits("105123"), []);
+  assert.deepEqual(hits("+359 899 123 977"), ["LR-9TZRX77T"]);
+  assert.deepEqual(hits("977"), []);                                // 3 digits are not a phone
+  assert.deepEqual(hits("vasil@abv.bg"), ["LR-9TZRX77T"]);
+  assert.deepEqual(hits("vasil@abv"), []);
+  for (const q of ["Васил", "Vasil", "Wasil", "Vassil", "васил"]) assert.deepEqual(hits(q), ["LR-9TZRX77T", "LR-9TZRX77Q"], q);
+  for (const q of ["Йордан", "Yordan", "Jordan", "Iordan", "Tsvetkov", "Cvetkov", "Tzvetkov", "Цветков"]) assert.deepEqual(hits(q), ["LR-AB12CD34"], q);
+  assert.deepEqual(hits("Георгиев"), ["LR-9TZRX77Q"]);
+  assert.deepEqual(hits("Petrov"), ["LR-9TZRX77T"]);
+});
 console.log(`\nok: ${n} checks`);
