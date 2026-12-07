@@ -23,7 +23,8 @@
     "test:fake": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-ext-hook.mjs scripts/test-fake-reason.mjs",
     "test:reminder": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-ext-hook.mjs scripts/test-reminder-wait.mjs",
     "test:payload": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-ext-hook.mjs scripts/test-econt-payload.mjs",
-    "test:callplan": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-ext-hook.mjs scripts/test-call-plan.mjs",
+    "test:callplan": "TZ=Asia/Bangkok node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-ext-hook.mjs scripts/test-call-plan.mjs",
+    "test:orderflow": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-ext-hook.mjs scripts/test-order-flow.mjs",
     "test:gate": "node scripts/label-gate.mjs",
     "test:refused": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-ext-hook.mjs scripts/test-refused-sticky.mjs",
     "test:labelcheck": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-ext-hook.mjs scripts/test-label-check.mjs"

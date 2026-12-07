@@ -1,6 +1,8 @@
 // The call schedule of the instruction on /lr-panel-v8m3q/orders (owner 07.12.2026, lib/call-plan.ts).
 import assert from "node:assert/strict";
-const { callPlan, nextDayAt, CALL_FIRST_RED_MIN } = await import("../lib/call-plan.ts");
+const { callPlan, nextDayAt, nextCallText, CALL_FIRST_RED_MIN } = await import("../lib/call-plan.ts");
+// run under TZ=Asia/Bangkok (package.json): the owner opens the panel from Bangkok, Коко / Деивид from Bulgaria - same answer
+console.log("  process TZ:", Intl.DateTimeFormat().resolvedOptions().timeZone);
 const T = (s) => Date.parse(s);
 const c = "2026-12-07T08:00:00Z";   // 10:00 Sofia
 // 0 attempts: due at once, red after 30 min
@@ -24,4 +26,13 @@ assert.equal(callPlan(1, c, [], T("2026-12-07T11:10:00Z"), t1).red, true);
 // 3 attempts: red + refuse until "Отказана"
 const p3 = callPlan(3, c, [t1, t2, "2026-12-08T13:00:00Z"], T("2026-12-08T13:01:00Z"));
 assert.equal(p3.red, true); assert.equal(p3.refuse, true); assert.equal(p3.nextAt, null);
+// what the card says is Sofia time, whatever the browser's zone: 1st "Не вдига" at 10:10 Sofia -> next call 13:10
+assert.match(nextCallText(callPlan(1, c, [t1], T("2026-12-07T09:00:00Z")), T("2026-12-07T09:00:00Z")), /13:10/);
+// 2nd at 22:30 Sofia -> "08.12 от 10:00"
+assert.match(nextCallText(callPlan(2, c, [t1, t2], T("2026-12-07T20:40:00Z")), T("2026-12-07T20:40:00Z")), /08\.12 от 10:00/);
+// around midnight Sofia: 2nd at 23:59 Sofia (21:59Z) -> red from 10:00 of the NEXT Sofia day (08.12), not two days on
+assert.equal(callPlan(2, c, [t1, "2026-12-07T21:59:00Z"], T("2026-12-08T08:00:00Z")).red, true);
+// 2nd at 00:01 Sofia 08.12 (22:01Z on 07.12 in UTC!) -> red only from 09.12 10:00 Sofia
+assert.equal(callPlan(2, c, [t1, "2026-12-07T22:01:00Z"], T("2026-12-08T08:00:00Z")).red, false);
+assert.equal(callPlan(2, c, [t1, "2026-12-07T22:01:00Z"], T("2026-12-09T08:00:00Z")).red, true);
 console.log("test:callplan OK");

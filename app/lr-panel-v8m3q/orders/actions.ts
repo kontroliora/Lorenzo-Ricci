@@ -33,6 +33,7 @@ import { buildCustomerEmail, customerSubjects, sendCustomerEmail } from "@/lib/o
 import { langOf, mayEmail } from "@/lib/mail-policy";
 import { fakeReasonText, fakeLogStatus } from "@/lib/fake-reason";
 import { stopAutoConfirm } from "@/lib/auto-confirm";
+import { noAnswerOnce } from "@/lib/no-answer";
 import { whoName } from "@/lib/admin-names";
 import { snapshot, refundedBlock, cancelledBlock, roUnpaidBlock, notifyRo, confirmOrderCore, type Snap } from "@/lib/order-confirm";
 
@@ -265,16 +266,17 @@ export async function stopAutoConfirmAction(id: number): Promise<string | null> 
   return null;
 }
 
-export async function markNoAnswer(id: number, expected?: string | null): Promise<string | null> {
+export async function markNoAnswer(id: number, expected?: string | null, shownAttempts?: number | null): Promise<string | null> {
   { const denied = await fulfillmentBlock([id]); if (denied) return denied; }
   { const lock = await guard(id, expected); if (lock.conflict) return lock.conflict; }
   try {
     const supabase = await adminDb();
-    const { error } = await supabase.rpc("mark_no_answer", { p_id: id });
-    if (error) {
-      console.error("[orders] no-answer error:", error.message);
-      return error.message;
+    const r = await noAnswerOnce(supabase, id, shownAttempts);
+    if (r.error) {
+      console.error("[orders] no-answer error:", r.error);
+      return r.error;
     }
+    if (!r.counted) { revalidatePath(ORDERS_PATH); return null; }   // the same press twice: nothing more
     await autoConfirmRequest(supabase, id);
     revalidatePath(ORDERS_PATH);
     return null;
@@ -369,9 +371,9 @@ export async function markNoAnswerOrders(ids: number[]): Promise<string | null> 
   try {
     const supabase = await adminDb();
     for (const id of ids) {
-      const { error } = await supabase.rpc("mark_no_answer", { p_id: id });
-      if (error) { console.error("[orders] bulk no-answer error:", error.message); return error.message; }
-      await autoConfirmRequest(supabase, id);
+      const r = await noAnswerOnce(supabase, id, null);
+      if (r.error) { console.error("[orders] bulk no-answer error:", r.error); return r.error; }
+      if (r.counted) await autoConfirmRequest(supabase, id);
     }
     revalidatePath(ORDERS_PATH);
     return null;

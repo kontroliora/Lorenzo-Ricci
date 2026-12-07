@@ -57,8 +57,8 @@ export function actionText(r: LogLike): string {
 
 // The customer's click on the button in the "Потвърдете поръчката си" e-mail (lib/confirm-by-email.ts). The database writes TWO rows
 // for it in the same instant: the trigger's own "new → confirmed" (no admin) and "имейл → потвърдена (имейл)". The owner (02.12.2026)
-// wants ONE line, "28.11 14:54 · Потвърдена от клиента през имейл", like every other row but with no "who" - collapseEmailConfirm drops the twin row.
-export const EMAIL_CONFIRM_TEXT = "Потвърдена от клиента през имейл";
+// wants ONE line, "28.11 14:54 · Потвърдена от клиента по имейл", like every other row but with no "who" - collapseEmailConfirm drops the twin row.
+export const EMAIL_CONFIRM_TEXT = "Потвърдена от клиента по имейл";
 export const isEmailConfirm = (r: Pick<LogLike, "old_status" | "new_status">) => r.old_status === "имейл" && r.new_status === "потвърдена (имейл)";
 export function collapseEmailConfirm<T extends LogLike>(rows: T[]): T[] {
   // the automatic confirmation (lib/auto-confirm.ts) writes its own "авто-потвърждение" row: its twin trigger row goes the same way
@@ -68,7 +68,7 @@ export function collapseEmailConfirm<T extends LogLike>(rows: T[]): T[] {
     && at.some((t) => Math.abs(t - Date.parse(r.changed_at)) < 60_000)));
 }
 
-/** "Отказва – Давид, 27.11 14:32"; the e-mail confirmation: "Потвърдена от клиента през имейл, 28.11 14:54" (no "who"). */
+/** "Отказва – Давид, 27.11 14:32"; the e-mail confirmation: "Потвърдена от клиента по имейл, 28.11 14:54" (no "who"). */
 export const actionLine = (r: LogLike): string => isEmailConfirm(r)
   ? `${EMAIL_CONFIRM_TEXT}, ${shortWhen(r.changed_at)}`
   : `${actionText(r)} – ${whoName(r.changed_by_email)}, ${shortWhen(r.changed_at)}`;

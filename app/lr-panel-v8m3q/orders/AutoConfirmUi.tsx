@@ -21,6 +21,14 @@ export function AutoConfirmBadge({ order, startMs, now, readOnly, onNotice }: {
   const [err, setErr] = useState("");
   // a card order is confirmed by its payment: no badge (its Nekorekten result is the green / red pill)
   if (order.payment_method === "card" && order.auto_confirm_state !== "done") return null;
+  // owner 07.12.2026 evening: released automatically on 07.12, returned for a call; its label already exists (used by "Потвърди")
+  if (order.auto_confirm_state === "returned" && order.status === "new") return (
+    <div style={{ marginTop: 6 }}>
+      <span data-testid="auto-returned" style={{ background: "#7a1410", border: "1px solid #F09595", color: "#fff", fontSize: 12, fontWeight: 700, padding: "3px 10px", borderRadius: 6 }}>
+        ⚠ {order.auto_confirm_skip_reason || "Авто-пусната 7 Dec — обади се преди пращане"}
+      </span>
+    </div>
+  );
   const b = autoBadge(order, startMs, now);
   if (!b) return null;
   const stop = () => {

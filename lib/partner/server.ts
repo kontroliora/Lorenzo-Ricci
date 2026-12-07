@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { AUTO_CONFIRM_ON } from "@/lib/auto-confirm-rules";
 import { supabaseAdmin } from "../supabase-admin";
 import { COLLECTION_PIECES } from "../new-collection";
 import { NEW_COLLECTION_PRODUCTS } from "../new-collection-products";
@@ -113,7 +114,10 @@ export async function listPartnerOrders(filter: PartnerFilter): Promise<{ orders
   } catch (e) { console.error("[partner] risk unavailable:", e instanceof Error ? e.message : e); }
   // Авто-потвърждение (owner 07.12.2026): an order waiting for it is not his to call - not under "Нови" (still under "Всички").
   try {
-    const w = await sb.from("orders").select("order_ref").eq("status", "new").eq("auto_confirm_state", "pending").in("order_ref", all.map((o) => o.ref));
+    // only while the automatic confirmation is ON (owner 07.12.2026 evening: OFF - every order is his to call)
+    const w = AUTO_CONFIRM_ON
+      ? await sb.from("orders").select("order_ref").eq("status", "new").eq("auto_confirm_state", "pending").in("order_ref", all.map((o) => o.ref))
+      : { data: [], error: null };
     if (!w.error) { const set = new Set((w.data ?? []).map((r: { order_ref: string }) => r.order_ref)); for (const o of all) if (set.has(o.ref)) o.autoWait = true; }
   } catch { /* the columns are not there yet: nothing waits */ }
   const fits = (o: PartnerOrderView, f: PartnerFilter) => !(f === "new" && o.autoWait) && matchesFilter(o.real.key, f, o.pickup);

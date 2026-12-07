@@ -81,6 +81,7 @@ const REVIEWED_VARIABLE_PATCHES = {
   "app/lr-panel-v8m3q/orders/actions.ts": 5,   // patchOrder (.neq cancelled when it moves the status), cancelOrder / cancelPaidCardOrder / cancelOrders (patch = cancelled), complaint (no status)
   "app/lr-panel-v8m3q/orders/edit-actions.ts": 1,   // customer data only (no status key)
   "lib/payment-orders.ts": 1,                  // markOrderPaid: only a pending_payment row
+  "lib/auto-confirm.ts": 1,                    // setState: the Nekorekten result + auto_confirm_* only, never a status (audit 07.12.2026)
   "lib/stripe-reconcile.ts": 2,                // payment fields only
 };
 const files = [];

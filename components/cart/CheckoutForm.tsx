@@ -526,15 +526,15 @@ export function CheckoutForm({ items, total, promoCode, promoDiscount = 0, promo
           </div>
         )}
 
-        {form.email ? (
+        {/* owner 07.12.2026: the call sentence ALWAYS (the old text, unchanged); the e-mail line too when there is an e-mail */}
+        {form.email && (
           <p className="font-sans text-sm leading-relaxed text-ink-soft">
             Изпратихме потвърждение на <span className="font-medium text-navy">{form.email}</span>
           </p>
-        ) : (
-          <p className="font-sans text-sm leading-relaxed text-ink-soft">
-            Ще се свържем с вас на <span className="font-medium text-navy">{form.phone}</span> в рамките на 24ч.
-          </p>
         )}
+        <p data-testid="call-promise" className="font-sans text-sm leading-relaxed text-ink-soft">
+          Ще се свържем с вас на <span className="font-medium text-navy">{form.phone}</span> в рамките на 24ч.
+        </p>
 
         <p className="font-sans text-xs text-ink-muted">Плащате при получаване · 30 дни лесна замяна</p>
       </div>

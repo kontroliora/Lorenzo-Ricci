@@ -5,7 +5,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import { cronAuthorized } from "@/lib/cron-auth";
-import { editCodPayoutToBank, probePregledEditions, retryLabelsAuto, smsDiag } from "@/lib/econt-shipping";
+import { editCodPayoutToBank, probePregledEditions, retryLabelsAuto, returnAutoReleased, smsDiag } from "@/lib/econt-shipping";
 import { runLabelCheck } from "@/lib/label-check";
 
 export const runtime = "nodejs";
@@ -16,6 +16,8 @@ export async function GET(req: NextRequest) {
   if (!cronAuthorized(req.headers.get("authorization"))) return NextResponse.json({ ok: false, error: "unauthorized" }, { status: 401 });
   const id = Number(req.nextUrl.searchParams.get("shipment") ?? "");
   try {
+    // once (owner 07.12.2026 evening): the 07.12 auto-released orders not taken by Econt go back to "За обаждане" (labels stay)
+    if (!(id > 0)) await returnAutoReleased(supabaseAdmin()).catch((e) => console.error("[econt-label-retry] auto return", e));
     const r = await retryLabelsAuto(supabaseAdmin(), Number.isInteger(id) && id > 0 ? { shipmentId: id } : {});
     // once, read-only (04.12.2026): which editions Econt allows on the shipments already on their way without Преглед / Тест
     if (!(id > 0)) await probePregledEditions(supabaseAdmin()).catch((e) => console.error("[econt-label-retry] probe", e));

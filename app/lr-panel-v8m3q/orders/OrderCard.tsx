@@ -430,7 +430,7 @@ export function OrderCard({
         )}
         {order.email_confirmed_at ? (
           <div data-testid="email-confirmed" style={{ marginTop: 6, padding: "6px 10px", borderRadius: 6, background: "#173404", color: "#C0DD97", fontSize: 13, fontWeight: 600 }}>
-            ✓ Потвърдена по имейл на {sofiaDateTime(order.email_confirmed_at)} – не звънете
+            ✓ Потвърдена от КЛИЕНТА по имейл (с бутона в имейла, не от служител) · {sofiaDateTime(order.email_confirmed_at)} – не звънете
           </div>
         ) : order.confirm_email_sent_at ? (
           <div data-testid="email-sent" style={{ marginTop: 4, fontSize: 12, color: "#85B7EB" }}>
@@ -561,7 +561,7 @@ export function OrderCard({
               </div>
               <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                 <button disabled={pending} onClick={() => run(() => confirmOrder(order.id, seen), "confirmed")} style={primaryBtn}>✓ Потвърди</button>
-                <button disabled={pending} onClick={() => run(() => markNoAnswer(order.id, seen))} style={outlineBtn("#854F0B", "#FAC775")}>✆ Не вдига{order.call_attempts > 0 ? ` (${order.call_attempts})` : ""}</button>
+                <button disabled={pending} onClick={() => run(() => markNoAnswer(order.id, seen, order.call_attempts ?? 0))} style={outlineBtn("#854F0B", "#FAC775")}>✆ Не вдига{order.call_attempts > 0 ? ` (${order.call_attempts})` : ""}</button>
                 {/* 3 × „Не вдига“ (owner 07.12.2026): "Отказана" is highlighted until it is pressed */}
                 <button data-testid="refuse-btn" onClick={() => setCancelStep("refused")} style={plan?.refuse ? { ...outlineBtn("#E24B4A", "#fff"), background: "#A32D2D", fontWeight: 700, boxShadow: "0 0 0 2px rgba(240,149,149,0.45)" } : outlineBtn("#A32D2D", "#F09595")}>✕ Отказана{plan?.refuse ? " ← натисни" : ""}</button>
                 {/* the existing "Грешен / невалиден номер" cancel; a card-paid order goes through the ДА / НЕ question so the refund warning is seen */}

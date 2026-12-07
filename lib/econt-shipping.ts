@@ -36,6 +36,7 @@ import { getOfficeList } from "./econt-offices";
 import { allProducts } from "./products";
 import { sofiaDay, sofiaMidnight, shiftDay } from "./sofia-time";
 import { ensureShipments, readShipment, readShipments, syncOrderFromShipments, type ShipmentRow } from "./shipments";
+import { claimLabel } from "./label-claim";
 import { customerPaysDelivery, customerPaysFor, freeShippingOf, receiverGroupOf, splitOrder, SHIP_GROUP_LABEL, type ShipGroupKey, type SplitOrder } from "./shipment-split";
 import { hasCardMoney } from "./payments";
 import {
@@ -319,21 +320,12 @@ async function createShipmentLabelInner(sb: SupabaseClient, shipmentId: number, 
     return { ok: false, error: blocked };
   }
 
-  const staleBefore = new Date(Date.now() - STALE_PENDING_MS).toISOString();
-  const claimable = opts.retryStale
-    ? `econt_label_status.in.(none,error,cancelled),and(econt_label_status.eq.pending,updated_at.lt.${staleBefore})`
-    : "econt_label_status.in.(none,error,cancelled)";
-  const { data: claimed, error: claimErr } = await sb.from("order_shipments")
-    // a NEW label is not printed yet (a cancelled one may have been): printed_at goes back to null with the claim
-    .update({ econt_label_status: "pending", econt_label_error: null, econt_shipment_number: null, econt_label_pdf_url: null, printed_at: null })
-    .eq("id", shipmentId).eq("status", "pending").or(claimable).select("id");
-  if (claimErr) return { ok: false, error: `База данни: ${claimErr.message}` };
-  if (!claimed?.length) {
-    const now = await readShipment(sb, shipmentId);
-    if (now?.econt_label_status === "created" && now.econt_shipment_number) return { ok: true, shipmentNumber: now.econt_shipment_number, pdfUrl: now.econt_label_pdf_url ?? "", already: true };
-    if (now?.econt_label_status === "pending") return { ok: false, error: "Товарителницата в момента се създава (друг потребител или автоматично). Изчакай няколко секунди.", skipped: true };
-    return { ok: false, error: "Пратката е променена междувременно. Презареди.", skipped: true };
-  }
+  // ONE label per parcel, also for a double click or two people at once (lib/label-claim.ts: one conditional UPDATE)
+  const claim = await claimLabel(sb, shipmentId, { retryStale: opts.retryStale, staleMs: STALE_PENDING_MS });
+  if (claim.kind === "error") return { ok: false, error: `База данни: ${claim.message}` };
+  if (claim.kind === "already") return { ok: true, shipmentNumber: claim.number, pdfUrl: claim.pdf, already: true };
+  if (claim.kind === "busy") return { ok: false, error: "Товарителницата в момента се създава (друг потребител или автоматично). Изчакай няколко секунди.", skipped: true };
+  if (claim.kind === "changed") return { ok: false, error: "Пратката е променена междувременно. Презареди.", skipped: true };
   // the order itself must still be confirmed (re-read AFTER the claim: a cancel in between is caught here)
   const ord = await readOrder(sb, s0.order_id);
   if (!ord || ord.status !== "confirmed") { const t = labelBlockReason(ord ?? o) ?? "Поръчката не е потвърдена."; await setShipError(sb, shipmentId, t); return { ok: false, error: t, skipped: true }; }
@@ -478,7 +470,11 @@ async function resolveDoorAddress(o: LabelRow): Promise<{ place: CityPick; optio
   return { place, options: addressShapes(p, streets, quarters, place.city.n).map((shape) => ({ city: { id }, shape })) };
 }
 
-class Accepted<T> { constructor(readonly answer: T, readonly label: Record<string, unknown>) {} }
+// (no parameter properties: Node's type stripping, used by the tests, cannot read them)
+class Accepted<T> {
+  readonly answer: T; readonly label: Record<string, unknown>;
+  constructor(answer: T, label: Record<string, unknown>) { this.answer = answer; this.label = label; }
+}
 
 /**
  * Ask Econt about each variant of the label in turn and return the first it accepts. Only an ADDRESS error moves on to the next
@@ -720,21 +716,21 @@ export async function cancelShipmentLabel(sb: SupabaseClient, shipmentId: number
   try {
     const accepted = await acceptedByEcont(account, num);
     if (accepted) {
-      const t = `Пратката е тръгнала (${num} вече е приета от Еконт): не може да се анулира оттук. Обади се на Еконт да я спрат.`;
+      const t = `⚠ Товарителница ${num} НЕ е анулирана: Еконт вече е приел пратката. Обади се на Еконт да я спрат.`;
       await sb.from("order_shipments").update({ econt_label_error: t }).eq("id", shipmentId);
       if (labelMode() === "live") await alertLabelProblem(sb, shipmentId, "Отказана поръчка, но пратката е тръгнала", t, true);
       return { ok: false, message: t, state: "accepted" };
     }
     const del = await deleteInEcont(account, num);
     if (!del.ok) {
-      const t = `Анулирането на ${num} в Еконт не успя: ${del.error}`;
+      const t = `⚠ Товарителница ${num} НЕ е анулирана в Еконт (${del.error}). Анулирай я ръчно в Еконт.`;
       await sb.from("order_shipments").update({ econt_label_error: t }).eq("id", shipmentId);
       return { ok: false, message: t, state: "error" };
     }
     await sb.from("order_shipments").update({ econt_label_status: "cancelled", econt_label_error: null }).eq("id", shipmentId).eq("econt_label_status", "created");
     return { ok: true, message: `Товарителница ${num} е анулирана в Еконт.`, state: "cancelled" };
   } catch (e) {
-    const t = `Анулирането на ${num} не успя: ${e instanceof Error ? e.message : String(e)}`;
+    const t = `⚠ Товарителница ${num} НЕ е анулирана в Еконт (${e instanceof Error ? e.message : String(e)}). Анулирай я ръчно в Еконт.`;
     await sb.from("order_shipments").update({ econt_label_error: t }).eq("id", shipmentId);
     return { ok: false, message: t, state: "error" };
   }
@@ -816,6 +812,8 @@ export async function todaysLabels(sb: SupabaseClient): Promise<(LabelRow & { sh
     const o = byId.get(s.order_id);
     // a cancelled parcel / order is never printed, even when its label could not be annulled in Econt (accepted / Econt error)
     if (s.status === "cancelled" || o?.status === "cancelled") return [];
+    // an order back in "За обаждане" with its label (the 07.12 auto-released ones): not printed until "Потвърди" (audit 07.12.2026)
+    if (o?.status === "new") return [];
     return o ? [{ ...parcelView(o, s), econt_label_pdf_url: s.econt_label_pdf_url, econt_shipment_number: s.econt_shipment_number, shipment_id: s.id, ship_group: s.ship_group }] : [];
   });
 }
@@ -1362,4 +1360,51 @@ export async function smsDiag(sb: SupabaseClient): Promise<void> {
     } catch (e) { out[`${acc}/awb-error`] = e instanceof Error ? e.message : String(e); }
   }
   await sb.from("health_status").upsert({ key: "_sms_diag", ok: true, title: "SMS: проверка след добавянето (само четене)", detail: JSON.stringify({ at: new Date().toISOString(), out }), checked_at: new Date().toISOString() }, { onConflict: "key" });
+}
+
+// ── Owner 07.12.2026 evening: the orders the automatic confirmation released on 07.12 go back to "За обаждане" BEFORE they leave ──
+// Only those Econt has NOT taken yet (asked from Econt itself; no answer = not touched). Their label STAYS (not annulled): "Потвърди"
+// after the call uses it (createShipmentLabel answers "already"), "Отказана" annuls it (cancelParcelsOf). Runs ONCE from the retry
+// cron (health_status "_auto_return_0712" holds the answer).
+export const AUTO_RELEASED_MARK = "Авто-пусната 7 Dec — обади се преди пращане";
+const AUTO_RELEASED_REFS = ["LR-4YV448RR", "LR-5GZ6GPA4", "LR-VD9QP2QJ", "LR-ZLYFY6LV", "LR-HV4WMUY2", "LR-YSPYUYNY", "LR-ND9V8DPK", "LR-4U5A773Y",
+  "LR-WQKFENQT", "LR-58UUL64F", "LR-GH6LTHV6", "LR-ZJBGCAJE", "LR-X8Q247TB", "LR-YUET8VFS", "LR-R2QB4EG7", "LR-BV5JA2BQ", "LR-M6MM6S24",
+  "LR-X4FXYP4T", "LR-ST3BU4DA", "LR-Q54JYW85", "LR-H94TV8GF", "LR-PNPHWPRH", "LR-SL726L6V"];
+export async function returnAutoReleased(sb: SupabaseClient): Promise<void> {
+  const KEY = "_auto_return_0712";
+  const { data: done } = await sb.from("health_status").select("key").eq("key", KEY).maybeSingle();
+  if (done) return;
+  const returned: string[] = [], accepted: string[] = [], kept: string[] = [];
+  const { data } = await sb.from("orders").select("id, order_ref, status, auto_confirm_state").in("order_ref", AUTO_RELEASED_REFS);
+  const ships = await readShipments(sb, ((data ?? []) as { id: number }[]).map((o) => o.id));
+  for (const o of (data ?? []) as { id: number; order_ref: string; status: string; auto_confirm_state: string | null }[]) {
+    if (o.status !== "confirmed" || o.auto_confirm_state !== "done") { kept.push(`${o.order_ref} (${o.status})`); continue; }
+    const parts = (ships.get(o.id) ?? []).filter((s) => s.status !== "cancelled");
+    let taken = false, unknown = false;
+    for (const s of parts) {
+      if (s.status !== "pending" || s.handed_over_at || s.tracking_number) { taken = true; continue; }
+      if (s.econt_label_status !== "created") continue;
+      const a = await shipmentAcceptedByEcont(sb, s);
+      if (a === true) taken = true; else if (a == null) unknown = true;
+    }
+    if (taken) { accepted.push(o.order_ref); continue; }
+    if (unknown) { kept.push(`${o.order_ref} (Еконт не отговори)`); continue; }
+    const { data: w } = await sb.from("orders").update({ status: "new", call_state: "pending", auto_confirm_state: "returned", auto_confirm_skip_reason: AUTO_RELEASED_MARK })
+      .eq("id", o.id).eq("status", "confirmed").select("id");
+    if (!w?.length) { kept.push(`${o.order_ref} (междувременно променена)`); continue; }
+    const { count } = await sb.from("order_status_log").select("order_id", { count: "exact", head: true }).eq("order_id", o.id);
+    await sb.from("order_status_log").insert({ order_id: o.id, old_status: "авто-потвърждение", new_status: `върната за обаждане: ${AUTO_RELEASED_MARK} (товарителницата остава)`, changed_by: null, changed_by_email: "система", change_number: (count ?? 0) + 1 });
+    returned.push(o.order_ref);
+  }
+  // Econt did not answer about some: not marked done, the next run (30 min) asks again for those (the others are no longer 'confirmed'
+  // + 'done', so they are not touched twice). Only the answer is stored meanwhile, under another key.
+  const unknown = kept.some((k) => /Еконт не отговори/.test(k));
+  { // earlier partial runs: their returned / accepted orders stay in the answer
+    const { data: prev } = await sb.from("health_status").select("detail").eq("key", `${KEY}_partial`).maybeSingle();
+    const p = prev ? (JSON.parse(String((prev as { detail: string }).detail)) as { returned?: string[]; accepted?: string[] }) : {};
+    for (const r of p.returned ?? []) if (!returned.includes(r)) returned.push(r);
+    for (const r of p.accepted ?? []) if (!accepted.includes(r)) accepted.push(r);
+    for (let i = kept.length - 1; i >= 0; i--) if (returned.some((r) => kept[i].startsWith(`${r} `))) kept.splice(i, 1);
+  }
+  await sb.from("health_status").upsert({ key: unknown ? `${KEY}_partial` : KEY, ok: !unknown, title: "Авто-пуснатите 07.12: върнати за обаждане", detail: JSON.stringify({ at: new Date().toISOString(), returned, accepted, kept }), checked_at: new Date().toISOString() }, { onConflict: "key" });
 }
