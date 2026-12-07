@@ -2,8 +2,8 @@
 // Pure: OrdersBoard.tsx, search-actions.ts and npm run test:staff use it. It runs over every loaded order of every status.
 //
 // EXACT vs SIMILAR (owner, 07.12.2026: "LR-9TZRX77T да ми показва само конкретната поръчка, а не подобни"):
-//   - anything with a digit in it (order number, tracking, phone) is EXACT: the whole order number, the whole tracking number, or the
-//     phone (any format; the last 6+ digits are enough). Before, "LR-9TZRX77T" also matched every phone containing "977".
+//   - anything with a digit in it (order number, tracking, phone) is EXACT: the order number from its START (so it narrows while
+//     typing, the whole number = that one order), the tracking number whole (or its first 8+), the phone (any format; last 6+ digits). Before, "LR-9TZRX77T" also matched every phone containing "977".
 //   - an e-mail (has "@") is EXACT: the whole address.
 //   - only text (a name, a city, a product) is SIMILAR, and Cyrillic <-> Latin both ways: "Васил" finds Vasil / Wasil / Vassil and
 //     "Vasil" finds Васил.
@@ -49,14 +49,18 @@ export type SearchKind = "exact" | "email" | "text";
 export function searchKind(rawQuery: string): SearchKind {
   const q = rawQuery.trim();
   if (q.includes("@")) return "email";
-  if (/\d/.test(q)) return "exact";
+  if (/\d/.test(q) || /^lr(ro)?[-\s]/i.test(q)) return "exact";   // a digit, or starts like an order number ("LR-J", "LRRO-")
   return "text";
 }
 
-/** Same order number? "LR-9TZRX77T" = "lr 9tzrx77t" = "9TZRX77T" (without the LR). */
+/** Order number, matched from its START (owner 07.12.2026: "LR-J7FE" while typing must already show LR-J7FE...): every order number
+ *  has the same length, so the whole number = that one order. "LR-9TZRX77T" = "lr 9tzrx77t" = "9TZRX77T" (without the LR).
+ *  Never a piece from the middle (that was the old noise). */
 function sameRef(ref: string, qa: string): boolean {
   const r = alnum(ref);
-  return !!r && !!qa && (r === qa || (r.startsWith("lr") && r.slice(2) === qa));
+  if (!r || !qa) return false;
+  if (r.startsWith(qa) && (qa.length >= 3 || qa === r)) return true;   // "lr-j7fe..." (at least LR + 1)
+  return r.startsWith("lr") && qa.length >= 3 && r.slice(2).startsWith(qa);   // "j7fe..." without the LR
 }
 
 export function orderMatches(o: AdminOrder, rawQuery: string): boolean {
@@ -70,7 +74,8 @@ export function orderMatches(o: AdminOrder, rawQuery: string): boolean {
     const qa = alnum(q);
     if (sameRef(o.order_ref ?? "", qa)) return true;
     const waybills = [o.tracking_number, ...(o.shipments ?? []).flatMap((p) => [p.tracking_number, p.econt_shipment_number])];
-    if (qa && waybills.some((w) => w && alnum(String(w)) === qa)) return true;
+    // tracking: the whole number, or its start once 8+ characters are typed (Econt numbers are 13 digits)
+    if (qa && waybills.some((w) => { const a = w ? alnum(String(w)) : ""; return !!a && (a === qa || (qa.length >= 8 && a.startsWith(qa))); })) return true;
     // phone: only a query made of digits (+ spaces, +, -, brackets, dots) - never the digits picked out of an order number
     if (/^[\d\s+()./-]+$/.test(q)) {
       const pc = phoneCore(o.phone ?? ""), qc = phoneCore(q);

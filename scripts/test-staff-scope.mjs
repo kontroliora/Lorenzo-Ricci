@@ -131,7 +131,12 @@ t("search (owner 07.12.2026): numbers / codes / e-mail EXACT, names similar in b
   assert.deepEqual(hits("LR-9TZRX77T"), ["LR-9TZRX77T"]);          // was: every phone with "977" too
   assert.deepEqual(hits("9tzrx77t"), ["LR-9TZRX77T"]);
   assert.deepEqual(hits("lr 9tzrx77t"), ["LR-9TZRX77T"]);
-  assert.deepEqual(hits("LR-9TZRX"), []);                           // a piece of a number is not a match
+  assert.deepEqual(hits("LR-9TZRX"), ["LR-9TZRX77T", "LR-9TZRX77Q"]); // while typing: the start of a number narrows
+  assert.deepEqual(hits("LR-AB12"), ["LR-AB12CD34"]);
+  assert.deepEqual(hits("LR-AB"), ["LR-AB12CD34"]);                // no digit yet, still an order number
+  assert.deepEqual(hits("ab12cd"), ["LR-AB12CD34"]);
+  assert.deepEqual(hits("TZRX77"), []);                             // a piece from the middle is not a match
+  assert.deepEqual(hits("12CD34"), []);
   assert.deepEqual(hits("1051234567890"), ["LR-9TZRX77T"]);         // tracking, whole
   assert.deepEqual(hits("105123"), []);
   assert.deepEqual(hits("+359 899 123 977"), ["LR-9TZRX77T"]);
