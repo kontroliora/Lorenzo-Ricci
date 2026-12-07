@@ -10,12 +10,22 @@ import { useRouter } from "next/navigation";
 import { boardVersion, createLabelsForConfirmed, todaysLabelsPdf } from "./label-actions";
 
 const POLL_MS = 5_000;
+// Speed (owner 07.12.2026): every refresh downloads the whole board again, and the crons touch orders all the time. A change is
+// still picked up within 5 s, but the board is re-downloaded at most once per 20 s, and never while someone is typing in a field
+// (a note, the search): it waits for the next tick instead.
+const MIN_REFRESH_GAP_MS = 20_000;
+const typing = () => {
+  const a = document.activeElement as HTMLElement | null;
+  return !!a && (a.tagName === "INPUT" || a.tagName === "TEXTAREA" || a.isContentEditable);
+};
 
 export function LiveRefresh() {
   const router = useRouter();
   const last = useRef<string | null>(null);
   const [ago, setAgo] = useState(0);
   const lastCheck = useRef(Date.now());
+  const lastRefresh = useRef(Date.now());
+  const owed = useRef(false);   // a change was seen but the refresh was held back
   useEffect(() => {
     let stop = false;
     const tick = async () => {
@@ -24,8 +34,13 @@ export function LiveRefresh() {
         const v = await boardVersion();
         lastCheck.current = Date.now();
         if (!v) return;
-        if (last.current !== null && v !== last.current) router.refresh();
+        if (last.current !== null && v !== last.current) owed.current = true;
         last.current = v;
+        if (owed.current && Date.now() - lastRefresh.current >= MIN_REFRESH_GAP_MS && !typing()) {
+          owed.current = false;
+          lastRefresh.current = Date.now();
+          router.refresh();
+        }
       } catch { /* offline / redeploy: try again next tick */ }
     };
     tick();
@@ -36,7 +51,7 @@ export function LiveRefresh() {
     return () => { stop = true; clearInterval(t); clearInterval(c); document.removeEventListener("visibilitychange", onVis); };
   }, [router]);
   return (
-    <span title="Таблото се обновява само, на всеки 5 секунди" style={{ color: ago > 20 ? "#FAC775" : "rgba(255,255,255,0.35)", fontSize: 11 }}>
+    <span title="Таблото проверява за промени на всеки 5 секунди и се обновява най-много веднъж на 20 секунди" style={{ color: ago > 20 ? "#FAC775" : "rgba(255,255,255,0.35)", fontSize: 11 }}>
       ● на живо{ago > 20 ? ` · последна проверка преди ${ago} с` : ""}
     </span>
   );

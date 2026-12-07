@@ -35,6 +35,21 @@ export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 export const maxDuration = 60;   // the server actions of this page (labels: Econt answers 1-2 s each) run under this limit   // risk-actions use undici's ProxyAgent (lib/nekorekten.ts)
 
+// Speed (owner 07.12.2026: "Ускори панела"): the page carried ~80 columns x 1000 orders, most of them null - the column NAMES were
+// half of the 6 MB. An empty field (null / "" / [] / {}) is left out before the order goes to the browser: the board only ever reads
+// them with ?? / ! / truthiness (checked: no "=== null" on an order field in the board code), so missing = empty there. fbclid is
+// only shown as "fbclid ✓" (its first characters on hover). Nothing changes in the database.
+function slimOrder<T extends object>(o: T): T {
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(o)) {
+    if (v === null || v === undefined || v === "") continue;
+    if (Array.isArray(v) && v.length === 0) continue;
+    if (typeof v === "object" && !Array.isArray(v) && Object.keys(v as object).length === 0) continue;
+    out[k] = k === "fbclid" && typeof v === "string" ? v.slice(0, 12) : v;
+  }
+  return out as T;
+}
+
 export default async function OrdersPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   // Status + filters live in the URL (?status=to_call&pay=card&flags=repeat&m=ro); the board parses them (FiltersButton.tsx).
   const sp = await searchParams;
@@ -162,7 +177,7 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
       <AdminNav role={role} />
 
       {/* Summary counters + filterable list */}
-      <OrdersBoard orders={orders} histories={histories} log={log} nowMs={nowMs} query={query} carts={carts} stuck={stuck} stripeKey={stripeKey} role={role} staffGroup={staff} ship={ship} labelsMode={labelMode()} risk={risk} extConfigured={nekorektenConfigured()} autoStart={autoConfirmStartIso()} initialQuery={initialQuery} loadedSince={loadedSince} />
+      <OrdersBoard orders={orders.map(slimOrder)} histories={histories} log={log} nowMs={nowMs} query={query} carts={carts} stuck={stuck} stripeKey={stripeKey} role={role} staffGroup={staff} ship={ship} labelsMode={labelMode()} risk={risk} extConfigured={nekorektenConfigured()} autoStart={autoConfirmStartIso()} initialQuery={initialQuery} loadedSince={loadedSince} />
     </div>
   );
 }
