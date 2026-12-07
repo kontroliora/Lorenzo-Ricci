@@ -54,20 +54,11 @@ t("groups: parcels and senders", () => {
   assert.match(STAFF_GROUP_LABEL.womens_jewelry, /Ракитово/);
 });
 t("pages: only Поръчки + За пращане днес", () => {
-  for (const ok of ["/lr-panel-v8m3q/orders", "/lr-panel-v8m3q/orders/", "/lr-panel-v8m3q/za-prashtane", "/lr-panel-v8m3q/pratki"]) assert.equal(staffPathAllowed(ok), true, ok);
+  for (const ok of ["/lr-panel-v8m3q/orders", "/lr-panel-v8m3q/orders/", "/lr-panel-v8m3q/za-prashtane"]) assert.equal(staffPathAllowed(ok), true, ok);
   for (const no of ["/lr-panel-v8m3q/inventory", "/lr-panel-v8m3q/revenue", "/lr-panel-v8m3q/roas", "/lr-panel-v8m3q/traffic", "/lr-panel-v8m3q/reviews",
     "/lr-panel-v8m3q/waitlist", "/lr-panel-v8m3q/partner", "/lr-panel-v8m3q/romania", "/lr-panel-v8m3q/orders/confirm-emails", "/lr-panel-v8m3q", "/lr-panel-v8m3q/revenue/audit"])
     assert.equal(staffPathAllowed(no), false, no);
   assert.equal(STAFF_HOME, "/lr-panel-v8m3q/orders");
-});
-t("Проблеми с пратките: only his parcels, never the personal-profile suspicion (08.12.2026)", async () => {
-  const { staffSeesProblem } = await import("../lib/shipment-guard.ts");
-  assert.equal(staffSeesProblem({ who: "Коко", check: 1, sig: "" }, "Коко"), true);
-  assert.equal(staffSeesProblem({ who: "Коко", check: 1, sig: "" }, "Деивид"), false);
-  assert.equal(staffSeesProblem({ who: "Коко и Деивид", check: 9, sig: "" }, "Деивид"), true);
-  assert.equal(staffSeesProblem({ who: "неясно", check: 6, sig: "" }, "Коко"), false);
-  assert.equal(staffSeesProblem({ who: "Деивид", check: 7, sig: "personal" }, "Деивид"), false);
-  assert.equal(staffSeesProblem({ who: "Деивид", check: 7, sig: "" }, "Деивид"), true);
 });
 t("Непотърсени: from day 3 at the office, not collected / not returning", () => {
   const now = Date.parse("2026-12-10T12:00:00Z"), day = 86_400_000;

@@ -28,7 +28,6 @@ const OWNER_TABS: { href: string; label: string; match?: string[] }[] = [
 // Коко / Деивид: only Поръчки ("За пращане днес" is its "За изпълнение" status since 02.12.2026)
 const STAFF_TABS: { href: string; label: string; match?: string[] }[] = [
   { href: "/lr-panel-v8m3q/orders", label: "Поръчки" },
-  { href: "/lr-panel-v8m3q/pratki", label: "Проблеми с пратките" },   // only his parcels, read-only (owner 08.12.2026)
 ];
 
 /**

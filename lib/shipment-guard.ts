@@ -521,11 +521,3 @@ export function sofiaHour(at: number): number {
 }
 export const inHours = (at: number) => { const h = sofiaHour(at); return h >= 8 && h <= 20; };
 export const isDigestHour = (at: number) => [9, 18].includes(sofiaHour(at));
-
-
-/** "Проблеми с пратките" for Коко / Деивид (owner 08.12.2026): only the problems of HIS parcels (his own, or both of theirs on a mixed
- *  order). Never the suspicion that a parcel went from his personal Econt profile (check 7, sig "personal"): that one is the owner's. */
-export function staffSeesProblem(p: Pick<Problem, "who" | "check" | "sig">, person: StaffPerson): boolean {
-  if (p.check === 7 && p.sig === "personal") return false;
-  return p.who === person || p.who === "Коко и Деивид";
-}
