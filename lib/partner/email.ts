@@ -59,8 +59,9 @@ export function buildPartnerOrderEmail(v: PartnerOrderView, url: string = partne
   const lines = v.items.map((i) => `<tr${i.collection ? ' style="background:#fbf3e2"' : ""}>
       <td style="padding:9px 12px;border-bottom:1px solid #e5e7eb">${i.collection ? tag : ""}<strong>${esc(i.model)}</strong>${i.gift ? ' <span style="color:#047857;font-size:13px">· подарък</span>' : ""}${i.color || i.stone ? `<br><span style="color:#6b6456;font-size:13px">${esc([i.color, i.stone].filter(Boolean).join(" · "))}</span>` : ""}</td>
       <td style="padding:9px 12px;border-bottom:1px solid #e5e7eb;text-align:center">${i.qty}</td>
+      <td style="padding:9px 12px;border-bottom:1px solid #e5e7eb;text-align:right;white-space:nowrap">${i.gift ? "0" : esc(money(i.price * i.qty, v.market))}</td>
     </tr>`).join("");
-  const sum = (label: string, val: string, style = "") => `<tr${style ? ` style="${style}"` : ""}><td style="padding:9px 12px">${label}</td><td style="padding:9px 12px;text-align:right;white-space:nowrap">${val}</td></tr>`;
+  const sum = (label: string, val: string, style = "") => `<tr${style ? ` style="${style}"` : ""}><td colspan="2" style="padding:9px 12px">${label}</td><td style="padding:9px 12px;text-align:right;white-space:nowrap">${val}</td></tr>`;
 
   return `<!DOCTYPE html><html lang="bg">${emailHead(esc(partnerSubject(v)))}
 <body style="margin:0;padding:16px;font-family:Arial,sans-serif;background:${EMAIL_IVORY};color:${EMAIL_NAVY}">
@@ -77,10 +78,9 @@ export function buildPartnerOrderEmail(v: PartnerOrderView, url: string = partne
     ${row(v.delivery.office ? "Офис" : "Адрес", esc(v.delivery.place || "-"), false)}
    </table>
    <table style="width:100%;border-collapse:collapse;font-size:14px">
-    <thead><tr style="background:${EMAIL_IVORY}"><th style="padding:9px 12px;text-align:left">Продукт</th><th style="padding:9px 12px">Бр.</th></tr></thead>
+    <thead><tr style="background:${EMAIL_IVORY}"><th style="padding:9px 12px;text-align:left">Продукт</th><th style="padding:9px 12px">Бр.</th><th style="padding:9px 12px;text-align:right">Цена</th></tr></thead>
     <tbody>${lines}</tbody>
-    <!-- owner 08.12.2026: no product prices, discounts or delivery for Деивид - only the amount the customer pays -->
-    <tfoot>${sum(card ? "Платено с карта - за събиране" : "За събиране", esc(money(v.payment.collect, v.market)), "background:#faf7f1;font-weight:700")}</tfoot>
+    <tfoot>${v.discount > 0 ? sum("Отстъпки (1+1, код ...)", `-${esc(money(v.discount, v.market))}`, "color:#047857") : ""}${v.shipping > 0 ? sum("Доставка", esc(money(v.shipping, v.market))) : ""}${sum(v.mixed ? "Общо за твоята пратка" : "Общо поръчка", esc(money(v.total, v.market)))}${sum(card ? "Платено с карта - за събиране" : "За събиране", esc(money(v.payment.collect, v.market)), "background:#faf7f1;font-weight:700")}</tfoot>
    </table>
    ${goldButton(url, "Отвори поръчката", { margin: "24px auto 0" })}
   </div>

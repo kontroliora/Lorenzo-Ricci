@@ -369,7 +369,6 @@ export function OrdersBoard({
         onFocusOrder={setQuery}
         risk={riskOf(last)}
         role={role}
-        staffGroup={staffGroup}
         extConfigured={extConfigured}
         autoStartMs={autoStartMs}
         onSplit={() => setSplitGroups((s) => { const next = new Set(s); next.add(key); return next; })}
@@ -454,7 +453,7 @@ export function OrdersBoard({
               <FilteredEmpty unfiltered={count(tab)} where={`в „${tabLabel}“`} onClear={clearFilters} />
             ) : otherView ? (
               <>
-              {cartsOpen && <AbandonedCartsView carts={carts} now={now} onNotice={setNotice} stuck={stuck} hidePrices={staffGroup === "womens_jewelry"} />}
+              {cartsOpen && <AbandonedCartsView carts={carts} now={now} onNotice={setNotice} stuck={stuck} />}
               {showFake && (
               <>
                 <SectionHeader label={`Фалшиви · ${fake.length}`} color="#D3D1C7" />

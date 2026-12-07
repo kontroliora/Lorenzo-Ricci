@@ -35,8 +35,8 @@ const outline = (border: string, fg: string): React.CSSProperties => ({
   background: "transparent", border: `0.5px solid ${border}`, color: fg, borderRadius: 20, padding: "8px 14px", fontSize: 12, cursor: "pointer",
 });
 
-function CartCard({ cart, now, onNotice, onLocal, hidePrices = false }: {
-  cart: AbandonedCart; now: number; onNotice?: (m: string) => void; hidePrices?: boolean;   // Деивид: no product prices (08.12.2026)
+function CartCard({ cart, now, onNotice, onLocal }: {
+  cart: AbandonedCart; now: number; onNotice?: (m: string) => void;
   onLocal: (id: string, patch: { callState: CartCallState; callAttempts: number }) => void;
 }) {
   const [pending, start] = useTransition();
@@ -89,7 +89,7 @@ function CartCard({ cart, now, onNotice, onLocal, hidePrices = false }: {
               : <span style={{ width: 48, height: 48, borderRadius: 8, background: "rgba(255,255,255,0.08)", flexShrink: 0 }} aria-hidden />}
             <div style={{ color: "rgba(255,255,255,0.85)", fontSize: 13, lineHeight: 1.4 }}>
               {it.name}{it.quantity > 1 ? ` × ${it.quantity}` : ""}
-              {!hidePrices && <span style={{ color: "rgba(255,255,255,0.45)" }}> · €{it.price.toFixed(2)}</span>}
+              <span style={{ color: "rgba(255,255,255,0.45)" }}> · €{it.price.toFixed(2)}</span>
             </div>
           </div>
         ))}
@@ -122,12 +122,12 @@ function CartCard({ cart, now, onNotice, onLocal, hidePrices = false }: {
         <button disabled={pending} onClick={() => log("wrong_number")} style={outline("rgba(255,255,255,0.3)", "rgba(255,255,255,0.75)")}>Грешен номер</button>
       </div>
       {error && <div role="alert" style={{ color: "#F09595", fontSize: 12 }}>{error}</div>}
-      {formOpen && createPortal(<CreateOrderForm fromCart={fromCart} onClose={() => setFormOpen(false)} hidePrices={hidePrices} />, document.body)}
+      {formOpen && createPortal(<CreateOrderForm fromCart={fromCart} onClose={() => setFormOpen(false)} />, document.body)}
     </div>
   );
 }
 
-export function AbandonedCartsView({ carts, now, onNotice, stuck, hidePrices = false }: { carts: AbandonedCart[]; now: number; onNotice?: (m: string) => void; stuck?: StuckSummary | null; hidePrices?: boolean }) {
+export function AbandonedCartsView({ carts, now, onNotice, stuck }: { carts: AbandonedCart[]; now: number; onNotice?: (m: string) => void; stuck?: StuckSummary | null }) {
   // What the screen already knows after a click (the server data catches up on the next refresh): the new state, or gone.
   const [local, setLocal] = useState<Record<string, { callState: CartCallState; callAttempts: number }>>({});
   const merged = carts
@@ -136,7 +136,7 @@ export function AbandonedCartsView({ carts, now, onNotice, stuck, hidePrices = f
   const recent = merged.filter((c) => cartSection(c.updatedAt, now) === "recent");
   const missed = merged.filter((c) => cartSection(c.updatedAt, now) === "missed");
   const onLocal = (id: string, patch: { callState: CartCallState; callAttempts: number }) => setLocal((s) => ({ ...s, [id]: patch }));
-  const list = (arr: AbandonedCart[]) => arr.map((c) => <CartCard key={c.id} cart={c} now={now} onNotice={onNotice} onLocal={onLocal} hidePrices={hidePrices} />);
+  const list = (arr: AbandonedCart[]) => arr.map((c) => <CartCard key={c.id} cart={c} now={now} onNotice={onNotice} onLocal={onLocal} />);
 
   return (
     <>

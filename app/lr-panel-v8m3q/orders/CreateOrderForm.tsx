@@ -61,10 +61,8 @@ export function draftFromCart(c: CartDraft) {
 }
 
 // onlyNewCollection: Деивид (owner, 02.12.2026) may put only pieces of the new women's collection in an order (the server checks it too).
-export function CreateOrderForm({ onClose, from, fromCart, onlyNewCollection = false, hidePrices: hidePricesProp }: { onClose: () => void; from?: AdminOrder; fromCart?: CartDraft; onlyNewCollection?: boolean; hidePrices?: boolean }) {
+export function CreateOrderForm({ onClose, from, fromCart, onlyNewCollection = false }: { onClose: () => void; from?: AdminOrder; fromCart?: CartDraft; onlyNewCollection?: boolean }) {
   const picker = onlyNewCollection ? products.filter((p) => NEW_COLLECTION_SLUGS.has(p.slug)) : products;
-  // Деивид (owner 08.12.2026): no product prices / discounts; only the amount the customer pays (the НП field below)
-  const hidePrices = hidePricesProp ?? onlyNewCollection;
   const draft = from ? draftFromOrder(from) : fromCart ? draftFromCart(fromCart) : null;
   const [pending, start] = useTransition();
   const [msg, setMsg]         = useState("");
@@ -221,7 +219,7 @@ export function CreateOrderForm({ onClose, from, fromCart, onlyNewCollection = f
             <option value="">+ добави продукт…</option>
             {picker.map((p) => withSale(p)).map((p) => (
               <option key={p.slug} value={p.slug} style={{ color: "#000" }}>
-                {p.name}{hidePrices ? "" : ` — ${eurText(p.price, p.currency)}${isOnSale(p) ? ` (промо, беше ${eurText(p.originalPrice!, p.currency)})` : ""}`}{opoGroupOf(p.slug) ? " · 1+1" : ""}
+                {p.name} — {eurText(p.price, p.currency)}{isOnSale(p) ? ` (промо, беше ${eurText(p.originalPrice!, p.currency)})` : ""}{opoGroupOf(p.slug) ? " · 1+1" : ""}
               </option>
             ))}
           </select>
@@ -244,7 +242,7 @@ export function CreateOrderForm({ onClose, from, fromCart, onlyNewCollection = f
                     {opoGroupOf(p.slug) && (
                       <span style={{ color: "#C9A7F5", fontSize: 10, marginLeft: 6, letterSpacing: "0.08em" }}>1+1</span>
                     )}
-                    {isOnSale(p) && !hidePrices && (
+                    {isOnSale(p) && (
                       <span style={{ color: "#97C459", fontSize: 11, marginLeft: 6 }}>
                         промо {eurText(p.price, p.currency)} · <s style={{ color: "rgba(255,255,255,0.35)" }}>{eurText(p.originalPrice!, p.currency)}</s>
                       </span>
@@ -253,10 +251,10 @@ export function CreateOrderForm({ onClose, from, fromCart, onlyNewCollection = f
                   <button onClick={() => setQty(p.slug, quantity - 1)} style={qtyBtn}>−</button>
                   <span style={{ color: "#fff", fontSize: 13, minWidth: 18, textAlign: "center" }}>{quantity}</span>
                   <button onClick={() => setQty(p.slug, quantity + 1)} style={qtyBtn}>+</button>
-                  {!hidePrices && <span style={{ color: "rgba(255,255,255,0.55)", fontSize: 12, minWidth: 52, textAlign: "right" }}>{(p.price * quantity).toFixed(2)} {p.currency}</span>}
+                  <span style={{ color: "rgba(255,255,255,0.55)", fontSize: 12, minWidth: 52, textAlign: "right" }}>{(p.price * quantity).toFixed(2)} {p.currency}</span>
                 </div>
               ))}
-              {active.length > 0 && !hidePrices && (
+              {active.length > 0 && (
                 <div style={{ background: "rgba(151,196,89,0.08)", border: "0.5px solid rgba(151,196,89,0.25)", borderRadius: 8, padding: "6px 10px", display: "flex", flexDirection: "column", gap: 3 }}>
                   {active.map((b) => (
                     <div key={b.id} style={{ display: "flex", justifyContent: "space-between", color: "#97C459", fontSize: 12 }}>

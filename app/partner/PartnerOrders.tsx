@@ -198,9 +198,12 @@ function OrderCard({ o, highlight, onSaved, onToast, preview }: { o: PartnerOrde
                 <b>{i.model}</b>{i.qty > 1 ? ` × ${i.qty}` : ""}{i.gift ? <span className="text-green-800 text-[12px]"> · подарък</span> : null}
                 {(i.color || i.stone) && <><br /><span className="text-[#6b6456] text-[13px]">{[i.color, i.stone].filter(Boolean).join(" · ")}</span></>}
               </span>
+              <span className="whitespace-nowrap">{i.gift ? "0" : money(i.price * i.qty, o.currency)}</span>
             </li>
           ))}
-          {/* owner 08.12.2026: no product prices, discounts, delivery or totals for Деивид - only the amount the customer pays */}
+          {o.discount > 0 && <li className="py-2 flex justify-between text-[13px] text-green-800"><span>Отстъпки (1+1, код ...)</span><span>-{money(o.discount, o.currency)}</span></li>}
+          {o.shipping > 0 && <li className="py-2 flex justify-between text-[13px]"><span>Доставка</span><span>{money(o.shipping, o.currency)}</span></li>}
+          <li className="py-2 flex justify-between text-[14px]"><span>Общо поръчка</span><span>{money(o.total, o.currency)}</span></li>
           <li className="py-2 flex justify-between text-[15px] font-bold"><span>{card ? "Платено с карта - за събиране" : "За събиране"}</span><span>{money(o.payment.collect, o.currency)}</span></li>
         </ul>
         {/* after "📞 Звънни": his mark buttons, highlighted, scrolled under the thumb when he comes back */}

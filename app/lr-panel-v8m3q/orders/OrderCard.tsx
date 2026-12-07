@@ -221,9 +221,6 @@ export function OrderCard({
   const showBreakdown = codSub != null && codSub > 0 && Math.abs(codSub - cardOff + codShip - cod) < 0.01;
   // Money: euro for Bulgaria, lei for Romania (with the euro equivalent next to the total).
   const money = (n: number) => (ro ? fmtLei(n) : `€${n.toFixed(2)}`);
-  // Деивид (owner 08.12.2026): only what matters for the order itself - the amount the customer pays / Econt collects. No product
-  // prices, no breakdown (стока / 1+1 / отстъпки / доставка), nothing about turnover or profit.
-  const hidePrices = staffGroup === "womens_jewelry";
   const totalLabel = ro ? fmtLeiWithEuro(cod) : `€${cod.toFixed(2)}`;
 
   // Рекламация (supabase/orders_complaints.sql): a DELIVERED parcel the customer
@@ -346,7 +343,7 @@ export function OrderCard({
       {/* Portal: the card's own opacity (a fake order) must not dim the form. */}
       {/* Деивид (fulfillment; every order on his board that he works has a new-collection line, a mixed one shown whole): only the new collection */}
       {editOpen && createPortal(<EditOrderForm order={order} onClose={() => setEditOpen(false)} onNotice={onNotice} />, document.body)}
-      {similarOpen && createPortal(<CreateOrderForm from={order} onClose={() => setSimilarOpen(false)} onlyNewCollection={role === "fulfillment" && hasPartnerPart(order as never)} hidePrices={hidePrices} />, document.body)}
+      {similarOpen && createPortal(<CreateOrderForm from={order} onClose={() => setSimilarOpen(false)} onlyNewCollection={role === "fulfillment" && hasPartnerPart(order as never)} />, document.body)}
 
       {/* Некоректен клиент: the red band with the full history + external reports, manual mark, re-check, report */}
       {!excluded && !readOnly && <RiskPanel order={order} risk={risk} role={role} extConfigured={extConfigured} onFocusOrder={onFocusOrder} onNotice={onNotice} />}
@@ -401,7 +398,7 @@ export function OrderCard({
         )}
         <OrderItemsList items={order.items ?? []} />
         <div style={{ color: "#fff" }}>{ro ? (isRoOfficeMethod(order.shipping_method) ? "Locker / офис на Speedy (Румъния)" : "Куриер до адрес (Румъния)") : (order.shipping_method || (order.courier === "home" ? "Еконт до адрес" : "Еконт до офис"))} — {order.address ? <NoObf text={order.address} /> : "—"}{order.city ? `, ${order.city}` : ""}{ro && order.post_code ? `, ${order.post_code}` : ""}</div>
-        {showBreakdown && !hidePrices && (
+        {showBreakdown && (
           <div style={{ fontSize: 12, color: "rgba(255,255,255,0.5)", marginTop: 2, display: "flex", gap: 14, flexWrap: "wrap" }}>
             <span>Стока: <span style={{ color: "rgba(255,255,255,0.8)" }}>{money(codSub!)}</span></span>
             {opoOff > 0 && <span>1+1: <span style={{ color: "#97C459" }}>−{money(opoOff)}</span></span>}
@@ -428,7 +425,7 @@ export function OrderCard({
         {order.promo_code && (
           <div style={{ marginTop: 4, fontSize: 12, color: "#C0DD97" }}>
             ◈ Промо код: <span style={{ fontFamily: "monospace", color: "#fff", letterSpacing: "0.04em" }}>{order.promo_code}</span>
-            {order.promo_discount && !hidePrices ? <span style={{ color: "rgba(255,255,255,0.5)" }}> · отстъпка −{money(Number(order.promo_discount))}</span> : null}
+            {order.promo_discount ? <span style={{ color: "rgba(255,255,255,0.5)" }}> · отстъпка −{money(Number(order.promo_discount))}</span> : null}
           </div>
         )}
         {order.email_confirmed_at ? (
@@ -465,7 +462,7 @@ export function OrderCard({
             </span>
             <br />
             <span style={{ color: "rgba(255,255,255,0.6)" }}>
-              {/* money + turnover: never for Коко / Деивид (as the Рекламации summary on top) */}
+              {/* turnover: never for Коко / Деивид (as the Рекламации summary on top); the prices of the order they do see */}
               {role === "fulfillment" ? null : complaintMoney > 0
                 ? <>върнати пари <b style={{ color: "#fff" }}>{money(complaintMoney)}</b> · извадени от оборота</>
                 : <>парите остават при нас · оборотът не се променя</>}

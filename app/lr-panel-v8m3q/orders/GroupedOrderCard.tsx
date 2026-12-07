@@ -45,7 +45,7 @@ const backLink: React.CSSProperties = {
 // Merged view of 2+ NEW orders from the same customer with an IDENTICAL address.
 // Actions apply to every order in the group at once. Nothing is merged in the DB.
 export function GroupedOrderCard({
-  orders, history, onSplit, onNotice, dup, onFocusOrder, risk, role, staffGroup = null, extConfigured = false, autoStartMs = Date.parse(DEFAULT_AUTO_CONFIRM_START),
+  orders, history, onSplit, onNotice, dup, onFocusOrder, risk, role, extConfigured = false, autoStartMs = Date.parse(DEFAULT_AUTO_CONFIRM_START),
 }: {
   orders: AdminOrder[];
   history?: CustomerHistory;
@@ -55,7 +55,6 @@ export function GroupedOrderCard({
   onFocusOrder?: (ref: string) => void;
   risk?: CustomerRisk | null;   // некоректен клиент (one phone = one customer for the whole group)
   role?: string;
-  staffGroup?: "koko" | "womens_jewelry" | null;   // Деивид: no breakdown of the money (owner 08.12.2026)
   autoStartMs?: number;
   extConfigured?: boolean;
 }) {
@@ -175,7 +174,7 @@ export function GroupedOrderCard({
           ))}
         </div>
         <div style={{ color: "#fff" }}>{ro ? (isRoOfficeMethod(last.shipping_method) ? "Locker / офис на Speedy (Румъния)" : "Куриер до адрес (Румъния)") : (last.shipping_method || (last.courier === "home" ? "Еконт до адрес" : "Еконт до офис"))} — {last.address ? <NoObf text={last.address} /> : "—"}{last.city ? `, ${last.city}` : ""}</div>
-        {groupSub != null && staffGroup !== "womens_jewelry" && (
+        {groupSub != null && (
           <div style={{ fontSize: 12, color: "rgba(255,255,255,0.5)", marginTop: 2, display: "flex", gap: 14, flexWrap: "wrap" }}>
             <span>Стока: <span style={{ color: "rgba(255,255,255,0.8)" }}>{money(groupSub)}</span></span>
             <span>Доставка: <span style={{ color: "rgba(255,255,255,0.8)" }}>{groupShip > 0 ? money(groupShip) : "—"}</span></span>
