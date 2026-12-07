@@ -104,6 +104,7 @@ console.log("checks:");
   const o = order({ payment_method: "card", payment_status: "paid", stripe_payment_intent: "pi_1", tracking_number: "1000000000005", status: "shipped", shipped_at: iso(3) });
   const ps = run({ orders: [o], waybills: [wb("1000000000005", o, { cod: 79 })], statuses: { "1000000000005": acc() } });
   ok(has(ps, 2) && ps[0].urgent && !has(ps, 1), "2: paid card + COD €79 -> urgent (and not also check 1)");
+  ok(ps.find((p) => p.check === 2)?.task?.person != null && /наложен/.test(ps.find((p) => p.check === 2).task.text), "2: a task for the one who ships it (owner 08.12.2026)");
   const fine = run({ orders: [o], waybills: [wb("1000000000005", o, { cod: 0 })], statuses: { "1000000000005": acc() } });
   ok(fine.length === 0, "2: paid card + COD 0 is fine");
 }
@@ -115,6 +116,7 @@ console.log("checks:");
   const f = order({ status: "confirmed", excluded_from_stock: true });
   const ps = run({ orders: [f], waybills: [wb("1000000000007", f)], statuses: { "1000000000007": acc() } });
   ok(has(ps, 3) && /фалшива/.test(ps[0].text), "3: fake order, waybill made in the Econt app (by phone), accepted");
+  ok(/връщане/.test(ps.find((p) => p.check === 3)?.task?.text ?? ""), "3: task: ask Econt to send it back (owner 08.12.2026)");
   const again = order({ phone: f.phone, status: "confirmed", created_at: iso(40) });
   ok(!has(run({ orders: [f, again], waybills: [wb("1000000000007", f)], statuses: { "1000000000007": acc() } }), 3), "3: same customer has a live order too -> not flagged as cancelled");
 }
@@ -123,6 +125,7 @@ console.log("checks:");
   const o = order({ status: "shipped", tracking_number: "1000000000008", shipped_at: iso(3) });
   const ps = run({ orders: [o], waybills: [wb("1000000000008", o, { phone: "+359 899 111 222", name: "Друг Човек" })], statuses: { "1000000000008": acc() } });
   ok(has(ps, 4) && !ps[0].urgent, "4: waybill phone 0899111222 vs order phone -> flagged");
+  ok(ps.find((p) => p.check === 4)?.task != null, "4: task to check the number (owner 08.12.2026)");
   const same = run({ orders: [{ ...o, phone: "0899111222" }], waybills: [wb("1000000000008", o, { phone: "+359899111222" })], statuses: { "1000000000008": acc() } });
   ok(!has(same, 4), "4: +359… and 0… are the same phone");
 }
@@ -141,6 +144,7 @@ console.log("checks:");
   const o = order({});
   const ps = run({ orders: [o], waybills: [{ awb: "1000000000014", phone: "0877123456", name: "Непознат", cod: 50, createdMs: NOW - 5 * H, statusText: "" }], statuses: { "1000000000014": { ...acc(false), senderOffice: "4640" } } });
   ok(has(ps, 6) && ps.find((p) => p.check === 6).who === "Деивид", "6: unknown phone -> no order; office 4640 -> Деивид");
+  ok(ps.find((p) => p.check === 6)?.task?.person === "Деивид", "6: task to Деивид (owner 08.12.2026)");
 }
 // 7. shipped but not accepted after 24 h
 {

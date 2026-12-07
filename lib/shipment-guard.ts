@@ -116,7 +116,13 @@ const staffOf = (w: Who): StaffPerson | null => (w === "Коко" || w === "Де
 const NOT_STAFF_OFFICE = new Set(["8020"]);
 /** DD.MM in Sofia. */
 export const dm = (at: number) => new Intl.DateTimeFormat("bg-BG", { timeZone: "Europe/Sofia", day: "2-digit", month: "2-digit" }).format(new Date(at)).replace(/[^\d.]/g, "").replace(/\.$/, "");
-const task = (w: Who, text: string, urgent: boolean): { task?: StaffTask } => { const person = staffOf(w); return person ? { task: { person, text, urgent } } : {}; };
+// Owner 08.12.2026: "давай им го на тях като задачи, аз само ще ги наблюдавам" - every problem they can fix (in the panel or in their
+// Econt access) is THEIR task; a problem of both on a mixed order goes to Деивид (he calls and owns mixed orders). The owner keeps only
+// what is nobody's (office 8020, an unknown office) and watches the rest (/pratki + the Telegram escalation).
+const task = (w: Who, text: string, urgent: boolean): { task?: StaffTask } => {
+  const person = w === "Коко и Деивид" ? "Деивид" : staffOf(w);
+  return person ? { task: { person, text, urgent } } : {};
+};
 /** The label error in words staff understand. */
 export function labelErrorTask(err: string): string {
   if (/временно преустановен/i.test(err)) return "Еконт не приема пратки за адреса на клиента. Звънни на клиента да избере офис на Еконт.";
@@ -195,7 +201,10 @@ export function findProblems(inp: GuardInput): Problem[] {
       if (returned) { /* COD zeroed by Econt on the return: nothing to compare */ }
       else if (hasCardMoney(o) || isCard(o)) {
         if (w.cod > 0.01) add({ key: `2:${w.awb}`, check: 2, urgent: !finished, sig: String(w.cod), ...keep,
-          text: `Поръчката е платена с карта, а товарителница ${w.awb} е с наложен платеж ${eur(w.cod)}${after}.` });
+          text: `Поръчката е платена с карта, а товарителница ${w.awb} е с наложен платеж ${eur(w.cod)}${after}.`,
+          ...(!finished && !NOT_STAFF_OFFICE.has(st?.senderOffice ?? "") ? task(who, accepted
+            ? `Поръчката е платена с карта, а пратка ${w.awb} пътува с наложен платеж ${eur(w.cod)}. В Еконт: промяна на пратката → отпадане на наложения платеж.`
+            : `Поръчката е платена с карта, а товарителница ${w.awb} е с наложен платеж ${eur(w.cod)}. Анулирай я в Еконт и направи нова без наложен платеж, после впиши новия номер в панела.`, true) : {}) });
       } else if (!COD_EXCEPTIONS.has(w.awb) && orderGroups(o).length === 1) {   // mixed: the SUM is checked below
         const part = l.parcel ?? (() => {
           const s = splitOrder(o).find((x) => x.group === (l.group ?? orderGroups(o)[0]));
@@ -222,18 +231,22 @@ export function findProblems(inp: GuardInput): Problem[] {
             add({ key: `1:${w.awb}`, check: 1, urgent: !finished, sig: `${w.cod}/${expected}`, ...keep,
               text: `Товарителница ${w.awb} е с наложен платеж ${eur(w.cod)}, а трябва ${eur(expected)}${after}.`,
               // still with them (Econt has not taken it): they can redo the label; once it travels the money is the owner's call
-              ...(!accepted && !NOT_STAFF_OFFICE.has(st?.senderOffice ?? "") ? task(who, `Наложеният платеж на пратката е ${eur(w.cod)}, а трябва ${eur(expected)}. Направи товарителницата наново, преди да я дадеш в Еконт.`, true) : {}) });
+              ...(!finished && !NOT_STAFF_OFFICE.has(st?.senderOffice ?? "") ? task(who, accepted
+                ? `Пратка ${w.awb} пътува с наложен платеж ${eur(w.cod)}, а трябва ${eur(expected)}. В Еконт: промяна на пратката → промяна на наложения платеж на ${eur(expected)}.`
+                : `Наложеният платеж на пратката е ${eur(w.cod)}, а трябва ${eur(expected)}. Направи товарителницата наново, преди да я дадеш в Еконт.`, true) : {}) });
         }
       }
       // 3: cancelled / fake but Econt took it
       if (isDead(o) && accepted)
         add({ key: `3:${w.awb}`, check: 3, urgent: !finished, sig: o.status, ...keep,
-          text: `Поръчката е ${deadWord(o)}, но Еконт е приел пратката по товарителница ${w.awb}${after}.` });
+          text: `Поръчката е ${deadWord(o)}, но Еконт е приел пратката по товарителница ${w.awb}${after}.`,
+          ...(!finished ? task(who, `Поръчката е ${deadWord(o)}, а пратка ${w.awb} е тръгнала. В Еконт поискай връщане на пратката към нас (или звънни на Еконт да я спрат).`, true) : {}) });
       // 4: someone else's phone
       const wp = phoneCore(w.phone), op = phoneCore(o.phone);
       if (wp && op && wp !== op && !oneTypo(wp, op))
         add({ key: `4:${w.awb}`, check: 4, sig: `${wp}/${op}`, ...keep,
-          text: `Товарителница ${w.awb} е към телефон ${w.phone}${w.name ? ` (${w.name})` : ""}, а поръчката е с ${o.phone}: вероятно е закачена към грешна поръчка.` });
+          text: `Товарителница ${w.awb} е към телефон ${w.phone}${w.name ? ` (${w.name})` : ""}, а поръчката е с ${o.phone}: вероятно е закачена към грешна поръчка.`,
+          ...task(who, `Товарителница ${w.awb} е към телефон ${w.phone}, а поръчката е с ${o.phone}. Провери дали номерът е на тази поръчка; ако е закачен грешно, поправи го в панела.`, false) });
       // 10: a linked waybill accepted while the order still waits for the call
       if (o.status === "new" && accepted)
         add({ key: `10:${o.id}`, check: 10, sig: w.awb, ...base(o), who: whoOfCaller(o), awb: w.awb,
@@ -263,7 +276,8 @@ export function findProblems(inp: GuardInput): Problem[] {
     if (!cands.length) {
       const who = OFFICE_OWNER[st?.senderOffice ?? ""] ?? "неясно";
       add({ key: `6:${w.awb}`, check: 6, sig: "", orderId: null, ref: null, customer: w.name, who, awb: w.awb,
-        text: `Товарителница ${w.awb} (${w.phone || "без телефон"}, ${eur(w.cod)}) няма поръчка в панела.` });
+        text: `Товарителница ${w.awb} (${w.phone || "без телефон"}, ${eur(w.cod)}) няма поръчка в панела.`,
+        ...task(who, `Товарителница ${w.awb} (${w.phone || "без телефон"}, ${eur(w.cod)}) е направена в Еконт, но я няма в панела. Намери поръчката и впиши номера ръчно; ако товарителницата е грешна, анулирай я в Еконт.`, false) });
       continue;
     }
     const live = cands.filter((o) => !isDead(o));
@@ -271,7 +285,8 @@ export function findProblems(inp: GuardInput): Problem[] {
       const o = cands[0];
       attribute(o, w);
       if (accepted) add({ key: `3:${w.awb}`, check: 3, urgent: !finished, sig: o.status, ...base(o), who: whoOfGroups(orderGroups(o)), awb: w.awb,
-        text: `Поръчката е ${deadWord(o)}, но Еконт е приел пратка към същия клиент (товарителница ${w.awb}, направена извън панела).` });
+        text: `Поръчката е ${deadWord(o)}, но Еконт е приел пратка към същия клиент (товарителница ${w.awb}, направена извън панела).`,
+        ...task(whoOfGroups(orderGroups(o)), `Поръчката е ${deadWord(o)}, а пратка ${w.awb} към клиента е тръгнала. В Еконт поискай връщане на пратката към нас (или звънни на Еконт да я спрат).`, true) });
       continue;
     }
     const o = live[0];
@@ -298,7 +313,8 @@ export function findProblems(inp: GuardInput): Problem[] {
     const finished = uniq.every((w) => inp.statuses.get(w.awb)?.finished === true);
     const nums = uniq.map((w) => w.awb).sort();
     add({ key: `1:o:${id}`, check: 1, urgent: !finished, sig: `${nums.join(",")}/${sum}`, ...base(o), who: "Коко и Деивид", awb: nums[0],
-      text: `Смесена поръчка: двете товарителници (${uniq.map((w) => `${w.awb} ${eur(w.cod)}`).join(", ")}) събират ${eur(sum)}, а трябва ${eur(goods)}${goods !== total ? ` (или ${eur(total)})` : ""}${finished ? " (пратките вече са доставени/върнати)" : ""}.` });
+      text: `Смесена поръчка: двете товарителници (${uniq.map((w) => `${w.awb} ${eur(w.cod)}`).join(", ")}) събират ${eur(sum)}, а трябва ${eur(goods)}${goods !== total ? ` (или ${eur(total)})` : ""}${finished ? " (пратките вече са доставени/върнати)" : ""}.`,
+      ...(!finished ? task("Коко и Деивид", `Смесена поръчка: двете товарителници (${nums.join(", ")}) събират ${eur(sum)}, а трябва ${eur(goods)}. Поправи наложения платеж в Еконт (промяна на пратката → промяна на наложения платеж).`, true) : {}) });
   }
 
   // A deliberate split (owner, 02.12.2026, LR-F87LV59H: two watches to two offices, €100 + €98 = €198): when the order's live
