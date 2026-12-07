@@ -4,7 +4,7 @@ import { getPriceOverrides, applyOverrides } from "@/lib/price-overrides";
 import { getSoldOutSlugs } from "@/lib/sold-out";
 import { isCollectionSlug, collectionRank } from "@/lib/new-collection";
 import { ProductCard } from "@/components/product/ProductCard";
-import { LAST_SALE } from "@/lib/promo-phases";
+import { LAST_SALE, SALE_PAGE_TITLE } from "@/lib/promo-phases";
 import type { Product } from "@/lib/types";
 
 export const metadata: Metadata = {
@@ -41,13 +41,8 @@ export default async function LastSalePage() {
     <div className="min-h-screen pt-[116px] pb-24">
       <div className="relative py-20 sm:py-28 px-5 sm:px-8 text-center bg-black">
         <p className="font-sans text-[10px] font-light tracking-[0.32em] uppercase text-white/60 mb-5">{LAST_SALE.eyebrow}</p>
-        <h1 className="font-serif text-display-lg text-white mb-5 [text-wrap:balance]">{LAST_SALE.title}</h1>
+        <h1 className="font-serif text-display-lg text-white mb-5 [text-wrap:balance]">{SALE_PAGE_TITLE}</h1>
         <div className="w-10 h-px bg-white/40 mx-auto my-5" />
-        {LAST_SALE.subtitle && (
-          <p className="font-sans text-sm font-light text-white/80 max-w-xl mx-auto leading-relaxed tracking-wide [text-wrap:balance]">
-            {LAST_SALE.subtitle}
-          </p>
-        )}
         {groups.length > 1 && (
           <nav aria-label="Категории" className="mt-8 flex flex-wrap justify-center gap-x-5 gap-y-2">
             {groups.map((g) => (

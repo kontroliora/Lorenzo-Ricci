@@ -11,6 +11,9 @@ export interface PromoTexts {
   subtitle: string;
   ctaLabel: string;
   ctaHref: string;
+  /** Optional second, outlined button (home hero). */
+  cta2Label?: string;
+  cta2Href?: string;
   /** Sale label (home sale strip, the red chip next to "Спестявате"). */
   saleLabel: string;
   /** The badge on every product card and product page (a sold-out product keeps "Изчерпан"). */
@@ -19,13 +22,19 @@ export interface PromoTexts {
 
 export const LAST_SALE: PromoTexts = {
   eyebrow: "Lorenzo Ricci · Последна разпродажба",
-  title: "Последната колекция на Lorenzo Ricci",
-  subtitle: "", // removed (owner 07.12.2026); empty = no line under the title
-  ctaLabel: "Виж разпродажбата",
-  ctaHref: "/razprodazhba",
+  // Home hero (owner, 07.12.2026): the 1+1 on the women's jewellery up front, a second button for the watches + gift.
+  title: "Купи 1 бижу, вземи 2\u2011ро безплатно", // \u2011 = non-breaking hyphen: "2-ро" never splits
+  subtitle: "Доставка за 1–2 дни. Плащате при получаване.",
+  ctaLabel: "Виж бижутата",
+  ctaHref: "/jewellery#damska-kolekcia",
+  cta2Label: "Часовници + подарък",
+  cta2Href: "/watches",
   saleLabel: "Последна разпродажба",
   badge: "Последни бройки",
 };
+
+/** /razprodazhba page heading (kept as it was when the home hero changed, owner 07.12.2026). */
+export const SALE_PAGE_TITLE = "Последната колекция на Lorenzo Ricci";
 
 /** The top bar's line (components/layout/AnnouncementBar.tsx). */
 export const LAST_SALE_BAR = "Последна разпродажба на Lorenzo Ricci · Доставка за 1–2 дни";
