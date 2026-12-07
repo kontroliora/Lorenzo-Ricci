@@ -121,8 +121,10 @@ export async function evaluateOrder(sb: SupabaseClient, orderId: number): Promis
     if (!ok) {
       const ageMin = (Date.now() - Date.parse(o.created_at)) / 60_000;
       if (ageMin >= CHECK_GIVE_UP_MIN) {
-        await setState(sb, o.id, { ...riskPatch, auto_confirm_state: "skipped", auto_confirm_skip_reason: "проверката не мина" });
-        return { state: "skipped", reason: "проверката не мина" };
+        // the reason says WHY when it is Nekorekten's limit (07.12.2026: "100 за последните 24 часа" was hit)
+        const why = /HTTP 429|лимит/.test(chk.error ?? "") ? "проверката не мина (лимитът на Nekorekten е изчерпан)" : "проверката не мина";
+        await setState(sb, o.id, { ...riskPatch, auto_confirm_state: "skipped", auto_confirm_skip_reason: why });
+        return { state: "skipped", reason: why };
       }
       await setState(sb, o.id, { ...riskPatch, auto_confirm_state: "checking", auto_confirm_skip_reason: null });
       return { state: "checking", reason: chk.error ?? null };
@@ -217,6 +219,19 @@ export async function runAutoConfirm(sb: SupabaseClient, opts: { maxConfirm?: nu
       continue;
     }
     await logSystem(sb, o.id, "авто-потвърждение", "потвърдена автоматично (Nekorekten: 0 сигнала, всички условия)");
+    // Econt refused the RECEIVER's address (07.12.2026: an e-mail typed in the address field): nobody was told to call, so the order
+    // goes straight back to the call list. A place Econt has suspended is NOT this case (it is retried automatically).
+    const lerr = r.label && !r.label.ok ? String(r.label.error ?? "") : "";
+    if (lerr && /получател/i.test(lerr) && !/преустановен/i.test(lerr)) {
+      const why = "Еконт не прие адреса – звънни за точен адрес";
+      const { data: back } = await sb.from("orders").update({ status: "new", call_state: "pending", auto_confirm_state: "skipped", auto_confirm_skip_reason: why })
+        .eq("id", o.id).eq("status", "confirmed").select("id");
+      if (back?.length) {
+        await logSystem(sb, o.id, "авто-потвърждение", `върната за обаждане: ${lerr.slice(0, 160)}`);
+        out.skipped++;
+        continue;
+      }
+    }
     out.confirmed.push(ref);
     if (r.label && !r.label.ok) out.labelErrors.push(`${ref}: ${r.label.error}`);
   }

@@ -173,13 +173,13 @@ export async function searchQuota(): Promise<{ used: number; limit: number; plan
 const QUOTA_RESERVE = 5;   // left for "Провери отново" by hand
 
 /**
- * One quota for both (owner 07.12.2026): the check at every NEW order goes first. The call-list cron leaves room for the new orders
- * still to come today - ~3 per hour until midnight UTC (their day; ~46 COD orders a day) - plus the hand reserve.
+ * One quota for both (owner 07.12.2026): the check at every NEW order goes first. Nekorekten's limit is a ROLLING window ("100 за
+ * последните 24 часа", found 07.12.2026 - not a day that resets at midnight), so the call-list cron always leaves room for a full
+ * day of new orders (~46 COD a day) plus the hand reserve, whatever the hour. It only spends what is above that.
  */
-export function reserveForNewOrders(now = Date.now()): number {
-  const d = new Date(now);
-  const hoursLeft = 24 - d.getUTCHours() - d.getUTCMinutes() / 60;
-  return QUOTA_RESERVE + Math.ceil(hoursLeft * 3);
+export const NEW_ORDER_RESERVE = 60;
+export function reserveForNewOrders(): number {
+  return QUOTA_RESERVE + NEW_ORDER_RESERVE;
 }
 
 export type CallListRun = {

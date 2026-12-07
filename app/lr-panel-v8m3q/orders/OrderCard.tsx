@@ -1,4 +1,5 @@
 "use client";
+import { EmailLink } from "./EmailLink";
 import { useState, useEffect, useTransition } from "react";
 import { createPortal } from "react-dom";
 import { useBoardMoves } from "./board-moves";
@@ -379,7 +380,7 @@ export function OrderCard({
       {/* E-mail (owner + employee only; the partner view never gets it, lib/partner/orders.ts) */}
       <div style={{ margin: "0 0 12px", fontSize: 14 }}>
         {order.email
-          ? <a href={`mailto:${order.email}`} style={{ color: "#85B7EB", textDecoration: "none", wordBreak: "break-all" }}>✉ {order.email}</a>
+          ? <EmailLink email={order.email} style={{ color: "#85B7EB", textDecoration: "none", wordBreak: "break-all" }} />
           : <span style={{ color: "rgba(255,255,255,0.35)" }}>✉ няма имейл</span>}
       </div>
 

@@ -40,7 +40,12 @@ export type DeliveryLike = { econt_office_code?: string | null; shipping_method?
 export function hasDelivery(o: DeliveryLike): boolean {
   if (String(o.econt_office_code ?? "").trim()) return true;
   const toAddress = /адрес/i.test(String(o.shipping_method ?? ""));
-  return toAddress && String(o.city ?? "").trim().length >= 2 && String(o.address ?? "").trim().length >= 8;
+  const a = String(o.address ?? "").trim();
+  // a real street address: no e-mail / link in it (07.12.2026: "name@abv.bg" in the address field), letters AND a number or a
+  // street / quarter / block word ("ул. Рибарска 51", "ж.к. Младост бл. 12", "кв. Изток")
+  const looksLikeAddress = a.length >= 8 && !/@|https?:|www\./i.test(a) && /\p{L}{2,}/u.test(a)
+    && (/\d/.test(a) || /(^|[\s.,])(ул|улица|бул|кв|ж\.?\s?к|бл|блок|вх|ап|местност|м-ст|махала|с\.)/i.test(a));
+  return toAddress && String(o.city ?? "").trim().length >= 2 && looksLikeAddress;
 }
 
 export type AutoInput = {

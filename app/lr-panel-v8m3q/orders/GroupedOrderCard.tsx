@@ -1,4 +1,5 @@
 "use client";
+import { EmailLink } from "./EmailLink";
 import { useState, useTransition } from "react";
 import { RiskBadge, RiskPanel, riskCardStyle } from "./RiskUi";
 import { AutoConfirmBadge } from "./AutoConfirmUi";
@@ -145,7 +146,7 @@ export function GroupedOrderCard({
       {/* E-mail(s) of the grouped orders (owner + employee only) */}
       <div style={{ margin: "0 0 12px", fontSize: 14, display: "flex", gap: 12, flexWrap: "wrap" }}>
         {groupEmails.length > 0
-          ? groupEmails.map((e) => <a key={e} href={`mailto:${e}`} style={{ color: "#85B7EB", textDecoration: "none", wordBreak: "break-all" }}>✉ {e}</a>)
+          ? groupEmails.map((e) => <EmailLink key={e} email={e} style={{ color: "#85B7EB", textDecoration: "none", wordBreak: "break-all" }} />)
           : <span style={{ color: "rgba(255,255,255,0.35)" }}>✉ няма имейл</span>}
       </div>
 
