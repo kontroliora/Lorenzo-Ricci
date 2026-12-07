@@ -1263,7 +1263,7 @@ async function addSmsToPending(sb: SupabaseClient, now: number): Promise<AutoRet
     const num = String(s.econt_shipment_number);
     if (/^(ОК|има SMS)/.test(log[num] ?? "")) continue;
     // after the last update one more status read is still owed (Econt lags): only then the label is given up
-    if ((tries[num] ?? 0) >= SMS_TRIES && !/^заявено/.test(log[num] ?? "")) continue;
+    if ((tries[num] ?? 0) >= SMS_TRIES && !/^(заявено|не мина след \d+ опита: Еконт не показва SMS$)/.test(log[num] ?? "")) continue;
     const o = await readOrder(sb, s.order_id);
     if (!o || o.status !== "confirmed" || o.source_site === "chronobg") continue;
     const account = await accountOfShipment(sb, o, s);
@@ -1287,7 +1287,26 @@ async function addSmsToPending(sb: SupabaseClient, now: number): Promise<AutoRet
       continue;
     }
     if ((raw as { sendTime?: unknown }).sendTime != null) { log[num] = "Еконт вече я е приел: SMS не може да се добави"; continue; }
-    if ((tries[num] ?? 0) >= SMS_TRIES) { log[num] = `не мина след ${SMS_TRIES} опита: Еконт не показва SMS`; continue; }
+    if ((tries[num] ?? 0) >= SMS_TRIES) {
+      // owner 07.12.2026: "трябва да може автоматично". Econt kept the same number without SMS after 3 updates: the label is made
+      // AGAIN (a new label always carries SMS). Only while it is NOT printed (no paper label can be on the box yet) and only when the
+      // new one passes Econt's validate first; a printed one is left as it is and listed.
+      if ((s as { printed_at?: string | null }).printed_at) { log[num] = `не мина след ${SMS_TRIES} опита; етикетът е принтиран: не е пипана`; continue; }
+      const pre = await preflightLabel(sb, o, s);
+      if (pre) { log[num] = `не мина след ${SMS_TRIES} опита; новата не минава: ${pre}`; continue; }
+      const del = await deleteInEcont(account, num).catch((e) => ({ ok: false, error: String(e) }));
+      if (!del.ok) { log[num] = `не мина след ${SMS_TRIES} опита; анулирането не успя: ${del.error ?? ""}`; continue; }
+      await sb.from("order_shipments").update({ econt_label_status: "cancelled", econt_label_error: null }).eq("id", s.id).eq("econt_label_status", "created");
+      const r = await createShipmentLabel(sb, s.id).catch((e) => ({ ok: false as const, error: String(e) }));
+      const { count: n } = await sb.from("order_status_log").select("order_id", { count: "exact", head: true }).eq("order_id", o.id);
+      await sb.from("order_status_log").insert({
+        order_id: o.id, old_status: `товарителница ${num}`, changed_by: null, changed_by_email: "система", change_number: (n ?? 0) + 1,
+        new_status: r.ok ? `анулирана (без SMS), нова ${r.shipmentNumber} със SMS от Еконт: принтирай новия етикет` : `анулирана (без SMS); новата не се създаде: ${r.error.slice(0, 200)}`,
+      });
+      log[num] = r.ok ? `ОК: направена наново ${r.shipmentNumber} (със SMS)` : `анулирана, новата не се създаде: ${r.error.slice(0, 200)}`;
+      out.push({ shipmentId: s.id, ok: r.ok, text: r.ok ? `${num} -> ${r.shipmentNumber} (SMS)` : `${num}: ${r.error}` });
+      continue;
+    }
     const pre = await preflightLabel(sb, o, s);
     if (pre) { log[num] = `не е пипана - новата не минава: ${pre}`; tries[num] = SMS_TRIES; continue; }
     const prep = await prepareLabel(sb, o, s, customerPaysFor(o, s));
