@@ -239,8 +239,9 @@ const catalog: Product[] = [
     sku: "LR-MIDNIGHT-ECL",
     name: "Golden Eclipse",
     category: "watches",
-    // 01.12.2026 (owner): back to the plain €279 - no struck price, no sale badge (sold out).
-    price: 279,
+    // 07.12.2026 (owner): €119, struck €279 shown.
+    price: 119,
+    originalPrice: 279,
     currency: "€",
     inStock: true,
     warranty: "Търговска гаранция 5 години",
