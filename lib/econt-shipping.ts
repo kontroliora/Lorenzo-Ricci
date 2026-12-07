@@ -1190,7 +1190,8 @@ export async function editCodPayoutToBank(sb: SupabaseClient): Promise<number> {
       can = r.possibleShipmentEditions?.[0]?.possibleShipmentEditions ?? [];
     } catch (e) { prog.done[num] = `проверката не мина: ${e instanceof Error ? e.message : e}`; n++; continue; }
     if (!can.includes(NP_EDIT)) { prog.done[num] = `не може: ${can.join(", ") || "няма възможни редакции"}`; continue; }
-    const prep = await prepareLabel(sb, o, s);
+    // the label is built as for a confirmed order (these are already "shipped"; only its services are sent to Econt)
+    const prep = await prepareLabel(sb, { ...o, status: "confirmed" }, s);
     if (!prep.ok) { prog.done[num] = `не е пипана: ${prep.error}`; continue; }
     const full = prep.built.label as Record<string, unknown>;
     const label: Record<string, unknown> = { shipmentNumber: Number(num), services: full.services };
