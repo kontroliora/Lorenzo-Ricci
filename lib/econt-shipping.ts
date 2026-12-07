@@ -1168,6 +1168,19 @@ export async function editCodPayoutToBank(sb: SupabaseClient): Promise<number> {
   const { data: hs } = await sb.from("health_status").select("detail").eq("key", "_np_bank_edit").maybeSingle();
   type Prog = { phase: "probe" | "wait" | "run" | "stop" | "done"; done: Record<string, string>; at?: string };
   const prog: Prog = hs ? (JSON.parse(String((hs as { detail: string }).detail)) as Prog) : { phase: "probe", done: {} };
+  // after the probe: ONE read-only look at the probed parcel in Econt (its status / services as Econt has them now), stored once
+  if (prog.phase === "wait" && !("look" in prog)) {
+    const num = Object.keys(prog.done).find((k) => prog.done[k].startsWith("ОК"));
+    if (num) {
+      try {
+        const r = await econtCall<unknown>("lorenzo-ricci", "Shipments/ShipmentService.getShipmentStatuses", { shipmentNumbers: [num] });
+        (prog as Prog & { look?: string }).look = JSON.stringify(r).slice(0, 12000);
+      } catch (e) { (prog as Prog & { look?: string }).look = `грешка: ${e instanceof Error ? e.message : e}`; }
+      prog.at = new Date().toISOString();
+      await sb.from("health_status").upsert({ key: "_np_bank_edit", ok: true, title: "НП по банков път: редакция на пратки на път", detail: JSON.stringify(prog), checked_at: prog.at }, { onConflict: "key" });
+    }
+    return 0;
+  }
   if (prog.phase !== "probe" && prog.phase !== "run") return 0;
   const ag = await cdAgreementOf("lorenzo-ricci");
   if (!ag.num) return 0;
@@ -1206,7 +1219,7 @@ export async function editCodPayoutToBank(sb: SupabaseClient): Promise<number> {
     if (full.packingListType) { label.packingListType = full.packingListType; label.packingList = full.packingList; }
     try {
       const r = await econtCall<unknown>("lorenzo-ricci", "Shipments/LabelService.updateLabel", { label, paymentAdditionPrice: { side: "sender", method: "credit" } });
-      prog.done[num] = `ОК: ${JSON.stringify(r).slice(0, 600)}`;
+      prog.done[num] = `ОК: ${JSON.stringify(r).slice(0, 6000)}`;
       const { count } = await sb.from("order_status_log").select("order_id", { count: "exact", head: true }).eq("order_id", o.id);
       await sb.from("order_status_log").insert({ order_id: o.id, old_status: `товарителница ${num}`, new_status: `НП по банков път (${ag.num}): редакция в Еконт`, changed_by: null, changed_by_email: "система", change_number: (count ?? 0) + 1 });
     } catch (e) {
