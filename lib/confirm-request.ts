@@ -1,6 +1,7 @@
-// "Потвърдете поръчката си" e-mail (owner, 18.11.2026): customers whose order is at "не вдига (1)" or "не вдига (2)" get ONE
-// e-mail with a signed button; a click confirms the order exactly like a phone confirmation (app/api/order-confirm).
-// Sent once per order: confirm_email_sent_at is CLAIMED (set only while NULL) before Resend is called; a failed send clears it.
+// "Потвърдете поръчката си" e-mail (owner, 18.11.2026): customers whose order is at "не вдига (1)", "(2)" or "(3)" get the e-mail
+// with a signed button; a click confirms the order exactly like a phone confirmation (app/api/order-confirm).
+// Owner 07.12.2026: at EVERY "Не вдига" press, up to 3 (was once per order). One e-mail per press: confirm_email_sent_at is CLAIMED
+// (only while it is NULL or older than this press, last_attempt_at) before Resend is called; a failed send puts the old value back.
 // Bulgarian template only: a Romanian order is never mailed (CLAUDE.md, lib/mail-policy.ts).
 // mail-policy: confirm_request
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -29,7 +30,7 @@ export type ConfirmRow = {
   items: unknown; total: number | null; status: string; call_state: string; call_attempts: number;
   excluded_from_stock?: boolean | null; is_international?: boolean | null; ship_country?: string | null; lang?: string | null;
   payment_method?: string | null; payment_status?: string | null; stripe_payment_intent?: string | null;
-  confirm_email_sent_at?: string | null; email_confirmed_at?: string | null; created_at?: string;
+  confirm_email_sent_at?: string | null; email_confirmed_at?: string | null; created_at?: string; last_attempt_at?: string | null;
   source_site?: string | null; tracking_number?: string | null; econt_shipment_number?: string | null;
 };
 
@@ -50,7 +51,7 @@ export const hasEmail = (o: { email?: string | null }) => EMAIL_RE.test(String(o
 export function isNoAnswerTarget(o: ConfirmRow): boolean {
   return o.status === "new"
     && o.call_state === "no_answer"
-    && (o.call_attempts === 1 || o.call_attempts === 2)
+    && o.call_attempts >= 1 && o.call_attempts <= CONFIRM_MAX_PRESSES
     && !o.email_confirmed_at
     && !o.excluded_from_stock
     && !o.is_international
@@ -60,8 +61,18 @@ export function isNoAnswerTarget(o: ConfirmRow): boolean {
     && langOf(o) === "bg";
 }
 
-/** May get the e-mail now: a target with an e-mail address that has not been mailed yet. */
-export const mayMail = (o: ConfirmRow) => isNoAnswerTarget(o) && hasEmail(o) && !o.confirm_email_sent_at;
+/** E-mails at most at this many "Не вдига" presses (one per press). */
+export const CONFIRM_MAX_PRESSES = 3;
+
+/** Not mailed for THIS press yet: never mailed, or the last mail is older than the last "Не вдига". */
+export function notMailedThisPress(o: { confirm_email_sent_at?: string | null; last_attempt_at?: string | null }): boolean {
+  if (!o.confirm_email_sent_at) return true;
+  const sent = Date.parse(o.confirm_email_sent_at), press = Date.parse(o.last_attempt_at ?? "");
+  return Number.isFinite(press) && sent < press;
+}
+
+/** May get the e-mail now: a target with an e-mail address that has not been mailed for this press yet. */
+export const mayMail = (o: ConfirmRow) => isNoAnswerTarget(o) && hasEmail(o) && notMailedThisPress(o);
 
 const esc = (s: unknown) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]!));
 
@@ -164,8 +175,11 @@ export const CONFIRM_SELECT = "*";
  * own click) no longer matches and gets no e-mail - nothing is decided from the copy read a few milliseconds before.
  */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-export function stillTarget<Q>(q: Q): Q { const b = q as any;
-  return b.is("confirm_email_sent_at", null).eq("status", "new").eq("call_state", "no_answer").in("call_attempts", [1, 2])
+export function stillTarget<Q>(q: Q, o?: { confirm_email_sent_at?: string | null; call_attempts?: number }): Q { const b = q as any;
+  // not mailed for this press: the value read is still there (NULL, or the older mail) and the press count is the same
+  const mail = o?.confirm_email_sent_at ? b.eq("confirm_email_sent_at", o.confirm_email_sent_at) : b.is("confirm_email_sent_at", null);
+  const press = o?.call_attempts != null ? mail.eq("call_attempts", o.call_attempts) : mail;
+  return press.eq("status", "new").eq("call_state", "no_answer").in("call_attempts", [1, 2, 3])
     .is("email_confirmed_at", null).is("tracking_number", null).is("econt_shipment_number", null)
     .not("excluded_from_stock", "is", true).not("is_international", "is", true)
     .or(`source_site.is.null,source_site.eq.${MAIN_SITE}`) as Q;
@@ -190,7 +204,7 @@ export async function sendConfirmRequest(sb: SupabaseClient, orderId: number): P
     if (error || !data) return { ok: false, reason: error?.message ?? "поръчката липсва" };
     const o = data as ConfirmRow;
     if (!("confirm_email_sent_at" in o)) return { ok: false, reason: "миграцията supabase/orders_email_confirm.sql не е пусната" };
-    if (!mayMail(o)) return { ok: false, reason: o.confirm_email_sent_at ? "вече изпратен" : !hasEmail(o) ? "няма имейл" : "не е „не вдига (1/2)“" };
+    if (!mayMail(o)) return { ok: false, reason: !isNoAnswerTarget(o) ? "не е „не вдига (1/2/3)“" : !hasEmail(o) ? "няма имейл" : "вече изпратен" };
     if (!mayEmail("confirm_request", langOf(o), "bg")) return { ok: false, reason: "не е българска поръчка" };
     const url = confirmUrl(o.id);
     if (!url) return { ok: false, reason: "няма ORDER_CONFIRM_SECRET / CRON_SECRET" };
@@ -198,7 +212,7 @@ export async function sendConfirmRequest(sb: SupabaseClient, orderId: number): P
     const to = String(o.email).trim();
     const ref = String(o.order_ref ?? o.id);
     if (dry) {
-      const still = await stillTarget(sb.from("orders").select("id").eq("id", o.id));
+      const still = await stillTarget(sb.from("orders").select("id").eq("id", o.id), o);
       if (still.error) return { ok: false, reason: still.error.message };
       if (!still.data?.length) return { ok: false, reason: "вече не е цел (проверка в базата)" };
       console.log(`[confirm-request] DRY-RUN would send ${ref} to ${maskEmail(to)}`);
@@ -207,7 +221,7 @@ export async function sendConfirmRequest(sb: SupabaseClient, orderId: number): P
 
     // Check + mark in ONE statement (stillTarget): only the row that is still a target at this moment is claimed; 0 rows = no e-mail.
     const nowIso = new Date().toISOString();
-    const claim = await stillTarget(sb.from("orders").update({ confirm_email_sent_at: nowIso }).eq("id", o.id)).select("id");
+    const claim = await stillTarget(sb.from("orders").update({ confirm_email_sent_at: nowIso }).eq("id", o.id), o).select("id");
     if (claim.error) return { ok: false, reason: claim.error.message };
     if (!claim.data?.length) return { ok: false, reason: NOT_CLAIMED };
 
@@ -217,7 +231,7 @@ export async function sendConfirmRequest(sb: SupabaseClient, orderId: number): P
     });
     if (e) {
       console.error("[confirm-request] send failed", o.id, e.message);
-      await sb.from("orders").update({ confirm_email_sent_at: null }).eq("id", o.id).eq("confirm_email_sent_at", nowIso);
+      await sb.from("orders").update({ confirm_email_sent_at: o.confirm_email_sent_at ?? null }).eq("id", o.id).eq("confirm_email_sent_at", nowIso);
       return { ok: false, reason: e.message };
     }
     return { ok: true };

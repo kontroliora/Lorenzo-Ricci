@@ -3,6 +3,7 @@ import { EmailLink, NoObf } from "./EmailLink";
 import { useState, useTransition } from "react";
 import { RiskBadge, RiskPanel, riskCardStyle } from "./RiskUi";
 import { AutoConfirmBadge } from "./AutoConfirmUi";
+import { callPlan } from "@/lib/call-plan";
 import { DEFAULT_AUTO_CONFIRM_START } from "@/lib/auto-confirm-rules";
 import { riskLevel, type CustomerRisk } from "@/lib/customer-risk-shared";
 import { isRoOfficeMethod } from "@/lib/ro/config";
@@ -115,8 +116,10 @@ export function GroupedOrderCard({
     histBadge = { text: "Нов клиент", bg: "#173404", fg: "#97C459" };
   }
 
+  // late call (lib/call-plan.ts, owner 07.12.2026): the whole group is red when one of its orders is
+  const late = orders.some((o) => o.status === "new" && callPlan(o.call_attempts ?? 0, o.created_at, (o.call_attempt_times ?? []).filter(Boolean), Date.now(), o.last_attempt_at).red);
   return (
-    <div data-dup={dup ? "1" : undefined} data-form-open={pending || cancelStep !== "closed" ? "1" : undefined} style={{ background: dup ? DUP_BG : "rgba(255,255,255,0.03)", border: `0.5px solid ${dup ? DUP_BORDER : "rgba(93,202,165,0.4)"}`, borderRadius: 12, padding: "16px 18px", boxShadow: "5px 5px 0 -2px rgba(255,255,255,0.03), 3px 3px 0 -1px rgba(93,202,165,0.15)", ...riskCardStyle(riskLevel(risk)) }}>
+    <div data-late={late ? "1" : undefined} data-dup={dup ? "1" : undefined} data-form-open={pending || cancelStep !== "closed" ? "1" : undefined} style={{ background: dup ? DUP_BG : late ? "rgba(163,45,45,0.16)" : "rgba(255,255,255,0.03)", border: `${late ? "1px" : "0.5px"} solid ${dup ? DUP_BORDER : late ? "#E24B4A" : "rgba(93,202,165,0.4)"}`, borderRadius: 12, padding: "16px 18px", boxShadow: "5px 5px 0 -2px rgba(255,255,255,0.03), 3px 3px 0 -1px rgba(93,202,165,0.15)", ...riskCardStyle(riskLevel(risk)) }}>
       {/* Header */}
       <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
         <div>

@@ -242,7 +242,7 @@ async function cancelPaidCardOrder(
 async function autoConfirmRequest(supabase: SupabaseClient, id: number): Promise<void> {
   if (!CONFIRM_REQUEST_AUTO) return;
   const r = await sendConfirmRequest(supabase, id);
-  if (!r.ok && r.reason !== "dry-run" && r.reason !== NOT_CLAIMED && r.reason !== "вече изпратен" && r.reason !== "няма имейл" && r.reason !== "не е „не вдига (1/2)“") console.warn("[orders] confirm e-mail not sent", id, r.reason);
+  if (!r.ok && r.reason !== "dry-run" && r.reason !== NOT_CLAIMED && r.reason !== "вече изпратен" && r.reason !== "няма имейл" && r.reason !== "не е „не вдига (1/2/3)“") console.warn("[orders] confirm e-mail not sent", id, r.reason);
 }
 
 // „Не вдига" → never locks. Atomic server-side increment (no race on rapid

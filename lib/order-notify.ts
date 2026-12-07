@@ -1,5 +1,4 @@
 // mail-policy: order_confirmation, card_paid
-import { ORDER_ACCEPTED_TEXT } from "./customer-texts";
 import { parcelsBlockHtml } from "./parcel-email";
 import { Resend } from "resend";
 import { buildUserData, eventSourceUrl, mayPostPurchase, sendCapiEvents, type CapiContext } from "@/lib/meta-capi";
@@ -222,8 +221,8 @@ ${emailHead("Вашата поръчка от Lorenzo Ricci")}
             <td style="padding:32px 40px 0">
               <p style="margin:0 0 6px;font-family:'Georgia',serif;font-size:22px;color:#0a0e1f">Благодарим Ви, ${firstName}!</p>
               <p style="margin:0 0 28px;color:#666;font-size:14px;line-height:1.6">${opts.paidByCard
-                ? `Плащането Ви с карта е получено. ${ORDER_ACCEPTED_TEXT} Не се дължи плащане при доставка.`
-                : ORDER_ACCEPTED_TEXT}</p>
+                ? "Плащането Ви с карта е получено, благодарим Ви! Подготвяме поръчката за изпращане. Доставка за 1–2 работни дни с Еконт. Не се дължи плащане при доставка."
+                : "Получихме Вашата поръчка. Наш представител ще се свърже с Вас по телефона за потвърждение. Доставка за 1–2 работни дни с Еконт."}</p>
 
               <!-- Divider -->
               <div style="border-top:1px solid #e8dfc8;margin-bottom:28px"></div>

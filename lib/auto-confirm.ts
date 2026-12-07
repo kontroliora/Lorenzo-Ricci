@@ -18,7 +18,7 @@ import { checkCustomer, nekorektenConfigured, autoConfirmStartIso } from "./neko
 import { confirmOrderCore } from "./order-confirm";
 import { isRoOrder } from "./market";
 import { isPendingPayment, isUnpaidCardAttempt } from "./order-status";
-import { autoSkipReason, staffCallLine, CHECK_GIVE_UP_MIN, DEFAULT_AUTO_CONFIRM_DELAY_MIN, DEFAULT_AUTO_CONFIRM_MAX_EUR, isAutoPending } from "./auto-confirm-rules";
+import { autoSkipReason, staffCallLine, AUTO_CONFIRM_ON, CHECK_GIVE_UP_MIN, DEFAULT_AUTO_CONFIRM_DELAY_MIN, DEFAULT_AUTO_CONFIRM_MAX_EUR, isAutoPending } from "./auto-confirm-rules";
 
 const CHECK_TIMEOUT_MS = 5_000;
 /** false (owner 07.12.2026): the Nekorekten result, our own history, the hand mark and the sum are shown, but do not block. */
@@ -103,7 +103,7 @@ export async function evaluateOrder(sb: SupabaseClient, orderId: number): Promis
     if (!card && o.status !== "new") return { state: "ignored", reason: "не е нова" };
 
     const outside = outsideReason(o);
-    if (outside && !card) {
+    if (outside && !card && AUTO_CONFIRM_ON) {
       await setState(sb, o.id, { auto_confirm_state: "skipped", auto_confirm_skip_reason: outside });
       return { state: "skipped", reason: outside };
     }
@@ -119,6 +119,14 @@ export async function evaluateOrder(sb: SupabaseClient, orderId: number): Promis
 
     if (card) {   // confirmed by its payment: the result is only recorded
       await setState(sb, o.id, riskPatch, false);
+      return { state: "recorded" };
+    }
+    // Automatic confirmation OFF (owner 07.12.2026 evening): the check is information only. 'manual' = checked, nothing decided (the
+    // cron no longer picks it up); an unanswered check is retried for CHECK_GIVE_UP_MIN like before, then left as 'manual'.
+    if (!AUTO_CONFIRM_ON) {
+      const ageMin = (Date.now() - Date.parse(o.created_at)) / 60_000;
+      const done = ok || ageMin >= CHECK_GIVE_UP_MIN || !!outside;
+      await setState(sb, o.id, { ...riskPatch, auto_confirm_state: done ? "manual" : "checking", auto_confirm_skip_reason: null });
       return { state: "recorded" };
     }
     if (!ok && NEKOREKTEN_BLOCKS) {
@@ -174,7 +182,7 @@ export async function evaluateNewOrder(sb: SupabaseClient, orderRef: string): Pr
   if (!id) return { state: "ignored", reason: "няма я" };
   const r = await evaluateOrder(sb, id);
   // no waiting time (owner 07.12.2026: "веднага"): confirmed right here, through the same step as the cron (label included)
-  if (r.state === "pending" && autoConfirmSettings().delayMin === 0) await runAutoConfirm(sb, { maxEvaluate: 0, maxConfirm: 3 });
+  if (AUTO_CONFIRM_ON && r.state === "pending" && autoConfirmSettings().delayMin === 0) await runAutoConfirm(sb, { maxEvaluate: 0, maxConfirm: 3 });
   return r;
 }
 
@@ -207,7 +215,8 @@ export async function runAutoConfirm(sb: SupabaseClient, opts: { maxConfirm?: nu
     .order("created_at", { ascending: false }).limit(opts.maxEvaluate ?? 8);
   if ((opts.maxEvaluate ?? 8) > 0) for (const r of (open ?? []) as { id: number }[]) { await evaluateOrder(sb, r.id); out.evaluated++; }
 
-  // b) the due ones
+  // b) the due ones (none while the automatic confirmation is off: nothing is ever 'pending')
+  if (!AUTO_CONFIRM_ON) return out;
   const { data: due } = await sb.from("orders").select("*").eq("status", "new").eq("auto_confirm_state", "pending")
     .lte("auto_confirm_at", new Date().toISOString()).order("auto_confirm_at", { ascending: true }).limit(opts.maxConfirm ?? 6);
   for (const o of (due ?? []) as Row[]) {

@@ -2,6 +2,11 @@
 // browser. The server half (check at the new order, the 5-minute cron, "Спри авто") is lib/auto-confirm.ts.
 import { normPhone } from "./customer-risk-shared";
 
+/** OFF (owner 07.12.2026 evening): every order is confirmed BY HAND ("Потвърди" in the panel) - Деивид: many customers refuse on the
+ *  phone, every one is called. Nekorekten.com is still asked, but only as information on the card (the pill with the reports);
+ *  nothing is confirmed automatically. true brings the automatic confirmation back as it was. */
+export const AUTO_CONFIRM_ON = false;
+
 /** Orders created before this moment are never evaluated: they stay "за обаждане" as before ("Стара – ръчно"). */
 export const DEFAULT_AUTO_CONFIRM_START = "2026-12-07T00:00:00+02:00";
 export const DEFAULT_AUTO_CONFIRM_MAX_EUR = 200;
@@ -9,7 +14,7 @@ export const DEFAULT_AUTO_CONFIRM_DELAY_MIN = 0;   // owner 07.12.2026: "вед�
 /** A new order whose Nekorekten check has not answered for this long goes to the manual list ("проверката не мина"). */
 export const CHECK_GIVE_UP_MIN = 30;
 
-export type AutoState = "checking" | "pending" | "skipped" | "stopped" | "done";
+export type AutoState = "checking" | "pending" | "skipped" | "stopped" | "done" | "manual";   // manual = auto OFF, only checked
 
 /** Bulgarian mobile: +359 8x/9x + 7 digits (written as 08x/09x... or +359...). */
 export function isBgMobile(phone: unknown): boolean {
@@ -92,6 +97,7 @@ export type AutoBadge =
 export function autoBadge(o: AutoOrderLike, startMs: number, now: number): AutoBadge | null {
   const st = o.auto_confirm_state ?? null;
   if (st === "done") return { kind: "done", reports: o.risk_reports_count ?? null };
+  if (!AUTO_CONFIRM_ON) return null;
   if (o.status !== "new") return null;
   if (st === "pending") return { kind: "pending", minutes: Math.max(0, Math.ceil((Date.parse(o.auto_confirm_at ?? "") - now) / 60_000) || 0) };
   if (st === "checking") return { kind: "checking" };
@@ -102,7 +108,7 @@ export function autoBadge(o: AutoOrderLike, startMs: number, now: number): AutoB
 
 /** Waits for the automatic confirmation: NOT in anybody's "за обаждане" (owner, 07.12.2026). */
 export const isAutoPending = (o: { status: string; auto_confirm_state?: string | null }): boolean =>
-  o.status === "new" && o.auto_confirm_state === "pending";
+  AUTO_CONFIRM_ON && o.status === "new" && o.auto_confirm_state === "pending";
 
 const reportsWord = (n: number | null) => (n == null ? "" : ` · ${n} ${n === 1 ? "доклад" : "доклада"}`);
 
@@ -121,6 +127,7 @@ export function autoBadgeText(b: AutoBadge): string {
 export function staffCallLine(o: { auto_confirm_state?: string | null; auto_confirm_skip_reason?: string | null; created_at?: string | null; payment_method?: string | null }, startMs: number): string {
   const st = o.auto_confirm_state ?? null;
   if (o.payment_method === "card") return "Платена с карта – не звъни";
+  if (!AUTO_CONFIRM_ON) return "Звънни за потвърждение";
   if (st === "pending" || st === "done") return "Авто – не звъни (потвърждава се автоматично)";
   if (st === "skipped" || st === "stopped") return `Звънни – ${o.auto_confirm_skip_reason || "ръчна проверка"}`;
   if (o.created_at && Date.parse(o.created_at) < startMs) return "Звънни";

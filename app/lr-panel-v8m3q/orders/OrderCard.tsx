@@ -27,7 +27,8 @@ import {
   cancelAsDuplicate,
   type ComplaintOutcome,
 } from "./actions";
-import { callTimer, sofiaHHMM, formatAttemptList, formatAttemptAudit } from "@/lib/callSchedule";
+import { formatAttemptList, formatAttemptAudit } from "@/lib/callSchedule";
+import { callPlan, nextCallText, CALL_MAX_ATTEMPTS } from "@/lib/call-plan";
 import { OrderItemsList } from "./OrderItemsList";
 import { PartnerMarkBadge } from "./PartnerMarkBadge";
 import { isRoOrder, fmtLei, fmtLeiWithEuro } from "@/lib/market";
@@ -148,20 +149,17 @@ export function OrderCard({
     setHoursOpen((Date.now() - new Date(order.created_at).getTime()) / 3_600_000);
   }, [order.created_at]);
 
-  // Visual call timer (guidance only, no penalty) — derived from the schedule
-  // windows + this order's own attempt data. Recomputes as `now` ticks upstream.
   const attemptTimes = (order.call_attempt_times ?? []).filter(Boolean);
-  const lastAttemptMs = order.last_attempt_at
-    ? Date.parse(order.last_attempt_at)
-    : (attemptTimes.length ? Date.parse(attemptTimes[attemptTimes.length - 1]) : null);
-  const timer = order.status === "new" && !order.excluded_from_stock && !order.staff_part?.viewOnly   // Коко on a mixed order: Деивид calls
-    ? callTimer(order.call_attempts ?? 0, lastAttemptMs, now)
+  // The call schedule of the instruction on top (owner 07.12.2026, lib/call-plan.ts): "Опит n/3", "Следващо обаждане", red when late.
+  const plan = order.status === "new" && !order.excluded_from_stock && !order.staff_part?.viewOnly && !hasCardMoney(order)   // Коко on a mixed order: Деивид calls
+    ? callPlan(order.call_attempts ?? 0, order.created_at, attemptTimes, now, order.last_attempt_at)
     : null;
-  const isDue = timer?.status === "due";
+  const isLate = !!plan?.red;
+  const isDue = !!plan && !plan.red && plan.attempts === 0;
   // "Не вдига" (owner 03.12.2026): the order stays in "За обаждане" with a clear "Не вдига (N)" label; until its next call time it is
   // shown paler (the buttons still work: an earlier call is fine).
   const noAnswerN = order.status === "new" && !order.staff_part?.viewOnly ? (order.call_attempts ?? 0) : 0;
-  const waitingRecall = noAnswerN > 0 && (timer?.status === "called_this_window" || timer?.status === "outside");
+  const waitingRecall = noAnswerN > 0 && !!plan && !plan.red;
 
   // Never let an action error bubble to React's error boundary (which shows the
   // "client-side exception" full-page crash). Always surface it as inline text.
@@ -300,7 +298,7 @@ export function OrderCard({
   // 04.12.2026: the auto-reload for a new build landed between "✕ Отказва" and the reason, and the refusal was never sent.
   const busyHere = pending || cancelStep !== "closed" || fakeOpen || complaintStep !== "closed" || editOpen || similarOpen || manualTrack || noteDraft.trim() !== "" || tracking.trim() !== (order.tracking_number ?? "");
   return (
-    <div data-dup={dupHere ? "1" : undefined} data-form-open={busyHere ? "1" : undefined} style={{ background: dupHere ? DUP_BG : isDue ? "rgba(151,196,89,0.06)" : "rgba(255,255,255,0.03)", border: `${isDue || dupHere ? "1px" : "0.5px"} solid ${excluded ? "rgba(255,255,255,0.06)" : dupHere ? DUP_BORDER : isDue ? "#97C459" : "rgba(255,255,255,0.1)"}`, borderRadius: 12, padding: "16px 18px", opacity: excluded ? 0.55 : waitingRecall ? 0.62 : 1, ...riskCardStyle(excluded ? null : riskLevel(risk)) }}>
+    <div data-late={isLate ? "1" : undefined} data-dup={dupHere ? "1" : undefined} data-form-open={busyHere ? "1" : undefined} style={{ background: dupHere ? DUP_BG : isLate ? "rgba(163,45,45,0.16)" : isDue ? "rgba(151,196,89,0.06)" : "rgba(255,255,255,0.03)", border: `${isLate || isDue || dupHere ? "1px" : "0.5px"} solid ${excluded ? "rgba(255,255,255,0.06)" : dupHere ? DUP_BORDER : isLate ? "#E24B4A" : isDue ? "#97C459" : "rgba(255,255,255,0.1)"}`, borderRadius: 12, padding: "16px 18px", opacity: excluded ? 0.55 : waitingRecall ? 0.62 : 1, ...riskCardStyle(excluded ? null : riskLevel(risk)) }}>
       {/* Header */}
       <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
         <div>
@@ -477,29 +475,15 @@ export function OrderCard({
             )}
           </div>
         )}
-        {timer && (
-          <div style={{ fontSize: 12, marginTop: 5, lineHeight: 1.55 }}>
-            {timer.status === "due" ? (
-              <div style={{ color: "#C0DD97", fontWeight: 500 }}>
-                ✆ Звънни сега · прозорец {timer.activeLabel}
-                {(order.call_attempts ?? 0) > 0
-                  ? <span style={{ color: "rgba(255,255,255,0.55)", fontWeight: 400 }}> · {formatAttemptList(attemptTimes)}</span>
-                  : <span style={{ color: "rgba(192,221,151,0.7)", fontWeight: 400 }}> · още няма опит</span>}
-              </div>
-            ) : timer.status === "called_this_window" ? (
-              <div style={{ color: "#FAC775" }}>
-                ✆ Следващо обаждане: {timer.next.when} {timer.next.label}{lastAttemptMs ? ` · последен опит в ${sofiaHHMM(lastAttemptMs)}` : ""} · може и по-рано
-              </div>
-            ) : timer.status === "exhausted" ? (
-              <div style={{ color: "#F0997B" }}>
-                ✆ 3 опита · {formatAttemptList(attemptTimes)} · чака ръчно затваряне
-              </div>
-            ) : (
-              <div style={{ color: "rgba(255,255,255,0.6)" }}>
-                ✆ Следващо обаждане: {timer.next.when} {timer.next.label}
-                {attemptTimes.length > 0 && <span style={{ color: "rgba(255,255,255,0.5)" }}> · {formatAttemptList(attemptTimes)}</span>}
-              </div>
-            )}
+        {plan && (
+          <div data-testid="call-plan" style={{ fontSize: 12.5, marginTop: 5, lineHeight: 1.55, display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+            <span data-testid="call-attempts" style={{ background: plan.red ? "#A32D2D" : "rgba(250,199,117,0.16)", border: `0.5px solid ${plan.red ? "#F09595" : "#FAC775"}`, color: plan.red ? "#fff" : "#FAC775", fontWeight: 700, padding: "1px 8px", borderRadius: 20, whiteSpace: "nowrap" }}>
+              Опит {Math.min(plan.attempts, CALL_MAX_ATTEMPTS)}/{CALL_MAX_ATTEMPTS}
+            </span>
+            <span style={{ color: plan.red ? "#F09595" : plan.attempts === 0 ? "#C0DD97" : "#FAC775", fontWeight: plan.red ? 700 : 500 }}>
+              {plan.red ? "🔴 " : "✆ "}{nextCallText(plan, now)}
+            </span>
+            {attemptTimes.length > 0 && <span style={{ color: "rgba(255,255,255,0.5)" }}>· {formatAttemptList(attemptTimes)}</span>}
           </div>
         )}
       </div>
@@ -576,9 +560,10 @@ export function OrderCard({
                 {dial.dialedAt ? `📞 Звъннато в ${sofiaHM(dial.dialedAt)} · как мина?` : "Резултат от обаждането"}
               </div>
               <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                <button disabled={pending} onClick={() => run(() => confirmOrder(order.id, seen), "confirmed")} style={primaryBtn}>✓ Потвърждава</button>
+                <button disabled={pending} onClick={() => run(() => confirmOrder(order.id, seen), "confirmed")} style={primaryBtn}>✓ Потвърди</button>
                 <button disabled={pending} onClick={() => run(() => markNoAnswer(order.id, seen))} style={outlineBtn("#854F0B", "#FAC775")}>✆ Не вдига{order.call_attempts > 0 ? ` (${order.call_attempts})` : ""}</button>
-                <button onClick={() => setCancelStep("refused")} style={outlineBtn("#A32D2D", "#F09595")}>✕ Отказва</button>
+                {/* 3 × „Не вдига“ (owner 07.12.2026): "Отказана" is highlighted until it is pressed */}
+                <button data-testid="refuse-btn" onClick={() => setCancelStep("refused")} style={plan?.refuse ? { ...outlineBtn("#E24B4A", "#fff"), background: "#A32D2D", fontWeight: 700, boxShadow: "0 0 0 2px rgba(240,149,149,0.45)" } : outlineBtn("#A32D2D", "#F09595")}>✕ Отказана{plan?.refuse ? " ← натисни" : ""}</button>
                 {/* the existing "Грешен / невалиден номер" cancel; a card-paid order goes through the ДА / НЕ question so the refund warning is seen */}
                 {dial.dialedAt && <button disabled={pending} onClick={() => (paidCard ? setCancelStep("wrong_number") : doCancel("wrong_number", ""))} style={outlineBtn("rgba(255,255,255,0.3)", "rgba(255,255,255,0.75)")}>⌀ Грешен номер</button>}
               </div>

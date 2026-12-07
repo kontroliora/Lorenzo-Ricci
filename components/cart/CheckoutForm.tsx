@@ -1,5 +1,4 @@
 "use client";
-import { ORDER_ACCEPTED_TEXT } from "@/lib/customer-texts";
 import { Fragment, useState, useRef, useEffect, useMemo } from "react";
 import type { CartItem } from "@/lib/types";
 import { BG_CART_SESSION_KEY } from "@/lib/cart-session-keys";
@@ -527,10 +526,13 @@ export function CheckoutForm({ items, total, promoCode, promoDiscount = 0, promo
           </div>
         )}
 
-        <p data-testid="order-accepted" className="font-sans text-sm leading-relaxed text-ink-soft">{ORDER_ACCEPTED_TEXT}</p>
-        {form.email && (
+        {form.email ? (
           <p className="font-sans text-sm leading-relaxed text-ink-soft">
             Изпратихме потвърждение на <span className="font-medium text-navy">{form.email}</span>
+          </p>
+        ) : (
+          <p className="font-sans text-sm leading-relaxed text-ink-soft">
+            Ще се свържем с вас на <span className="font-medium text-navy">{form.phone}</span> в рамките на 24ч.
           </p>
         )}
 

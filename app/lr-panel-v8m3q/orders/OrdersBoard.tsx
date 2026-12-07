@@ -23,10 +23,10 @@ import { orderMatches, phoneCore } from "@/lib/order-search";
 import { boardStatus, isReturn, isPendingPayment, isUnpaidCardAttempt, matchesPayment, hasComplaint, complaintAmountOf, isOpenComplaint } from "@/lib/order-status";
 import { isCard } from "@/lib/payments";
 import { isRoOrder, marketOf, type Market } from "@/lib/market";
-import { activeWindow, nextWindow, callTimer } from "@/lib/callSchedule";
 import { buildDuplicateGroups, countsForDuplicates } from "@/lib/duplicate-orders";
 import { riskLevel, normPhone, type CustomerRisk } from "@/lib/customer-risk-shared";
-import { isAutoPending, DEFAULT_AUTO_CONFIRM_START } from "@/lib/auto-confirm-rules";
+import { isAutoPending, DEFAULT_AUTO_CONFIRM_START, AUTO_CONFIRM_ON } from "@/lib/auto-confirm-rules";
+import { callPlan, callSortKey, CALL_FIRST_RED_MIN, CALL_SECOND_AFTER_H, CALL_THIRD_RED_HOUR } from "@/lib/call-plan";
 import { isFakeMarkRow } from "@/lib/fake-reason";
 
 const TABS: { key: Tab; label: string; accent: string; fg: string; bg: string }[] = [
@@ -256,7 +256,7 @@ export function OrdersBoard({
   // Авто-потвърждение (owner 07.12.2026): the orders waiting for it (soonest first), and the old ones (before the start) still to call
   const showAuto = shownView === "autowait";
   const autoWaiting = salesOrders.filter((o) => isAutoPending(o)).sort((a, b) => Date.parse(a.auto_confirm_at ?? "") - Date.parse(b.auto_confirm_at ?? ""));
-  const oldToCall = salesOrders.filter((o) => inTab(o, "new") && Date.parse(o.created_at) < autoStartMs).length;
+  const oldToCall = AUTO_CONFIRM_ON ? salesOrders.filter((o) => inTab(o, "new") && Date.parse(o.created_at) < autoStartMs).length : 0;
   const maxPickupDay = (o: AdminOrder) => Math.max(0, ...(o.pickups ?? []).map((p) => p.info.day));
   const pickupOrders = salesOrders.filter((o) => (o.pickups?.length ?? 0) > 0).sort((a, b) => maxPickupDay(b) - maxPickupDay(a));
   const otherView = cartsOpen || showFake || showPending || showPickup || showAuto;
@@ -268,21 +268,16 @@ export function OrdersBoard({
   const count = (t: Tab | "all") => salesOrders.filter((o) => inTab(o, t)).length;
   const stuckCount = salesOrders.filter((o) => inTab(o, "new") && ageH(o) > 24).length;
 
-  // Orders due for a call in the currently-active window — drives the banner count.
-  const dueNow = (o: AdminOrder) =>
-    inTab(o, "new") &&
-    callTimer(o.call_attempts ?? 0, o.last_attempt_at ? Date.parse(o.last_attempt_at) : null, now).status === "due";
-  const dueCount = salesOrders.filter(dueNow).length;
 
   const tabOrders = real.filter((o) => inTab(o, tab));
-  // "За обаждане" splits into first-call vs re-call (не вдига).
-  const fresh  = tabOrders.filter((o) => (o.call_attempts ?? 0) === 0);
-  const recall = tabOrders.filter((o) => (o.call_attempts ?? 0) > 0);
-  // "Не вдига" stays in "За обаждане" (owner 03.12.2026), in this order: the new ones, then those whose next call is due now (or that
-  // reached 3 attempts), last the ones waiting for a later window (shown paler on the card). Nothing leaves the tab.
-  const recallTimer = (o: AdminOrder) => callTimer(o.call_attempts ?? 0, o.last_attempt_at ? Date.parse(o.last_attempt_at) : null, now).status;
-  const recallDue = recall.filter((o) => recallTimer(o) === "due" || recallTimer(o) === "exhausted");
-  const recallWaiting = recall.filter((o) => recallTimer(o) === "called_this_window" || recallTimer(o) === "outside");
+  // "За обаждане" (owner 07.12.2026, the instruction on top, lib/call-plan.ts): the LATE ones first, red (most late on top), then
+  // the new ones still within CALL_FIRST_RED_MIN, last the "Не вдига" ones whose next call is later. Nothing leaves the tab.
+  const planOf = (o: AdminOrder) => callPlan(o.call_attempts ?? 0, o.created_at, (o.call_attempt_times ?? []).filter(Boolean), now, o.last_attempt_at);
+  const bySchedule = (a: AdminOrder, b: AdminOrder) => { const x = callSortKey(planOf(a)), y = callSortKey(planOf(b)); return x[0] - y[0] || x[1] - y[1]; };
+  const late = tabOrders.filter((o) => !o.staff_part?.viewOnly && planOf(o).red).sort(bySchedule);
+  const lateIds = new Set(late.map((o) => o.id));
+  const fresh  = tabOrders.filter((o) => !lateIds.has(o.id) && (o.call_attempts ?? 0) === 0);
+  const recallWaiting = tabOrders.filter((o) => !lateIds.has(o.id) && (o.call_attempts ?? 0) > 0).sort(bySchedule);
 
   // Search overrides the tab view — a flat, all-status result list over EVERY loaded order (lib/orders.ts getOrders, up to 1000),
   // never the already-filtered `real`: a search must never be silently narrowed by whatever market / payment / "С отметка от
@@ -315,7 +310,7 @@ export function OrdersBoard({
       key: t.key, label: t.label, count: count(t.key), shown: narrowed(t.key),
       tone: t.key === "new" ? "warn" : t.key === "complaints" && count(t.key) > 0 ? "alert" : undefined,
     })),
-    { key: "autowait", label: "Чакат авто-потвърждение", count: autoWaiting.length },
+    ...(AUTO_CONFIRM_ON ? [{ key: "autowait" as View, label: "Чакат авто-потвърждение", count: autoWaiting.length }] : []),
     { key: "pickup", label: "Непотърсени (в офиса)", count: pickupOrders.length, tone: pickupOrders.length > 0 ? "alert" : undefined },
     // owner, 04.12.2026: abandoned carts are a big tab of their own (were under "Още"), for Коко / Деивид too (only theirs)
     ...(cartsAllowed ? [{ key: "carts" as View, label: "Изоставени колички", count: `${cartsRecent}${cartsMissed > 0 ? ` (+${cartsMissed})` : ""}`, tone: cartsRecent > 0 ? "warn" as const : undefined }] : []),
@@ -384,7 +379,7 @@ export function OrdersBoard({
     <>
       {/* Call-window timer — always visible; guidance only, no penalty */}
       <div className="max-w-5xl mx-auto px-4 sm:px-6 pt-4">
-        <CallWindowBanner now={now} dueCount={dueCount} />
+        <CallInstructions lateCount={salesOrders.filter((o) => inTab(o, "new") && !o.staff_part?.viewOnly && planOf(o).red).length} />
         <div style={{ marginTop: 6, textAlign: "right" }}><LiveRefresh /></div>
       </div>
 
@@ -516,17 +511,17 @@ export function OrdersBoard({
                     Стари за обаждане (преди авто-потвърждението): <b style={{ color: "#fff" }}>{oldToCall}</b>
                   </div>
                 )}
+                {late.length > 0 && (
+                  <>
+                    <SectionHeader label={`🔴 Закъснели · звънни сега (${late.length})`} color="#F09595" />
+                    {groupByCustomer(late).map(renderGroup)}
+                  </>
+                )}
                 <SectionHeader label={`Нови · за първо обаждане (${fresh.length})`} />
                 {fresh.length === 0
                   ? <Empty text="Няма нови поръчки за първо обаждане." />
                   : groupByCustomer(fresh).map(renderGroup)}
 
-                {recallDue.length > 0 && (
-                  <>
-                    <SectionHeader label={`✆ Не вдига · време е за ново обаждане (${recallDue.length})`} color="#FAC775" />
-                    {groupByCustomer(recallDue).map(renderGroup)}
-                  </>
-                )}
                 {recallWaiting.length > 0 && (
                   <>
                     <SectionHeader label={`⏳ Не вдига · следващо обаждане по-късно (${recallWaiting.length})`} color="rgba(250,199,117,0.6)" />
@@ -631,25 +626,27 @@ function SearchBox({
   );
 }
 
-function CallWindowBanner({ now, dueCount }: { now: number; dueCount: number }) {
-  const active = activeWindow(now);
-  const next = nextWindow(now);
-  if (active) {
-    return (
-      <div style={{ display: "flex", alignItems: "center", gap: 12, background: "rgba(151,196,89,0.14)", border: "1px solid #97C459", borderRadius: 12, padding: "12px 16px", flexWrap: "wrap" }}>
-        <span style={{ width: 9, height: 9, borderRadius: "50%", background: "#97C459", display: "inline-block", flexShrink: 0 }} />
-        <span style={{ color: "#C0DD97", fontSize: 14, fontWeight: 500 }}>Сега е време за обаждане · {active.label}</span>
-        <span style={{ color: "rgba(192,221,151,0.75)", fontSize: 12 }}>{dueCount} {dueCount === 1 ? "чака" : "чакат"} сега</span>
-        <span style={{ marginLeft: "auto", color: "rgba(255,255,255,0.4)", fontSize: 11 }}>следващ прозорец: {next.when} {next.label}</span>
-      </div>
-    );
-  }
+// The instruction for Коко / Деивид (owner 07.12.2026): always on top of the orders page, open by default, can be folded.
+function CallInstructions({ lateCount }: { lateCount: number }) {
+  const step = { margin: "2px 0", color: "rgba(255,255,255,0.85)" } as const;
   return (
-    <div style={{ display: "flex", alignItems: "center", gap: 12, background: "rgba(255,255,255,0.03)", border: "0.5px solid rgba(255,255,255,0.12)", borderRadius: 12, padding: "12px 16px", flexWrap: "wrap" }}>
-      <span style={{ width: 9, height: 9, borderRadius: "50%", background: "rgba(255,255,255,0.25)", display: "inline-block", flexShrink: 0 }} />
-      <span style={{ color: "rgba(255,255,255,0.6)", fontSize: 13 }}>Извън прозорец за обаждане</span>
-      <span style={{ marginLeft: "auto", color: "rgba(255,255,255,0.5)", fontSize: 12 }}>следващо обаждане: <span style={{ color: "#FAC775" }}>{next.when} {next.label}</span></span>
-    </div>
+    <details open data-testid="call-instructions" style={{ background: "rgba(250,199,117,0.07)", border: "1px solid rgba(250,199,117,0.45)", borderRadius: 12, padding: "10px 16px" }}>
+      <summary style={{ cursor: "pointer", color: "#FAC775", fontSize: 13, fontWeight: 700, letterSpacing: "0.06em" }}>
+        КАК ПОТВЪРЖДАВАМЕ ПОРЪЧКИ
+        {lateCount > 0 && <span style={{ marginLeft: 10, background: "#A32D2D", color: "#fff", borderRadius: 20, padding: "2px 9px", fontSize: 11.5, letterSpacing: 0 }}>🔴 {lateCount} {lateCount === 1 ? "закъсняла" : "закъснели"}</span>}
+      </summary>
+      <ol style={{ margin: "8px 0 2px", paddingLeft: 20, fontSize: 13, lineHeight: 1.5 }}>
+        <li style={step}>Звъниш максимално бързо след като влезе поръчката.</li>
+        <li style={step}>Не вдига → ЗАДЪЛЖИТЕЛНО натискаш „Не вдига“.</li>
+        <li style={step}>След няколко часа звъниш пак. Не вдига → ЗАДЪЛЖИТЕЛНО натискаш „Не вдига“.</li>
+        <li style={step}>На другия ден — трети опит, по друго време на деня (ако си звънял сутрин — звъни следобед/вечер).</li>
+        <li style={step}>Не вдига и третия път → натискаш „Отказана“.</li>
+      </ol>
+      <div style={{ fontSize: 13, color: "#C0DD97", margin: "4px 0 2px" }}>Вдигне и потвърди → натискаш „Потвърди“.</div>
+      <div style={{ fontSize: 11.5, color: "rgba(255,255,255,0.45)", marginTop: 6 }}>
+        Червено = закъсняло обаждане: нова поръчка без обаждане над {CALL_FIRST_RED_MIN} мин · {CALL_SECOND_AFTER_H} ч след първия „Не вдига“ · от {CALL_THIRD_RED_HOUR}:00 на другия ден след втория · след 3 опита, докато не е „Отказана“.
+      </div>
+    </details>
   );
 }
 
