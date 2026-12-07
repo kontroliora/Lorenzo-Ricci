@@ -5,7 +5,7 @@ import { normPhone } from "./customer-risk-shared";
 /** Orders created before this moment are never evaluated: they stay "за обаждане" as before ("Стара – ръчно"). */
 export const DEFAULT_AUTO_CONFIRM_START = "2026-12-07T00:00:00+02:00";
 export const DEFAULT_AUTO_CONFIRM_MAX_EUR = 200;
-export const DEFAULT_AUTO_CONFIRM_DELAY_MIN = 60;
+export const DEFAULT_AUTO_CONFIRM_DELAY_MIN = 0;   // owner 07.12.2026: "веднага" (was 60)
 /** A new order whose Nekorekten check has not answered for this long goes to the manual list ("проверката не мина"). */
 export const CHECK_GIVE_UP_MIN = 30;
 

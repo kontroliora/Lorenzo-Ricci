@@ -1151,3 +1151,62 @@ async function preflightLabel(sb: SupabaseClient, o: LabelRow, s: ShipmentRow): 
   try { await firstAccepted(prep.account, prep.variants, "validate"); return null; }
   catch (e) { return e instanceof Error ? e.message : String(e); }
 }
+
+// ── Bank payout for COD labels made BEFORE the agreement that are already on their way (owner 07.12.2026: "оправи го, да са по
+// банка"). Econt's edition "Промяна начина на изплащане на наложен платеж" through LabelService.updateLabel: the same shipment
+// number, only the services (cdPayOptionsTemplate = our agreement + the packing list the agreement needs). Any extra Econt fee is
+// paid by us (sender, credit). Controlled by health_status "_np_bank_edit": phase "probe" = ONE shipment, then it stops and waits;
+// phase "run" (set by hand after the probe is checked) = the rest, 10 per cron run; "stop" = nothing. Every answer is stored.
+const NP_EDIT = "Промяна начина на изплащане на наложен платеж";
+export async function editCodPayoutToBank(sb: SupabaseClient): Promise<number> {
+  if (labelMode() !== "live") return 0;
+  const { data: hs } = await sb.from("health_status").select("detail").eq("key", "_np_bank_edit").maybeSingle();
+  type Prog = { phase: "probe" | "wait" | "run" | "stop" | "done"; done: Record<string, string>; at?: string };
+  const prog: Prog = hs ? (JSON.parse(String((hs as { detail: string }).detail)) as Prog) : { phase: "probe", done: {} };
+  if (prog.phase !== "probe" && prog.phase !== "run") return 0;
+  const ag = await cdAgreementOf("lorenzo-ricci");
+  if (!ag.num) return 0;
+  const { data } = await sb.from("order_shipments").select("*").eq("econt_label_status", "created").eq("econt_label_account", "lr")
+    .gt("cod_amount", 0).lt("econt_label_created_at", new Date(BANK_SINCE).toISOString())
+    .gte("econt_label_created_at", new Date(BANK_SINCE - 14 * 86_400_000).toISOString())
+    .eq("status", "shipped").is("delivered_at", null).not("econt_shipment_number", "is", null).limit(200);
+  const todo = ((data ?? []) as ShipmentRow[]).filter((s) => !prog.done[String(s.econt_shipment_number)]);
+  const save = async (p: Prog) => {
+    p.at = new Date().toISOString();
+    await sb.from("health_status").upsert({ key: "_np_bank_edit", ok: true, title: "НП по банков път: редакция на пратки на път", detail: JSON.stringify(p), checked_at: p.at }, { onConflict: "key" });
+  };
+  let n = 0;
+  for (const s of todo) {
+    if (n >= (prog.phase === "probe" ? 1 : 10)) break;
+    const num = String(s.econt_shipment_number);
+    const o = await readOrder(sb, s.order_id);
+    if (!o || o.source_site === "chronobg" || hasCardMoney(o) || o.status === "cancelled") { prog.done[num] = "пропусната (не е НП на LR)"; continue; }
+    const st = (await getRawStatuses([num], "lorenzo-ricci").catch(() => null))?.get(num);
+    if (!st) { prog.done[num] = "пропусната: Еконт не върна статус"; continue; }
+    if (st.deliveryTime != null || st.cdCollectedTime != null) { prog.done[num] = "доставена (за писмото)"; continue; }
+    let can: string[] = [];
+    try {
+      const r = await econtCall<{ possibleShipmentEditions?: { shipmentNum?: number; possibleShipmentEditions?: string[] }[] }>("lorenzo-ricci", "Shipments/LabelService.checkPossibleShipmentEditions", { shipmentNums: [Number(num)] });
+      can = r.possibleShipmentEditions?.[0]?.possibleShipmentEditions ?? [];
+    } catch (e) { prog.done[num] = `проверката не мина: ${e instanceof Error ? e.message : e}`; n++; continue; }
+    if (!can.includes(NP_EDIT)) { prog.done[num] = `не може: ${can.join(", ") || "няма възможни редакции"}`; continue; }
+    const prep = await prepareLabel(sb, o, s);
+    if (!prep.ok) { prog.done[num] = `не е пипана: ${prep.error}`; continue; }
+    const full = prep.built.label as Record<string, unknown>;
+    const label: Record<string, unknown> = { shipmentNumber: Number(num), services: full.services };
+    if (full.packingListType) { label.packingListType = full.packingListType; label.packingList = full.packingList; }
+    try {
+      const r = await econtCall<unknown>("lorenzo-ricci", "Shipments/LabelService.updateLabel", { label, paymentAdditionPrice: { side: "sender", method: "credit" } });
+      prog.done[num] = `ОК: ${JSON.stringify(r).slice(0, 600)}`;
+      const { count } = await sb.from("order_status_log").select("order_id", { count: "exact", head: true }).eq("order_id", o.id);
+      await sb.from("order_status_log").insert({ order_id: o.id, old_status: `товарителница ${num}`, new_status: `НП по банков път (${ag.num}): редакция в Еконт`, changed_by: null, changed_by_email: "система", change_number: (count ?? 0) + 1 });
+    } catch (e) {
+      prog.done[num] = `грешка: ${e instanceof Error ? e.message : e}`;
+    }
+    n++;
+  }
+  if (prog.phase === "probe" && n > 0) prog.phase = "wait";
+  if (prog.phase === "run" && !todo.some((s) => !prog.done[String(s.econt_shipment_number)])) prog.phase = "done";
+  await save(prog);
+  return n;
+}

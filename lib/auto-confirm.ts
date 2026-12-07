@@ -21,11 +21,14 @@ import { isPendingPayment, isUnpaidCardAttempt } from "./order-status";
 import { autoSkipReason, staffCallLine, CHECK_GIVE_UP_MIN, DEFAULT_AUTO_CONFIRM_DELAY_MIN, DEFAULT_AUTO_CONFIRM_MAX_EUR, isAutoPending } from "./auto-confirm-rules";
 
 const CHECK_TIMEOUT_MS = 5_000;
+/** false (owner 07.12.2026): the Nekorekten result, our own history, the hand mark and the sum are shown, but do not block. */
+export const NEKOREKTEN_BLOCKS = false;
 export const SYSTEM = "система";
 
 const envNum = (name: string, dflt: number) => {
   const n = Number((process.env[name] ?? "").trim());
-  return Number.isFinite(n) && n > 0 ? n : dflt;
+  const raw = (process.env[name] ?? "").trim();
+  return raw !== "" && Number.isFinite(n) && n >= 0 ? n : dflt;
 };
 export const autoConfirmSettings = () => ({
   startIso: autoConfirmStartIso(),
@@ -118,7 +121,7 @@ export async function evaluateOrder(sb: SupabaseClient, orderId: number): Promis
       await setState(sb, o.id, riskPatch, false);
       return { state: "recorded" };
     }
-    if (!ok) {
+    if (!ok && NEKOREKTEN_BLOCKS) {
       const ageMin = (Date.now() - Date.parse(o.created_at)) / 60_000;
       if (ageMin >= CHECK_GIVE_UP_MIN) {
         // the reason says WHY when it is Nekorekten's limit (07.12.2026: "100 за последните 24 часа" was hit)
@@ -137,10 +140,17 @@ export async function evaluateOrder(sb: SupabaseClient, orderId: number): Promis
     // 3. the same customer's other orders
     const others = await otherOrdersOf(sb, o);
 
+    // Owner 07.12.2026 (2nd day): "вкарвай ги за изпълнение веднага, независимо от некоректен статуса". Nekorekten (failed or
+    // reports), our own incidents, the hand mark and the sum no longer keep an order manual - they stay visible on the card (pill,
+    // red badge). What still keeps it manual: an address / phone / name the parcel cannot go out with, and a second order.
     const reason = autoSkipReason({
-      checkOk: true, reports: chk.count ?? 0, ownIncidents, manualFlag: !!risk?.manual?.flagged,
+      checkOk: true,
+      reports: NEKOREKTEN_BLOCKS ? (chk.count ?? 0) : 0,
+      ownIncidents: NEKOREKTEN_BLOCKS ? ownIncidents : 0,
+      manualFlag: NEKOREKTEN_BLOCKS ? !!risk?.manual?.flagged : false,
       phone: o.phone, name: o.name, total: Number(o.total ?? 0),
-      delivery: o, otherOrders24h: others.length, callAttempts: Number(o.call_attempts ?? 0), maxEur: s.maxEur,
+      delivery: o, otherOrders24h: others.length, callAttempts: Number(o.call_attempts ?? 0),
+      maxEur: NEKOREKTEN_BLOCKS ? s.maxEur : Number.POSITIVE_INFINITY,
     });
     if (reason) {
       await setState(sb, o.id, { ...riskPatch, auto_confirm_state: "skipped", auto_confirm_skip_reason: reason });
@@ -161,7 +171,11 @@ export async function evaluateOrder(sb: SupabaseClient, orderId: number): Promis
 export async function evaluateNewOrder(sb: SupabaseClient, orderRef: string): Promise<EvalOutcome> {
   const { data } = await sb.from("orders").select("id").eq("order_ref", orderRef).limit(1);
   const id = (data?.[0] as { id?: number } | undefined)?.id;
-  return id ? evaluateOrder(sb, id) : { state: "ignored", reason: "няма я" };
+  if (!id) return { state: "ignored", reason: "няма я" };
+  const r = await evaluateOrder(sb, id);
+  // no waiting time (owner 07.12.2026: "веднага"): confirmed right here, through the same step as the cron (label included)
+  if (r.state === "pending" && autoConfirmSettings().delayMin === 0) await runAutoConfirm(sb, { maxEvaluate: 0, maxConfirm: 3 });
+  return r;
 }
 
 async function backToManual(sb: SupabaseClient, id: number, reason: string): Promise<void> {
@@ -191,7 +205,7 @@ export async function runAutoConfirm(sb: SupabaseClient, opts: { maxConfirm?: nu
     .gte("created_at", s.startIso).eq("status", "new").or("auto_confirm_state.is.null,auto_confirm_state.eq.checking").or("payment_method.is.null,payment_method.neq.card")
     .lt("created_at", new Date(Date.now() - 90_000).toISOString())   // give the new-order step its time first
     .order("created_at", { ascending: false }).limit(opts.maxEvaluate ?? 8);
-  for (const r of (open ?? []) as { id: number }[]) { await evaluateOrder(sb, r.id); out.evaluated++; }
+  if ((opts.maxEvaluate ?? 8) > 0) for (const r of (open ?? []) as { id: number }[]) { await evaluateOrder(sb, r.id); out.evaluated++; }
 
   // b) the due ones
   const { data: due } = await sb.from("orders").select("*").eq("status", "new").eq("auto_confirm_state", "pending")
