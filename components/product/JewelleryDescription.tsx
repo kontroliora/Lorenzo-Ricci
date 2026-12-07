@@ -4,9 +4,9 @@ import { ComparisonSlider } from "./ComparisonSlider";
 const DESC1 = "/Products/jewellery/description/desc1.webp";
 const DESC2 = "/Products/jewellery/description/desc2.webp";
 
-// Hidden on all gold jewellery pages, code kept (owner, 20.11.2026). Set to true to show again.
-const SHOW_PVD_BLOCK = false; // "4-layer 18K PVD vs standard plating" block (DESC1)
-const SHOW_VS_BLOCK = false; // "Lorenzo Ricci vs other brands" two-column block
+// Hidden 20.11.2026, shown again on all gold jewellery pages (owner, 07.12.2026). Set to false to hide.
+const SHOW_PVD_BLOCK = true; // "4-layer 18K PVD vs standard plating" block (DESC1)
+const SHOW_VS_BLOCK = true; // "Lorenzo Ricci vs other brands" two-column block
 
 const LR_POINTS = [
   "4-слойно 18K PVD покритие - Вакуумно нанасяне на 18K позлата за максимална дълготрайност",
