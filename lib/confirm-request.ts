@@ -234,6 +234,11 @@ export async function sendConfirmRequest(sb: SupabaseClient, orderId: number): P
       await sb.from("orders").update({ confirm_email_sent_at: o.confirm_email_sent_at ?? null }).eq("id", o.id).eq("confirm_email_sent_at", nowIso);
       return { ok: false, reason: e.message };
     }
+    // the DB trigger (supabase/orders_email_confirm.sql) writes the history row only for the FIRST e-mail; the 2nd / 3rd press here
+    if (o.confirm_email_sent_at) {
+      const { count } = await sb.from("order_status_log").select("order_id", { count: "exact", head: true }).eq("order_id", o.id);
+      await sb.from("order_status_log").insert({ order_id: o.id, old_status: "имейл", new_status: `изпратен имейл за потвърждение (опит ${o.call_attempts})`, changed_by: null, changed_by_email: "система", change_number: (count ?? 0) + 1 });
+    }
     return { ok: true };
   } catch (err) {
     console.error("[confirm-request] exception", orderId, err);
