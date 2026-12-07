@@ -43,9 +43,11 @@ export default async function LastSalePage() {
         <p className="font-sans text-[10px] font-light tracking-[0.32em] uppercase text-white/60 mb-5">{LAST_SALE.eyebrow}</p>
         <h1 className="font-serif text-display-lg text-white mb-5 [text-wrap:balance]">{LAST_SALE.title}</h1>
         <div className="w-10 h-px bg-white/40 mx-auto my-5" />
-        <p className="font-sans text-sm font-light text-white/80 max-w-xl mx-auto leading-relaxed tracking-wide [text-wrap:balance]">
-          {LAST_SALE.subtitle}
-        </p>
+        {LAST_SALE.subtitle && (
+          <p className="font-sans text-sm font-light text-white/80 max-w-xl mx-auto leading-relaxed tracking-wide [text-wrap:balance]">
+            {LAST_SALE.subtitle}
+          </p>
+        )}
         {groups.length > 1 && (
           <nav aria-label="Категории" className="mt-8 flex flex-wrap justify-center gap-x-5 gap-y-2">
             {groups.map((g) => (

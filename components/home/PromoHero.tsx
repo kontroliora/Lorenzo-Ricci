@@ -40,9 +40,11 @@ export function PromoHero({ fallback }: { fallback: ReactNode }) {
             {t.eyebrow}
           </p>
           <h1 className={`font-serif text-white mb-4 sm:mb-5 ${long ? "text-display-lg text-balance" : "text-display-xl sm:whitespace-nowrap"}`}>{t.title}</h1>
-          <p className="font-sans text-sm sm:text-base font-light text-white/85 leading-relaxed tracking-wide [text-wrap:pretty]">
-            {t.subtitle}
-          </p>
+          {t.subtitle && (
+            <p className="font-sans text-sm sm:text-base font-light text-white/85 leading-relaxed tracking-wide [text-wrap:pretty]">
+              {t.subtitle}
+            </p>
+          )}
           <Link href={t.ctaHref} className="btn-primary min-w-[220px] mt-6 sm:mt-9" data-testid="hero-bf-cta">
             {t.ctaLabel}
           </Link>

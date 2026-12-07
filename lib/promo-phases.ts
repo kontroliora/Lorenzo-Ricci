@@ -20,7 +20,7 @@ export interface PromoTexts {
 export const LAST_SALE: PromoTexts = {
   eyebrow: "Lorenzo Ricci · Последна разпродажба",
   title: "Последната колекция на Lorenzo Ricci",
-  subtitle: "Моделите се оттеглят и няма да бъдат произвеждани отново. Остават последните бройки.",
+  subtitle: "", // removed (owner 07.12.2026); empty = no line under the title
   ctaLabel: "Виж разпродажбата",
   ctaHref: "/razprodazhba",
   saleLabel: "Последна разпродажба",
