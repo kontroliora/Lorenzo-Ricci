@@ -17,7 +17,7 @@ import { StaffBell } from "./StaffBell";
 import type { ShipBlockData } from "./ShipBlock";
 import type { ShipGroup } from "@/lib/ship-today";
 import {
-  adminShipCancel, adminShipList, adminShipCreate, adminShipSetOffice, adminShipManual, adminShipPrintOne, adminShipMarkPrinted, adminShipOffices, adminShipPrint, adminShipHandOver, adminShipSaveSender,
+  adminShipAnnul, adminShipCancel, adminShipList, adminShipCreate, adminShipSetOffice, adminShipManual, adminShipPrintOne, adminShipMarkPrinted, adminShipOffices, adminShipPrint, adminShipHandOver, adminShipSaveSender,
   adminCallCarts, adminCallCart,
 } from "../za-prashtane/actions";
 import { parcelGroupOf } from "@/lib/staff-scope";
@@ -121,6 +121,7 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
         api: {
           list: adminShipList.bind(null, asked), create: adminShipCreate.bind(null, asked), setOffice: adminShipSetOffice.bind(null, asked), manual: adminShipManual.bind(null, asked),
           ...(!staff || staff === "womens_jewelry" ? { cancel: adminShipCancel.bind(null, asked) } : {}),
+          annul: adminShipAnnul.bind(null, asked),
           offices: adminShipOffices, print: adminShipPrint.bind(null, asked), printOne: adminShipPrintOne.bind(null, asked), markPrinted: adminShipMarkPrinted.bind(null, asked), handOver: adminShipHandOver.bind(null, asked), saveSender: adminShipSaveSender.bind(null, asked),
         },
         cartApi: { list: adminCallCarts.bind(null, asked), call: adminCallCart.bind(null, asked) },

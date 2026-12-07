@@ -13,7 +13,7 @@
 // Every action leaves a history row (order_status_log) naming the person; sender changes go to shipping_senders_log.
 
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { createShipmentLabel, labelMode, lookupWaybill, mergeLabelPdfs, readSender, saveManualWaybill, type LabelRow } from "./econt-shipping";
+import { cancelShipmentLabel, createShipmentLabel, labelMode, lookupWaybill, mergeLabelPdfs, readSender, saveManualWaybill, type LabelRow } from "./econt-shipping";
 import { labelBlockReason, labelCodOf, isOfficeDelivery, NO_SENDER, type SenderGroup } from "./econt-shipping-core";
 import { ensureShipmentsMany, readShipment, syncOrderFromShipments, type ShipmentRow } from "./shipments";
 import { type ShipGroupKey } from "./shipment-split";
@@ -168,7 +168,7 @@ export async function listShipToday(sb: SupabaseClient, group: ShipGroup): Promi
       mixed: s.mixed ? mixedOf(all, s.ship_group, o) : null,
       state: blocked || stuck ? "error" : st, number: st === "created" ? s.econt_shipment_number ?? null : null,
       printed: !!s.printed_at, error: err?.text ?? null, officePick: !!err?.officePick && !stuck, officeRequired: !!err?.officeRequired && !stuck,
-      manualOk: (!!err && err.manual) || (off && st === "none" && !blocked),
+      manualOk: (!!err && err.manual) || (off && st === "none" && !blocked) || (s.econt_label_status === "cancelled" && !blocked),
       noRetry: stuck,
       notHanded: st === "created" && !!s.econt_label_created_at && Date.now() - new Date(s.econt_label_created_at).getTime() > 24 * 3_600_000,
       manual: st === "created" && !s.econt_label_pdf_url,
@@ -226,6 +226,18 @@ export async function shipCreate(sb: SupabaseClient, group: ShipGroup, id: numbe
   // the label trigger names an admin by uid; the partner has none, so his action gets its own row
   if (!who.uid) await log(sb, m.o.id, "товарителница", `${r.ok ? `създадена № ${r.shipmentNumber}` : "опит за създаване"}${partTag(m.s)} (${who.name})`, who);
   return r.ok ? { ok: true, message: `Създадена № ${r.shipmentNumber}` } : { ok: false, message: plainError(r.error).text };
+}
+
+/** "Анулирай товарителницата" (owner 08.12.2026: Коко / Деивид fix their parcels themselves - a wrong label is annulled IN ECONT from
+ *  here, then "Създай" makes a new one or the number of one made in Econt's app is typed in). Refused once Econt has taken the parcel. */
+export async function shipAnnul(sb: SupabaseClient, group: ShipGroup, id: number, who: ShipActor): Promise<{ ok: boolean; message: string }> {
+  const m = await mineOrNull(sb, id, group);
+  if (!m) return { ok: false, message: NOT_YOURS };
+  if (m.s.econt_label_status !== "created" || !m.s.econt_shipment_number) return { ok: false, message: "Тази пратка няма товарителница за анулиране." };
+  const num = m.s.econt_shipment_number;
+  const r = await cancelShipmentLabel(sb, id);
+  await log(sb, m.o.id, "товарителница", `${r.ok ? `анулирана № ${num}` : `опит за анулиране на № ${num}`}${partTag(m.s)} (${who.name})`, who);
+  return r.ok ? { ok: true, message: `Товарителница ${num} е анулирана в Еконт. Натисни „Създай товарителница“ или въведи номера на новата ръчно.` } : { ok: false, message: r.message };
 }
 
 const normPhone = (p: string | null | undefined) => { let d = String(p ?? "").replace(/\D/g, ""); if (d.startsWith("359")) d = d.slice(3); if (d.startsWith("0")) d = d.slice(1); return d; };

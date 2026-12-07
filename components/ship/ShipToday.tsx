@@ -28,6 +28,8 @@ export type ShipApi = {
   /** "Въведи номер на товарителница ръчно": checked in Econt, saved on the parcel; confirm = differs, needs an explicit "yes". */
   manual?: (id: number, number: string, confirmed: boolean) => Promise<Msg & { confirm?: boolean }>;
   offices: (city: string | null) => Promise<{ c: string; n: string; a: string }[]>;
+  /** "Анулирай товарителницата": annuls the parcel's label in Econt (refused once Econt took it); then Създай / ръчен номер. */
+  annul?: (id: number) => Promise<Msg>;
   /** "✕ Откажи поръчката" (Деивид / owner only; absent = no button): the whole order -> "Отказана". */
   cancel?: (id: number, category: string, reason: string) => Promise<Msg>;
   /** "Принтирай всички": the link to every not yet printed label (nothing is marked), or (old /partner) the PDF as base64. */
@@ -271,11 +273,19 @@ function Parcel({ r, api, disabled, run, printErr, onPrint }: { r: ShipRow; api:
             🖨 Принтирай пак
           </button>
         )}
+        {r.state === "created" && !r.manual && api.annul && (
+          <button type="button" data-testid="parcel-annul" disabled={disabled}
+            onClick={() => { if (window.confirm(`Анулирай товарителница ${r.number} в Еконт? После направи нова („Създай“) или въведи номера на нова ръчно.`)) run("Анулирам…", async () => { const res = await api.annul!(r.id); setMsg(res.message); }); }}
+            style={{ marginLeft: 10, padding: "6px 12px", borderRadius: 10, border: "1px solid #b42318", background: "#fff", color: "#b42318", fontSize: 15, fontWeight: 700 }}>
+            Анулирай
+          </button>
+        )}
         {r.state === "created" && r.notHanded && <span data-testid="parcel-not-handed" style={{ display: "inline-block", marginLeft: 8, padding: "2px 10px", borderRadius: 20, background: "#E24B4A", border: "1px solid #b42318", color: "#fff", fontSize: 14, fontWeight: 800 }}>Не е предадена в Еконт{r.labelAt ? ` от ${orderedText(r.labelAt)}` : ""}: занеси я ДНЕС{r.paidByCard ? " (клиентът е платил)" : ""}</span>}
         {r.state === "none" && <span style={{ color: "#6b6456" }}>Няма товарителница</span>}
         {r.state === "pending" && <span style={{ color: "#8a5a00" }}>Създава се…</span>}
         {red && <span style={{ color: "#8a1c1c" }}>{msg || r.error}</span>}
       </div>
+      {!red && msg && <p data-testid="parcel-msg" style={{ margin: "6px 0 0", fontSize: 15, fontWeight: 700, color: "#6b4a00" }}>{msg}</p>}
       {red && (
         <div style={{ marginTop: 10, display: "flex", flexDirection: "column", gap: 8 }}>
           {r.officePick && (

@@ -5,7 +5,7 @@ import { adminDb, getAdminSession } from "@/lib/supabase/admin-db";
 import { whoName } from "@/lib/admin-names";
 import { senderGroupOfStaff, staffGroupOf } from "@/lib/staff-scope";
 import {
-  shipCancelTarget, listShipToday, shipCreate, shipSetOffice, shipManualWaybill, shipPrintLink, shipPrintOneLink, shipMarkPrinted, shipOffices, shipHandOver, shipSender, shipSaveSender,
+  shipAnnul, shipCancelTarget, listShipToday, shipCreate, shipSetOffice, shipManualWaybill, shipPrintLink, shipPrintOneLink, shipMarkPrinted, shipOffices, shipHandOver, shipSender, shipSaveSender,
   type ShipActor, type ShipGroup,
 } from "@/lib/ship-today";
 import { callCartFor, callCartsFor } from "@/lib/call-carts-server";
@@ -41,6 +41,10 @@ export async function adminShipSetOffice(asked: ShipGroup | undefined, id: numbe
 export async function adminShipManual(asked: ShipGroup | undefined, id: number, number: string, confirmed: boolean) {
   const sc = await scope(asked); if (!sc) return NO;
   return shipManualWaybill(await adminDb(), sc.group, id, number, confirmed, sc.who);
+}
+export async function adminShipAnnul(asked: ShipGroup | undefined, id: number) {
+  const sc = await scope(asked); if (!sc) return NO;
+  return shipAnnul(await adminDb(), sc.group, id, sc.who);
 }
 export async function adminShipOffices(city: string | null) {
   if (!(await getAdminSession())) return [];
