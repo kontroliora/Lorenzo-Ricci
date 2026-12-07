@@ -13,6 +13,7 @@ import { AbandonedCartsView } from "./AbandonedCarts";
 import { cartSection, type AbandonedCart } from "@/lib/abandoned-carts";
 import type { StuckSummary } from "@/lib/checkout-events";
 import { ShipBlock, CartsBlock, type ShipBlockData } from "./ShipBlock";
+import { PickupCalls, pickupCallsOf } from "./PickupCalls";
 import { FiltersButton, StatusBar, ActiveChips, FilteredEmpty, activeChips, NO_FILTERS, parseBoardQuery, writeBoardQuery, type BoardFilters, type Tab, type View, type StatusItem } from "./FiltersButton";
 import { checkEcontStatuses } from "./actions";
 import { searchOlderOrders } from "./search-actions";
@@ -364,6 +365,9 @@ export function OrdersBoard({
           </div>
         </div>
       )}
+
+      {/* Звънни: пратки чакат в Еконт, 3-ти и 5-ти ден (owner 07.12.2026): its own block on top, not inside "За обаждане" */}
+      {!searching && <PickupCalls calls={pickupCallsOf(salesOrders)} onOpen={setQuery} />}
 
       {/* Summary counters (counts only, no money) — hidden while searching; Коко / Деивид see them for HIS orders (the page cut the list) */}
       {!searching && (
