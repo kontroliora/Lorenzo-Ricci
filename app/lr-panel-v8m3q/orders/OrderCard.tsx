@@ -1,5 +1,5 @@
 "use client";
-import { EmailLink } from "./EmailLink";
+import { EmailLink, NoObf } from "./EmailLink";
 import { useState, useEffect, useTransition } from "react";
 import { createPortal } from "react-dom";
 import { useBoardMoves } from "./board-moves";
@@ -399,7 +399,7 @@ export function OrderCard({
           </div>
         )}
         <OrderItemsList items={order.items ?? []} />
-        <div style={{ color: "#fff" }}>{ro ? (isRoOfficeMethod(order.shipping_method) ? "Locker / офис на Speedy (Румъния)" : "Куриер до адрес (Румъния)") : (order.shipping_method || (order.courier === "home" ? "Еконт до адрес" : "Еконт до офис"))} — {order.address || "—"}{order.city ? `, ${order.city}` : ""}{ro && order.post_code ? `, ${order.post_code}` : ""}</div>
+        <div style={{ color: "#fff" }}>{ro ? (isRoOfficeMethod(order.shipping_method) ? "Locker / офис на Speedy (Румъния)" : "Куриер до адрес (Румъния)") : (order.shipping_method || (order.courier === "home" ? "Еконт до адрес" : "Еконт до офис"))} — {order.address ? <NoObf text={order.address} /> : "—"}{order.city ? `, ${order.city}` : ""}{ro && order.post_code ? `, ${order.post_code}` : ""}</div>
         {showBreakdown && (
           <div style={{ fontSize: 12, color: "rgba(255,255,255,0.5)", marginTop: 2, display: "flex", gap: 14, flexWrap: "wrap" }}>
             <span>Стока: <span style={{ color: "rgba(255,255,255,0.8)" }}>{money(codSub!)}</span></span>
@@ -513,7 +513,7 @@ export function OrderCard({
             </div>
             {creationNote && (
               <div style={{ color: "#fff", fontSize: 13, lineHeight: 1.55 }}>
-                {creationNote}
+                <NoObf text={creationNote} />
                 <span style={{ color: "rgba(250,199,117,0.7)", fontSize: 10, marginLeft: 8, textTransform: "uppercase", letterSpacing: "0.08em" }}>от създаването</span>
               </div>
             )}
@@ -523,7 +523,7 @@ export function OrderCard({
               return (
                 <div key={i} style={{ color: "rgba(255,255,255,0.9)", fontSize: 13, lineHeight: 1.55, marginTop: first ? 0 : 5, paddingTop: first ? 0 : 5, borderTop: first ? "none" : "0.5px solid rgba(255,255,255,0.08)" }}>
                   {stamp && <span style={{ color: "rgba(255,255,255,0.4)", fontSize: 11, marginRight: 6 }}>{stamp}</span>}
-                  {text}
+                  <NoObf text={text} />
                 </div>
               );
             })}

@@ -1,5 +1,5 @@
 "use client";
-import { EmailLink } from "./EmailLink";
+import { EmailLink, NoObf } from "./EmailLink";
 import { useState, useTransition } from "react";
 import { RiskBadge, RiskPanel, riskCardStyle } from "./RiskUi";
 import { AutoConfirmBadge } from "./AutoConfirmUi";
@@ -170,7 +170,7 @@ export function GroupedOrderCard({
             </div>
           ))}
         </div>
-        <div style={{ color: "#fff" }}>{ro ? (isRoOfficeMethod(last.shipping_method) ? "Locker / офис на Speedy (Румъния)" : "Куриер до адрес (Румъния)") : (last.shipping_method || (last.courier === "home" ? "Еконт до адрес" : "Еконт до офис"))} — {last.address || "—"}{last.city ? `, ${last.city}` : ""}</div>
+        <div style={{ color: "#fff" }}>{ro ? (isRoOfficeMethod(last.shipping_method) ? "Locker / офис на Speedy (Румъния)" : "Куриер до адрес (Румъния)") : (last.shipping_method || (last.courier === "home" ? "Еконт до адрес" : "Еконт до офис"))} — {last.address ? <NoObf text={last.address} /> : "—"}{last.city ? `, ${last.city}` : ""}</div>
         {groupSub != null && (
           <div style={{ fontSize: 12, color: "rgba(255,255,255,0.5)", marginTop: 2, display: "flex", gap: 14, flexWrap: "wrap" }}>
             <span>Стока: <span style={{ color: "rgba(255,255,255,0.8)" }}>{money(groupSub)}</span></span>

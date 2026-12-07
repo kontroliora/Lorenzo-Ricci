@@ -13,3 +13,11 @@ export function EmailLink({ email, style }: { email: string; style?: CSSProperti
     </a>
   );
 }
+
+/** Free text that may hold an e-mail (an address field, a note): the "@" in its own element, so Cloudflare's scanner never sees an
+ *  address in one text run and leaves the HTML alone (same HTML on the server and in the browser = no hydration error). */
+export function NoObf({ text }: { text: string }) {
+  if (!text.includes("@")) return <>{text}</>;
+  const parts = text.split("@");
+  return <>{parts.map((p, i) => (i === 0 ? p : <span key={i}><span>@</span>{p}</span>))}</>;
+}
