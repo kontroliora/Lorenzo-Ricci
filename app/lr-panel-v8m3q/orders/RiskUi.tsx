@@ -6,7 +6,7 @@ import type { AdminOrder } from "@/lib/orders";
 import { isReturn } from "@/lib/order-status";
 import { whoName } from "@/lib/admin-names";
 import {
-  riskLevel, riskReason, externalLine, internalReason, incidentWord, bgDate, externalVerdict, verdictText, type CustomerRisk, type RiskLevel,
+  riskLevel, riskReason, externalLine, internalReason, incidentWord, bgDate, externalVerdict, type CustomerRisk, type RiskLevel,
 } from "@/lib/customer-risk-shared";
 import { recheckExternal, setCustomerFlag, previewNekorektenReport, sendNekorektenReport, type ReportPreview } from "./risk-actions";
 
@@ -34,11 +34,14 @@ export function RiskBadge({ risk }: { risk?: CustomerRisk | null }) {
       <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
         {bad && <span style={{ display: "inline-block", background: RISK_RED, color: "#fff", fontWeight: 800, fontSize: 11, letterSpacing: "0.1em", padding: "3px 10px", borderRadius: 6 }}>НЕКОРЕКТЕН</span>}
         {v && (
-          <span data-testid="nekorekten-pill" data-verdict={v.kind} title={`Проверено в Nekorekten.com на ${bgDate(v.at)}`}
-            style={v.kind === "clean"
-              ? { display: "inline-block", background: "rgba(151,196,89,0.16)", border: "0.5px solid #97C459", color: "#C0DD97", fontWeight: 600, fontSize: 11, padding: "3px 10px", borderRadius: 6 }
-              : { display: "inline-block", background: RISK_RED, color: "#fff", fontWeight: 800, fontSize: 11, padding: "3px 10px", borderRadius: 6 }}>
-            {verdictText(v)}
+          // owner 08.12.2026: 0 grey, 1-2 yellow, 3+ red; the count only, no dates (everyone who sees the card, Коко / Деивид too)
+          <span data-testid="nekorekten-pill" data-verdict={v.kind} data-reports={v.n}
+            style={{ display: "inline-block", fontWeight: 700, fontSize: 11, padding: "3px 10px", borderRadius: 6, ...(v.n >= 3
+              ? { background: RISK_RED, color: "#fff" }
+              : v.n >= 1
+                ? { background: "#F5C542", color: "#1a1300" }
+                : { background: "rgba(255,255,255,0.10)", border: "0.5px solid rgba(255,255,255,0.35)", color: "rgba(255,255,255,0.75)" }) }}>
+            {v.n >= 3 ? "3+ сигнала" : v.n === 1 ? "1 сигнал" : `${v.n} сигнала`}
           </span>
         )}
       </div>
