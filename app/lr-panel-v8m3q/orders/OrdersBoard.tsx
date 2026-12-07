@@ -124,7 +124,7 @@ export function OrdersBoard({
   // A PAID card order needs no confirmation call: it is shown under "За изпълнение" (also when its row still says "new"), never under "За обаждане".
   // Just-moved orders (board-moves.tsx): shown under their new status at once, until the fresh page brings the order back.
   const router = useRouter();
-  // Panel speed (owner 07.12.2026): orders closed for 14+ days come LIGHT (lib/board-orders.ts: enough for every counter and filter).
+  // Panel speed (owner 07.12.2026): closed orders older than 3 days come LIGHT (lib/board-orders.ts: enough for every counter and filter).
   // Their full data (items, address, parcels, history) is loaded once, when a tab that lists them or the search is opened.
   const [fullOf, setFullOf] = useState<Map<number, AdminOrder>>(() => new Map());
   const [extraLog, setExtraLog] = useState<Record<number, StatusLogRow[]>>({});

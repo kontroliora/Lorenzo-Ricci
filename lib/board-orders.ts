@@ -41,9 +41,9 @@ export function slimOrder<T extends object>(o: T): T {
 }
 
 const CLOSED = new Set(["completed", "cancelled", "restocked", "returned"]);
-export const LIGHT_AFTER_DAYS = 14;
+export const LIGHT_AFTER_DAYS = 3;   // was 14 on the first try: only 236 of ~600 closed orders went light
 
-/** Closed for more than 14 days, no complaint, not a fake, nothing waiting at an office: nobody works on it any more. */
+/** Closed and older than LIGHT_AFTER_DAYS, no complaint, not a fake, nothing waiting at an office: nobody works on it any more. */
 export function canBeLight(o: AdminOrder, nowMs: number): boolean {
   return CLOSED.has(String(o.status)) && Date.parse(String(o.created_at)) < nowMs - LIGHT_AFTER_DAYS * 86_400_000
     && !o.excluded_from_stock && !o.complaint_at && !(o.pickups?.length);

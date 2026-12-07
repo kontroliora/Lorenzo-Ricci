@@ -90,7 +90,7 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
       if (info) (c.o.pickups ??= []).push({ group: c.group, info });
     }
   } catch (e) { console.error("[orders] pickups unavailable:", e instanceof Error ? e.message : e); }
-  // Panel speed (owner 07.12.2026): an order closed for 14+ days goes LIGHT (lib/board-orders.ts); the board loads it in full when a
+  // Panel speed (owner 07.12.2026): a closed order older than 3 days goes LIGHT (lib/board-orders.ts); the board loads it in full when a
   // tab or the search needs it (light-actions.ts). The counters see every order, light or not. History only for the full ones.
   const boardOrders = orders.map((o) => (canBeLight(o, nowMs) ? lightOrder(o) : slimOrder(o)));
   const full = orders.filter((o) => !canBeLight(o, nowMs));
