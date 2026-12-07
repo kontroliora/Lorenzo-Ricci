@@ -7,8 +7,7 @@ import { modeOfKey } from "@/lib/stripe-mode";
 import { getStuckSummary } from "@/lib/checkout-events-server";
 import type { StuckSummary } from "@/lib/checkout-events";
 import { OrdersBoard } from "./OrdersBoard";
-import { ensureShipmentsMany, shipmentsEnabled } from "@/lib/shipments";
-import { hasCardMoney } from "@/lib/payments";
+import { attachShipments, canBeLight, lightOrder, slimOrder } from "@/lib/board-orders";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import { reconcileBeforePanel } from "@/lib/stripe-reconcile";
 import { getAdminSession } from "@/lib/supabase/admin-db";
@@ -34,21 +33,6 @@ import type { CustomerRisk } from "@/lib/customer-risk-shared";
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 export const maxDuration = 60;   // the server actions of this page (labels: Econt answers 1-2 s each) run under this limit   // risk-actions use undici's ProxyAgent (lib/nekorekten.ts)
-
-// Speed (owner 07.12.2026: "Ускори панела"): the page carried ~80 columns x 1000 orders, most of them null - the column NAMES were
-// half of the 6 MB. An empty field (null / "" / [] / {}) is left out before the order goes to the browser: the board only ever reads
-// them with ?? / ! / truthiness (checked: no "=== null" on an order field in the board code), so missing = empty there. fbclid is
-// only shown as "fbclid ✓" (its first characters on hover). Nothing changes in the database.
-function slimOrder<T extends object>(o: T): T {
-  const out: Record<string, unknown> = {};
-  for (const [k, v] of Object.entries(o)) {
-    if (v === null || v === undefined || v === "") continue;
-    if (Array.isArray(v) && v.length === 0) continue;
-    if (typeof v === "object" && !Array.isArray(v) && Object.keys(v as object).length === 0) continue;
-    out[k] = k === "fbclid" && typeof v === "string" ? v.slice(0, 12) : v;
-  }
-  return out as T;
-}
 
 export default async function OrdersPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   // Status + filters live in the URL (?status=to_call&pay=card&flags=repeat&m=ro); the board parses them (FiltersButton.tsx).
@@ -82,24 +66,8 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
     const visible = new Set(orders.map((o) => o.id));
     for (const r of Object.values(risk)) r.incidents = r.incidents.filter((i) => visible.has(i.id));
   }
-  const log = await getStatusLog(orders.map((o) => o.id), Object.fromEntries(orders.map((o) => [o.id, o.order_ref])));
-  // Parcels (order_shipments, 01.12.2026): made on first need (1, or 2 for a mixed order). Before supabase/order_shipments.sql
-  // runs the table is missing: the board then works exactly as before (no parcel box).
-  try {
-    const sb = await adminDb();
-    if (await shipmentsEnabled(sb)) {
-      const live = orders.filter((o) => !["pending_payment"].includes(String(o.status)));
-      const ships = await ensureShipmentsMany(sb, live as never);
-      for (const o of orders) {
-        const rows = ships.get(o.id);
-        if (rows?.length) o.shipments = rows.map((r) => ({
-          id: r.id, ship_group: r.ship_group, items: r.items as never, cod_amount: r.cod_amount, shipping_amount: r.shipping_amount, goods_amount: r.goods_amount,
-          mixed: r.mixed, status: r.status, return_kind: r.return_kind, tracking_number: r.tracking_number, econt_shipment_number: r.econt_shipment_number,
-          econt_label_status: r.econt_label_status, econt_label_error: r.econt_label_error, econt_label_account: r.econt_label_account, paid: hasCardMoney(o),
-        }));
-      }
-    }
-  } catch (e) { console.error("[orders] parcels unavailable:", e instanceof Error ? e.message : e); }
+  // Parcels (order_shipments, 01.12.2026): made on first need (1, or 2 for a mixed order). lib/board-orders.ts.
+  await attachShipments(await adminDb(), orders);
   // Mixed order + Коко / Деивид: only HIS parcel's lines and money leave the server (the other man's part is never in the page).
   if (staff) for (let i = 0; i < orders.length; i++) orders[i] = staffViewOfOrder(staff, orders[i]);
   const nowMs = Date.now();
@@ -122,6 +90,11 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
       if (info) (c.o.pickups ??= []).push({ group: c.group, info });
     }
   } catch (e) { console.error("[orders] pickups unavailable:", e instanceof Error ? e.message : e); }
+  // Panel speed (owner 07.12.2026): an order closed for 14+ days goes LIGHT (lib/board-orders.ts); the board loads it in full when a
+  // tab or the search needs it (light-actions.ts). The counters see every order, light or not. History only for the full ones.
+  const boardOrders = orders.map((o) => (canBeLight(o, nowMs) ? lightOrder(o) : slimOrder(o)));
+  const full = orders.filter((o) => !canBeLight(o, nowMs));
+  const log = await getStatusLog(full.map((o) => o.id), Object.fromEntries(full.map((o) => [o.id, o.order_ref])));
   // Only the MODE of the site's Stripe key goes to the browser (never the key): the cancel dialog says whether a card order will be refunded.
   const rawKey = (process.env.STRIPE_SECRET_KEY ?? "").trim();
   const stripeKey: "live" | "test" | "none" = !rawKey ? "none" : modeOfKey(rawKey) === "live" ? "live" : "test";
@@ -177,7 +150,7 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
       <AdminNav role={role} />
 
       {/* Summary counters + filterable list */}
-      <OrdersBoard orders={orders.map(slimOrder)} histories={histories} log={log} nowMs={nowMs} query={query} carts={carts} stuck={stuck} stripeKey={stripeKey} role={role} staffGroup={staff} ship={ship} labelsMode={labelMode()} risk={risk} extConfigured={nekorektenConfigured()} autoStart={autoConfirmStartIso()} initialQuery={initialQuery} loadedSince={loadedSince} />
+      <OrdersBoard orders={boardOrders} histories={histories} log={log} nowMs={nowMs} query={query} carts={carts} stuck={stuck} stripeKey={stripeKey} role={role} staffGroup={staff} ship={ship} labelsMode={labelMode()} risk={risk} extConfigured={nekorektenConfigured()} autoStart={autoConfirmStartIso()} initialQuery={initialQuery} loadedSince={loadedSince} />
     </div>
   );
 }

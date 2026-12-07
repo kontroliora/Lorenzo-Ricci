@@ -85,6 +85,7 @@ export type AdminOrder = {
   external_order_id?: string | null;    // idempotency key from the source store
   needs_review?: boolean | null;        // items could not be parsed automatically
   raw_payload?: object | null;          // original webhook body
+  light?: boolean;                      // panel speed (07.12.2026): only the fields for counters / filters; the full order is loaded on demand
   updated_at?: string | null;           // bumped by trg_enforce_tracking on every change: the optimistic-lock token (lib/order-conflict.ts)
   // Econt label made from the panel (supabase/econt_labels.sql). Undefined until that migration runs.
   shipments?: ParcelView[];   // the order's parcels (order_shipments, lib/shipments.ts): 1, or 2 for a mixed order
@@ -124,7 +125,7 @@ const ORDER_COLUMNS = `${BASE_COLUMNS}, last_attempt_at, call_attempt_times, ret
 // Added by supabase/stripe_payments.sql — the RICHEST tier, so a database without them still reads fine.
 const PAYMENT_COLUMNS = "payment_method, payment_status, paid_at, stripe_payment_intent, stripe_session_id";
 
-export async function getOrders(limit = 1000): Promise<AdminOrder[]> {
+export async function getOrders(limit = 1000, ids?: number[]): Promise<AdminOrder[]> {
   const supabase = await adminDb();
   // "*" FIRST: it returns whatever columns this database has, so a column the code knows but a migration never added can
   // never hide the others. (24.10.2026: return_reviewed was never migrated, every named tier below failed on it and the board
@@ -143,11 +144,9 @@ export async function getOrders(limit = 1000): Promise<AdminOrder[]> {
   let data: unknown = null;
   let lastError: { message: string } | null = null;
   for (const cols of tiers) {
-    const res = await supabase
-      .from("orders")
-      .select(cols)
-      .order("created_at", { ascending: false })
-      .limit(limit);
+    let q = supabase.from("orders").select(cols);
+    if (ids) q = q.in("id", ids.length ? ids : [-1]);   // the panel's "load these in full" (light-actions.ts)
+    const res = await q.order("created_at", { ascending: false }).limit(limit);
     if (!res.error) { data = res.data; lastError = null; break; }
     lastError = res.error;
   }

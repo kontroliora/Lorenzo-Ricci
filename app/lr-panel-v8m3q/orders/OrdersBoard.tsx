@@ -1,5 +1,5 @@
 "use client";
-import { useState, useTransition, useEffect, useCallback } from "react";
+import { useState, useTransition, useEffect, useCallback, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { BoardMovesContext, withMove, type BoardMove } from "./board-moves";
 import { OrderCard } from "./OrderCard";
@@ -17,6 +17,7 @@ import { PickupCalls, pickupCallsOf } from "./PickupCalls";
 import { FiltersButton, StatusBar, ActiveChips, FilteredEmpty, activeChips, NO_FILTERS, parseBoardQuery, writeBoardQuery, type BoardFilters, type Tab, type View, type StatusItem } from "./FiltersButton";
 import { checkEcontStatuses } from "./actions";
 import { searchOlderOrders } from "./search-actions";
+import { loadFullOrders } from "./light-actions";
 import type { AdminOrder, CustomerHistory, StatusLogRow } from "@/lib/orders";
 import { orderMatches, phoneCore } from "@/lib/order-search";
 import { boardStatus, isReturn, isPendingPayment, isUnpaidCardAttempt, matchesPayment, hasComplaint, complaintAmountOf, isOpenComplaint } from "@/lib/order-status";
@@ -100,7 +101,7 @@ function sameAddress(g: AdminOrder[]): boolean {
 type MarketFilter = "all" | Market;
 
 export function OrdersBoard({
-  orders: ordersRaw, histories, log, nowMs, query: urlQuery = {}, carts = [], stuck = null, stripeKey = "none", role = "employee", staffGroup = null, ship = [], labelsMode = "off", risk = {}, extConfigured = false, autoStart = DEFAULT_AUTO_CONFIRM_START, initialQuery = "", loadedSince = null,
+  orders: ordersPage, histories, log: logPage, nowMs, query: urlQuery = {}, carts = [], stuck = null, stripeKey = "none", role = "employee", staffGroup = null, ship = [], labelsMode = "off", risk = {}, extConfigured = false, autoStart = DEFAULT_AUTO_CONFIRM_START, initialQuery = "", loadedSince = null,
 }: {
   orders: AdminOrder[];
   histories: Record<string, CustomerHistory>;
@@ -123,6 +124,13 @@ export function OrdersBoard({
   // A PAID card order needs no confirmation call: it is shown under "За изпълнение" (also when its row still says "new"), never under "За обаждане".
   // Just-moved orders (board-moves.tsx): shown under their new status at once, until the fresh page brings the order back.
   const router = useRouter();
+  // Panel speed (owner 07.12.2026): orders closed for 14+ days come LIGHT (lib/board-orders.ts: enough for every counter and filter).
+  // Their full data (items, address, parcels, history) is loaded once, when a tab that lists them or the search is opened.
+  const [fullOf, setFullOf] = useState<Map<number, AdminOrder>>(() => new Map());
+  const [extraLog, setExtraLog] = useState<Record<number, StatusLogRow[]>>({});
+  const asked = useRef<Set<number>>(new Set());
+  const ordersRaw = ordersPage.map((o) => (o.light ? fullOf.get(o.id) ?? o : o));
+  const log: Record<number, StatusLogRow[]> = { ...extraLog, ...logPage };
   const [moves, setMoves] = useState<Map<number, BoardMove>>(() => new Map());
   const onMoved = useCallback((list: BoardMove[]) => {
     if (list.length) setMoves((m) => { const n = new Map(m); for (const x of list) n.set(x.id, x); return n; });
@@ -160,6 +168,26 @@ export function OrdersBoard({
     return () => { live = false; clearTimeout(t); };
   }, [query, loadedSince]);
   const [splitGroups, setSplitGroups] = useState<Set<string>>(new Set());
+  // the tabs / views that list closed orders, and any search: load the light ones in full (once each)
+  const needFull = ["all", "completed", "returned", "cancelled", "complaints", "fake", "pending"].includes(view) || query.trim().length > 0;
+  const [loadingFull, setLoadingFull] = useState(false);
+  useEffect(() => {
+    if (!needFull) return;
+    const ids = ordersPage.filter((o) => o.light && !asked.current.has(o.id)).map((o) => o.id);
+    if (!ids.length) return;
+    for (const id of ids) asked.current.add(id);
+    let live = true;
+    setLoadingFull(true);
+    loadFullOrders(ids)
+      .then((r) => {
+        if (!live) return;
+        setFullOf((m) => { const n = new Map(m); for (const o of r.orders) n.set(o.id, o); return n; });
+        setExtraLog((l) => ({ ...l, ...r.log }));
+      })
+      .catch(() => { for (const id of ids) asked.current.delete(id); })   // try again on the next change
+      .finally(() => { if (live) setLoadingFull(false); });
+    return () => { live = false; };
+  }, [needFull, ordersPage]);
 
   // Live clock — ticks so the call-window banner + per-order timers update
   // without a manual refresh. Seeds from the server value (no hydration
@@ -303,7 +331,11 @@ export function OrdersBoard({
   // A summary card = a status (+ "Над 24 ч" for the first one, shown as a chip).
   const openFromCard = (v: View, onlyOld = false) => { setQuery(""); setView(v); if (onlyOld) setFilters((f) => ({ ...f, over24: true })); };
 
-  const card = (o: AdminOrder) => (
+  const card = (o: AdminOrder) => o.light ? (
+    <div key={o.id} style={{ border: "0.5px solid rgba(255,255,255,0.12)", borderRadius: 12, padding: "14px 18px", color: "rgba(255,255,255,0.55)", fontSize: 13 }}>
+      {o.name ?? "—"} · {o.order_ref ?? `#${o.id}`} · {loadingFull ? "зарежда се…" : "не се зареди – обнови страницата"}
+    </div>
+  ) : (
     <OrderCard key={o.id} order={o} history={o.phone ? histories[o.phone] : undefined} log={log[o.id]} now={now} onNotice={setNotice} stripeKey={stripeKey} dup={dup.byId.get(o.id)} onFocusOrder={setQuery} labelsMode={labelsMode} risk={riskOf(o)} role={role} staffGroup={staffGroup} extConfigured={extConfigured} siblings={siblingsOf(o)} autoStartMs={autoStartMs} />
   );
 
