@@ -453,12 +453,12 @@ export function OrdersBoard({
               <FilteredEmpty unfiltered={count(tab)} where={`в „${tabLabel}“`} onClear={clearFilters} />
             ) : otherView ? (
               <>
-              {cartsOpen && <AbandonedCartsView carts={carts} now={now} onNotice={setNotice} stuck={stuck} />}
+              {cartsOpen && <AbandonedCartsView carts={carts} now={now} onNotice={setNotice} stuck={stuck} staff={role === "fulfillment"} />}
               {showFake && (
               <>
                 <SectionHeader label={`Фалшиви · ${fake.length}`} color="#D3D1C7" />
                 <p style={{ color: "rgba(255,255,255,0.5)", fontSize: 12, margin: 0 }}>
-                  Маркирани като фалшиви/тестови: скрити са от всички подтабове, от оборота и от наличността (статусът им не е променян).
+                  Маркирани като фалшиви/тестови: скрити са от всички подтабове{role === "fulfillment" ? "" : ", от оборота"} и от наличността (статусът им не е променян).
                   Ако е станало по грешка, натисни „Върни“ - поръчката се връща в същия подтаб, а действието се записва в историята.
                   {fake.length > 0 && <> За последните 14 дни: <span style={{ color: "#fff" }}>{fakeRecent}</span>.</>}
                 </p>
@@ -584,7 +584,7 @@ export function OrdersBoard({
         )}
       </main>
 
-      {showCreate && <CreateOrderForm onClose={() => setShowCreate(false)} onlyNewCollection={staffGroup === "womens_jewelry"} />}
+      {showCreate && <CreateOrderForm onClose={() => setShowCreate(false)} onlyNewCollection={staffGroup === "womens_jewelry"} staff={role === "fulfillment"} />}
     </>
     </BoardMovesContext.Provider>
   );

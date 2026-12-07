@@ -61,7 +61,7 @@ export function draftFromCart(c: CartDraft) {
 }
 
 // onlyNewCollection: Деивид (owner, 02.12.2026) may put only pieces of the new women's collection in an order (the server checks it too).
-export function CreateOrderForm({ onClose, from, fromCart, onlyNewCollection = false }: { onClose: () => void; from?: AdminOrder; fromCart?: CartDraft; onlyNewCollection?: boolean }) {
+export function CreateOrderForm({ onClose, from, fromCart, onlyNewCollection = false, staff = false }: { onClose: () => void; from?: AdminOrder; fromCart?: CartDraft; onlyNewCollection?: boolean; staff?: boolean }) {
   const picker = onlyNewCollection ? products.filter((p) => NEW_COLLECTION_SLUGS.has(p.slug)) : products;
   const draft = from ? draftFromOrder(from) : fromCart ? draftFromCart(fromCart) : null;
   const [pending, start] = useTransition();
@@ -286,7 +286,7 @@ export function CreateOrderForm({ onClose, from, fromCart, onlyNewCollection = f
                 style={{ ...field, marginTop: 8 }}
               />
               <p style={{ color: "rgba(255,255,255,0.4)", fontSize: 11, margin: "6px 0 0", lineHeight: 1.45 }}>
-                Без наложен платеж (0), доставката я плащаме ние, оборотът не се пипа. Стоката пак излиза от наличността, защото реално я изпращаш.
+                Без наложен платеж (0), доставката я плащаме ние{staff ? "" : ", оборотът не се пипа"}. Стоката пак излиза от наличността, защото реално я изпращаш.
                 На старата поръчка заведи рекламация с изход <b>„Замяна · нова стока"</b>.
               </p>
             </>

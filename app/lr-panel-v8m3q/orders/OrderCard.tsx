@@ -221,6 +221,8 @@ export function OrderCard({
   const showBreakdown = codSub != null && codSub > 0 && Math.abs(codSub - cardOff + codShip - cod) < 0.01;
   // Money: euro for Bulgaria, lei for Romania (with the euro equivalent next to the total).
   const money = (n: number) => (ro ? fmtLei(n) : `€${n.toFixed(2)}`);
+  // Коко / Деивид (owner 08.12.2026): never a word about the turnover ("оборот") anywhere on the card
+  const staffView = role === "fulfillment";
   const totalLabel = ro ? fmtLeiWithEuro(cod) : `€${cod.toFixed(2)}`;
 
   // Рекламация (supabase/orders_complaints.sql): a DELIVERED parcel the customer
@@ -270,7 +272,7 @@ export function OrderCard({
     </button>
   ) : (
     <div data-testid="fake-reason" style={{ display: "flex", flexDirection: "column", gap: 8, background: "rgba(255,255,255,0.03)", border: "0.5px solid rgba(255,255,255,0.15)", borderRadius: 10, padding: 10, maxWidth: 420 }}>
-      <div style={{ color: "rgba(255,255,255,0.6)", fontSize: 12 }}>Причина (поръчката ще бъде скрита от оборота):</div>
+      <div style={{ color: "rgba(255,255,255,0.6)", fontSize: 12 }}>{staffView ? "Причина:" : "Причина (поръчката ще бъде скрита от оборота):"}</div>
       <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
         {FAKE_REASONS.map((r) => (
           <button key={r.key} type="button" onClick={() => setFakeReason(r.key)}
@@ -343,7 +345,7 @@ export function OrderCard({
       {/* Portal: the card's own opacity (a fake order) must not dim the form. */}
       {/* Деивид (fulfillment; every order on his board that he works has a new-collection line, a mixed one shown whole): only the new collection */}
       {editOpen && createPortal(<EditOrderForm order={order} onClose={() => setEditOpen(false)} onNotice={onNotice} />, document.body)}
-      {similarOpen && createPortal(<CreateOrderForm from={order} onClose={() => setSimilarOpen(false)} onlyNewCollection={role === "fulfillment" && hasPartnerPart(order as never)} />, document.body)}
+      {similarOpen && createPortal(<CreateOrderForm from={order} onClose={() => setSimilarOpen(false)} onlyNewCollection={role === "fulfillment" && hasPartnerPart(order as never)} staff={staffView} />, document.body)}
 
       {/* Некоректен клиент: the red band with the full history + external reports, manual mark, re-check, report */}
       {!excluded && !readOnly && <RiskPanel order={order} risk={risk} role={role} extConfigured={extConfigured} onFocusOrder={onFocusOrder} onNotice={onNotice} />}
@@ -463,10 +465,10 @@ export function OrderCard({
             <br />
             <span style={{ color: "rgba(255,255,255,0.6)" }}>
               {/* turnover: never for Коко / Деивид (as the Рекламации summary on top); the prices of the order they do see */}
-              {role === "fulfillment" ? null : complaintMoney > 0
+              {staffView ? null : complaintMoney > 0
                 ? <>върнати пари <b style={{ color: "#fff" }}>{money(complaintMoney)}</b> · извадени от оборота</>
                 : <>парите остават при нас · оборотът не се променя</>}
-              {order.complaint_restocked_at ? `${role === "fulfillment" ? "" : " · "}стоката е в наличност` : `${role === "fulfillment" ? "" : " · "}стоката още не е върната в склад`}
+              {order.complaint_restocked_at ? `${staffView ? "" : " · "}стоката е в наличност` : `${staffView ? "" : " · "}стоката още не е върната в склад`}
             </span>
             {order.complaint_reason && (
               <>
@@ -546,7 +548,7 @@ export function OrderCard({
           <span style={{ color: "rgba(255,255,255,0.5)", fontSize: 12, lineHeight: 1.6 }}>
             Маркирана като фалшива/тестова{fakeMark ? ` · ${whoName(fakeMark.changed_by_email)} · ${fmtDate(fakeMark.changed_at)}` : ""}{fakeWhy ? ` · причина: ${fakeWhy}` : ""}
             <br />
-            <span style={{ color: "rgba(255,255,255,0.35)" }}>не се брои в оборота и наличността · с „Върни“ става пак „{badge.label}“</span>
+            <span style={{ color: "rgba(255,255,255,0.35)" }}>{staffView ? "" : "не се брои в оборота и наличността · "}с „Върни“ става пак „{badge.label}“</span>
           </span>
           <button disabled={pending} onClick={() => run(() => restoreFake(order.id))} style={outlineBtn("#97C459", "#97C459")}>↩ Върни</button>
         </div>
@@ -707,9 +709,9 @@ export function OrderCard({
                   <button onClick={() => setComplaintStep("closed")} style={backLink}>← назад</button>
                 </div>
                 <span style={{ color: "rgba(255,255,255,0.35)", fontSize: 11, lineHeight: 1.5 }}>
-                  Поръчката остава „Завършена“ (пратката е доставена) · {complaintOutcome === "replaced" || complaintOutcome === "rejected"
-                    ? "нищо не излиза от оборота — парите остават у нас"
-                    : "сумата се изважда от оборота по датата на рекламацията"}
+                  Поръчката остава „Завършена“ (пратката е доставена){staffView ? "" : complaintOutcome === "replaced" || complaintOutcome === "rejected"
+                    ? " · нищо не излиза от оборота — парите остават у нас"
+                    : " · сумата се изважда от оборота по датата на рекламацията"}
                   {cardMoney && complaintOutcome !== "replaced" && complaintOutcome !== "rejected" ? " · парите по карта се връщат ръчно в Stripe" : ""}
                   {complaintOutcome === "replaced" ? " · новата стока се праща като отделна поръчка със сума 0" : ""}
                 </span>
@@ -726,7 +728,7 @@ export function OrderCard({
                   <button
                     disabled={pending}
                     onClick={() => {
-                      if (!window.confirm("Да махна рекламацията? Сумата се връща в оборота.")) return;
+                      if (!window.confirm(staffView ? "Да махна рекламацията?" : "Да махна рекламацията? Сумата се връща в оборота.")) return;
                       run(() => clearComplaint(order.id));
                     }}
                     style={backLink}
