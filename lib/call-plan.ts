@@ -70,11 +70,21 @@ export function callPlan(attempts: number, createdAt: string, times: string[], n
 const hhmm = (ms: number) => new Date(ms).toLocaleTimeString("bg-BG", { timeZone: TZ, hour: "2-digit", minute: "2-digit" });
 const ddmm = (ms: number) => new Date(ms).toLocaleDateString("bg-BG", { timeZone: TZ, day: "2-digit", month: "2-digit" });
 
+/** 45 мин · 5 ч · 3 дни */
+export function lateText(ms: number): string {
+  const min = Math.max(0, Math.round(ms / 60_000));
+  if (min < 90) return `${min} мин`;
+  const h = Math.round(min / 60);
+  if (h < 48) return `${h} ч`;
+  const d = Math.round(h / 24);
+  return `${d} ${d === 1 ? "ден" : "дни"}`;
+}
+
 /** "Следващо обаждане: …" for the card. */
 export function nextCallText(p: CallPlan, now: number): string {
   if (p.refuse) return "3 опита без отговор → натисни „Отказана“";
   if (p.nextAt == null || !Number.isFinite(p.nextAt)) return "Следващо обаждане: сега";
-  if (p.attempts === 0) return p.red ? `Следващо обаждане: веднага · закъснение ${Math.round((now - p.nextAt) / 60_000)} мин` : "Следващо обаждане: веднага";
+  if (p.attempts === 0) return p.red ? `Следващо обаждане: веднага · закъснение ${lateText(now - p.nextAt)}` : "Следващо обаждане: веднага";
   const sameDay = sofiaYmd(p.nextAt).d === sofiaYmd(now).d && Math.abs(p.nextAt - now) < 86_400_000;
   const when = sameDay ? hhmm(p.nextAt) : `${ddmm(p.nextAt)} от ${hhmm(p.nextAt)}`;
   const extra = p.attempts === 2 ? " · по друго време на деня от предните обаждания" : "";

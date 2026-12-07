@@ -1,6 +1,6 @@
 // The call schedule of the instruction on /lr-panel-v8m3q/orders (owner 07.12.2026, lib/call-plan.ts).
 import assert from "node:assert/strict";
-const { callPlan, nextDayAt, nextCallText, CALL_FIRST_RED_MIN } = await import("../lib/call-plan.ts");
+const { callPlan, nextDayAt, nextCallText, lateText, CALL_FIRST_RED_MIN } = await import("../lib/call-plan.ts");
 // run under TZ=Asia/Bangkok (package.json): the owner opens the panel from Bangkok, Коко / Деивид from Bulgaria - same answer
 console.log("  process TZ:", Intl.DateTimeFormat().resolvedOptions().timeZone);
 const T = (s) => Date.parse(s);
@@ -35,4 +35,5 @@ assert.equal(callPlan(2, c, [t1, "2026-12-07T21:59:00Z"], T("2026-12-08T08:00:00
 // 2nd at 00:01 Sofia 08.12 (22:01Z on 07.12 in UTC!) -> red only from 09.12 10:00 Sofia
 assert.equal(callPlan(2, c, [t1, "2026-12-07T22:01:00Z"], T("2026-12-08T08:00:00Z")).red, false);
 assert.equal(callPlan(2, c, [t1, "2026-12-07T22:01:00Z"], T("2026-12-09T08:00:00Z")).red, true);
+assert.equal(lateText(45 * 60_000), "45 мин"); assert.equal(lateText(5 * 3_600_000), "5 ч"); assert.equal(lateText(10 * 86_400_000), "10 дни");
 console.log("test:callplan OK");
