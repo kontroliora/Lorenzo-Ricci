@@ -272,14 +272,14 @@ export function OrdersBoard({
 
 
   const tabOrders = real.filter((o) => inTab(o, tab));
-  // "За обаждане" (owner 07.12.2026, the instruction on top, lib/call-plan.ts): the LATE ones first, red (most late on top), then
-  // the new ones still within CALL_FIRST_RED_MIN, last the "Не вдига" ones whose next call is later. Nothing leaves the tab.
+  // "За обаждане" (owner 08.12.2026): "Нови · за първо обаждане" = every order not called yet, NEWEST on top (a late one stays red);
+  // "Не вдига · време е" = the next call is due (red), "Не вдига · по-късно" = not yet - both by the time of the next call
+  // (lib/call-plan.ts). Nothing leaves the tab.
   const planOf = (o: AdminOrder) => callPlan(o.call_attempts ?? 0, o.created_at, (o.call_attempt_times ?? []).filter(Boolean), now, o.last_attempt_at);
   const bySchedule = (a: AdminOrder, b: AdminOrder) => { const x = callSortKey(planOf(a)), y = callSortKey(planOf(b)); return x[0] - y[0] || x[1] - y[1]; };
-  const late = tabOrders.filter((o) => !o.staff_part?.viewOnly && planOf(o).red).sort(bySchedule);
-  const lateIds = new Set(late.map((o) => o.id));
-  const fresh  = tabOrders.filter((o) => !lateIds.has(o.id) && (o.call_attempts ?? 0) === 0);
-  const recallWaiting = tabOrders.filter((o) => !lateIds.has(o.id) && (o.call_attempts ?? 0) > 0).sort(bySchedule);
+  const fresh  = tabOrders.filter((o) => (o.call_attempts ?? 0) === 0);
+  const recallDue = tabOrders.filter((o) => (o.call_attempts ?? 0) > 0 && planOf(o).red).sort(bySchedule);
+  const recallWaiting = tabOrders.filter((o) => (o.call_attempts ?? 0) > 0 && !planOf(o).red).sort(bySchedule);
 
   // Search overrides the tab view — a flat, all-status result list over EVERY loaded order (lib/orders.ts getOrders, up to 1000),
   // never the already-filtered `real`: a search must never be silently narrowed by whatever market / payment / "С отметка от
@@ -513,16 +513,17 @@ export function OrdersBoard({
                     Стари за обаждане (преди авто-потвърждението): <b style={{ color: "#fff" }}>{oldToCall}</b>
                   </div>
                 )}
-                {late.length > 0 && (
-                  <>
-                    <SectionHeader label={`🔴 Закъснели · звънни сега (${late.length})`} color="#F09595" />
-                    {groupByCustomer(late, bySchedule).map(renderGroup)}
-                  </>
-                )}
                 <SectionHeader label={`Нови · за първо обаждане (${fresh.length})`} />
                 {fresh.length === 0
                   ? <Empty text="Няма нови поръчки за първо обаждане." />
                   : groupByCustomer(fresh).map(renderGroup)}
+
+                {recallDue.length > 0 && (
+                  <>
+                    <SectionHeader label={`✆ Не вдига · време е за ново обаждане (${recallDue.length})`} color="#FAC775" />
+                    {groupByCustomer(recallDue, bySchedule).map(renderGroup)}
+                  </>
+                )}
 
                 {recallWaiting.length > 0 && (
                   <>
