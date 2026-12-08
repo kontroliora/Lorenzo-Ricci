@@ -52,13 +52,21 @@ function db(row) {
   const [a, b] = await Promise.all([noAnswerOnce(sb, 2, 0, t0), noAnswerOnce(sb, 2, 0, t0)]);
   assert.equal([a, b].filter((x) => x.counted).length, 1, "double click with the same shown count: one attempt");
   assert.equal(row.call_attempts, 1); assert.equal(row.call_attempt_times.length, 1); assert.equal(row.call_state, "no_answer");
-  assert.equal((await noAnswerOnce(sb, 2, 1, t0 + 3 * 3_600_000)).counted, true, "the next real press counts");
-  assert.equal(row.call_attempts, 2);
+  assert.equal(a.attempts ?? b.attempts, 1, "the first press reports attempt 1 (the confirm e-mail goes only then)");
+  // owner 08.12.2026: ONE "Не вдига" a Sofia day, checked on the server whatever the screen showed
+  const again = await noAnswerOnce(sb, 2, 1, t0 + 3 * 3_600_000);
+  assert.deepEqual([again.counted, again.reason], [false, "today"], "a second press the same day is refused");
+  assert.equal(row.call_attempts, 1, "and not counted");
+  assert.equal((await noAnswerOnce(sb, 2, null, t0 + 5 * 3_600_000)).reason, "today", "an old screen (no count) too");
+  const t1 = Date.parse("2026-12-07T22:00:00Z");   // 00:00 Sofia, the next day
+  const next = await noAnswerOnce(sb, 2, 1, t1);
+  assert.deepEqual([next.counted, next.attempts], [true, 2], "the next Sofia day counts");
+  assert.equal(row.call_attempt_times.length, 2);
   // an old screen (no count): a press within NO_ANSWER_DOUBLE_MS is the same press
-  row.last_attempt_at = new Date(t0).toISOString();
-  assert.equal((await noAnswerOnce(sb, 2, null, t0 + NO_ANSWER_DOUBLE_MS - 1)).counted, false);
-  assert.equal((await noAnswerOnce(sb, 2, null, t0 + NO_ANSWER_DOUBLE_MS + 1)).counted, true);
-  console.log("  Не вдига ×2 → един опит; следващото истинско натискане → брои се");
+  assert.equal((await noAnswerOnce(sb, 2, null, t1 + NO_ANSWER_DOUBLE_MS - 1)).counted, false);
+  assert.equal((await noAnswerOnce(sb, 2, null, t1 + 2 * 86_400_000)).counted, true, "two days later: attempt 3");
+  assert.equal(row.call_attempts, 3);
+  console.log("  Не вдига ×2 → един опит; второ натискане същия ден → отказано и не се брои; на другия ден → брои се");
 }
 
 // ── the self-confirm link: signed, not guessable, expires, test flag ──

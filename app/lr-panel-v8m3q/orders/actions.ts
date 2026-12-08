@@ -33,7 +33,7 @@ import { buildCustomerEmail, customerSubjects, sendCustomerEmail } from "@/lib/o
 import { langOf, mayEmail } from "@/lib/mail-policy";
 import { fakeReasonText, fakeLogStatus } from "@/lib/fake-reason";
 import { stopAutoConfirm } from "@/lib/auto-confirm";
-import { noAnswerOnce } from "@/lib/no-answer";
+import { noAnswerOnce, NO_ANSWER_TODAY_TEXT } from "@/lib/no-answer";
 import { whoName } from "@/lib/admin-names";
 import { snapshot, refundedBlock, cancelledBlock, roUnpaidBlock, notifyRo, confirmOrderCore, type Snap } from "@/lib/order-confirm";
 
@@ -237,7 +237,8 @@ async function cancelPaidCardOrder(
   return joinMsgs(labelMsg, await notifyRo(supabase, [b], (st) => st === "cancelled", { kind: "order_cancelled", category, refundLabel: fmtRON(Number(b.total ?? 0)) }));
 }
 
-// "Потвърдете поръчката си" e-mail at "не вдига (1)" / "не вдига (2)" (lib/confirm-request.ts): once per order, only while the
+// "Потвърдете поръчката си" e-mail (lib/confirm-request.ts). Owner 08.12.2026: called ONLY after the FIRST "Не вдига" (attempt 1),
+// no longer at every press (07.12.2026). Once per order, only while the
 // automatic mode is on. sendConfirmRequest re-checks everything (attempt 1/2, still new, has e-mail, not mailed yet) and never throws;
 // a mail problem never blocks the "не вдига" press.
 async function autoConfirmRequest(supabase: SupabaseClient, id: number): Promise<void> {
@@ -276,8 +277,8 @@ export async function markNoAnswer(id: number, expected?: string | null, shownAt
       console.error("[orders] no-answer error:", r.error);
       return r.error;
     }
-    if (!r.counted) { revalidatePath(ORDERS_PATH); return null; }   // the same press twice: nothing more
-    await autoConfirmRequest(supabase, id);
+    if (!r.counted) { revalidatePath(ORDERS_PATH); return r.reason === "today" ? NO_ANSWER_TODAY_TEXT : null; }   // the same press twice / already today: nothing more
+    if (r.attempts === 1) await autoConfirmRequest(supabase, id);   // owner 08.12.2026: the e-mail ONCE, after the FIRST "Не вдига"
     revalidatePath(ORDERS_PATH);
     return null;
   } catch (e) {
@@ -370,13 +371,16 @@ export async function markNoAnswerOrders(ids: number[]): Promise<string | null> 
   if (!ids.length) return null;
   try {
     const supabase = await adminDb();
+    let counted = 0, today = 0;
     for (const id of ids) {
       const r = await noAnswerOnce(supabase, id, null);
       if (r.error) { console.error("[orders] bulk no-answer error:", r.error); return r.error; }
-      if (r.counted) await autoConfirmRequest(supabase, id);
+      if (r.counted) counted++;
+      if (r.reason === "today") today++;
+      if (r.counted && r.attempts === 1) await autoConfirmRequest(supabase, id);   // e-mail only after the first "Не вдига" (owner 08.12.2026)
     }
     revalidatePath(ORDERS_PATH);
-    return null;
+    return !counted && today ? NO_ANSWER_TODAY_TEXT : null;
   } catch (e) {
     return e instanceof Error ? e.message : "Грешка при 'не вдига'";
   }

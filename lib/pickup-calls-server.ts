@@ -112,7 +112,7 @@ const sofiaHM = (now: number) => {
   return { h: Number(p.hour) % 24, min: Number(p.minute), sun: p.weekday === "Sun", sat: p.weekday === "Sat" };
 };
 
-async function emailOf(sb: SupabaseClient, person: PickupPerson): Promise<string | null> {
+export async function emailOf(sb: SupabaseClient, person: PickupPerson): Promise<string | null> {
   const a = await sb.from("admin_users").select("user_id").eq("role", "fulfillment").eq("ship_group", person === "Коко" ? "koko" : "womens_jewelry").limit(1).maybeSingle();
   const uid = (a.data as { user_id?: string } | null)?.user_id;
   if (!uid) return null;
@@ -130,7 +130,7 @@ function listHtml(person: PickupPerson, intro: string, list: DueCall[]): string 
 <p>След всяко обаждане натисни „Звъннах“ в „Непотърсени“: <a href="${PANEL}">${PANEL}</a></p></div>`;
 }
 
-async function sendMail(to: string, subject: string, html: string): Promise<boolean> {
+export async function sendMail(to: string, subject: string, html: string): Promise<boolean> {
   const key = (process.env.RESEND_API_KEY ?? "").trim();
   if (!key) return false;
   const { error } = await new Resend(key).emails.send({ from: "Lorenzo Ricci <orders@lorenzo-ricci.com>", to: [to], subject, html });

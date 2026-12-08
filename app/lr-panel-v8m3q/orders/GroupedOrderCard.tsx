@@ -3,7 +3,8 @@ import { EmailLink, NoObf } from "./EmailLink";
 import { useState, useTransition } from "react";
 import { RiskBadge, RiskPanel, riskCardStyle } from "./RiskUi";
 import { AutoConfirmBadge } from "./AutoConfirmUi";
-import { callPlan } from "@/lib/call-plan";
+import { callPlan, compareCalls, type CallPlan } from "@/lib/call-plan";
+import { CALL_TONE } from "./call-tone";
 import { DEFAULT_AUTO_CONFIRM_START } from "@/lib/auto-confirm-rules";
 import { riskLevel, type CustomerRisk } from "@/lib/customer-risk-shared";
 import { isRoOfficeMethod } from "@/lib/ro/config";
@@ -116,10 +117,18 @@ export function GroupedOrderCard({
     histBadge = { text: "Нов клиент", bg: "#173404", fg: "#97C459" };
   }
 
-  // late call (lib/call-plan.ts, owner 07.12.2026): the whole group is red when one of its orders is
-  const late = orders.some((o) => o.status === "new" && (callPlan(o.call_attempts ?? 0, o.created_at, (o.call_attempt_times ?? []).filter(Boolean), Date.now(), o.last_attempt_at).red || Date.now() - Date.parse(o.created_at) > 3 * 86_400_000));
+  // call colour (lib/call-plan.ts, owner 08.12.2026): the group takes the colour of its most urgent order
+  const nowMs = Date.now();
+  const plans: { plan: CallPlan; createdMs: number }[] = orders.filter((o) => o.status === "new")
+    .map((o) => ({ plan: callPlan(o.call_attempts ?? 0, o.created_at, (o.call_attempt_times ?? []).filter(Boolean), nowMs, o.last_attempt_at), createdMs: Date.parse(o.created_at) }))
+    .sort(compareCalls);
+  const top = plans[0]?.plan ?? null;
+  const late = top?.color === "red";
+  const tone = top ? CALL_TONE[top.color] : null;
+  // one "Не вдига" a day: the group button waits when every order of it got one today (the server checks each order too)
+  const allCalledToday = plans.length > 0 && plans.every((p) => p.plan.calledToday);
   return (
-    <div data-late={late ? "1" : undefined} data-dup={dup ? "1" : undefined} data-form-open={pending || cancelStep !== "closed" ? "1" : undefined} style={{ background: dup ? DUP_BG : late ? "rgba(163,45,45,0.16)" : "rgba(255,255,255,0.03)", border: `${late ? "1px" : "0.5px"} solid ${dup ? DUP_BORDER : late ? "#E24B4A" : "rgba(93,202,165,0.4)"}`, borderRadius: 12, padding: "16px 18px", boxShadow: "5px 5px 0 -2px rgba(255,255,255,0.03), 3px 3px 0 -1px rgba(93,202,165,0.15)", ...riskCardStyle(riskLevel(risk)) }}>
+    <div data-late={late ? "1" : undefined} data-dup={dup ? "1" : undefined} data-form-open={pending || cancelStep !== "closed" ? "1" : undefined} data-call={top?.color} style={{ background: dup ? DUP_BG : tone ? tone.bg : "rgba(255,255,255,0.03)", border: `${tone?.strong ? "1px" : "0.5px"} solid ${dup ? DUP_BORDER : tone ? tone.border : "rgba(93,202,165,0.4)"}`, borderRadius: 12, padding: "16px 18px", boxShadow: "5px 5px 0 -2px rgba(255,255,255,0.03), 3px 3px 0 -1px rgba(93,202,165,0.15)", ...riskCardStyle(riskLevel(risk)) }}>
       {/* Header */}
       <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
         <div>
@@ -127,6 +136,7 @@ export function GroupedOrderCard({
             {last.name || "—"}
             {ro && <span title="Поръчки от Румъния" style={{ background: "rgba(0,43,127,0.35)", border: "0.5px solid rgba(255,206,0,0.55)", color: "#FFCE00", fontSize: 10, letterSpacing: "0.12em", padding: "2px 8px", borderRadius: 20, whiteSpace: "nowrap" }}>🇷🇴 RO</span>}
             <span style={{ background: "rgba(93,202,165,0.15)", color: "#5DCAA5", fontSize: 10, letterSpacing: "0.1em", textTransform: "uppercase", padding: "3px 9px", borderRadius: 20, border: "0.5px solid rgba(93,202,165,0.4)" }}>◈ {n} поръчки</span>
+            {top && tone && <span data-testid="call-label" style={{ background: tone.pillBg, border: `0.5px solid ${tone.border}`, color: tone.text, fontSize: 11.5, fontWeight: 700, padding: "2px 9px", borderRadius: 20 }}>{tone.icon} Не вдига ({top.attempts}/3) · {top.label}</span>}
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginTop: 6 }}>
             <span style={{ display: "inline-block", background: histBadge.bg, color: histBadge.fg, fontSize: 11, padding: "3px 9px", borderRadius: 20 }}>{histBadge.text}</span>
@@ -207,7 +217,9 @@ export function GroupedOrderCard({
             </div>
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
               <button disabled={pending} onClick={() => run(() => confirmOrders(ids), "confirmed")} style={primaryBtn}>✓ Потвърждава {n}-те</button>
-              <button disabled={pending} onClick={() => run(() => markNoAnswerOrders(ids))} style={outlineBtn("#854F0B", "#FAC775")}>✆ Не вдига</button>
+              {allCalledToday
+                ? <button disabled title="Днес вече има „Не вдига“" style={{ ...outlineBtn("rgba(255,255,255,0.2)", "rgba(255,255,255,0.45)"), cursor: "not-allowed" }}>Следващ опит утре</button>
+                : <button disabled={pending} onClick={() => run(() => markNoAnswerOrders(ids))} style={outlineBtn("#854F0B", "#FAC775")}>✆ Не вдига{top ? ` (${top.attempts}/3)` : ""}</button>}
               <button onClick={() => setCancelStep("refused")} style={outlineBtn("#A32D2D", "#F09595")}>✕ Отказва</button>
               {/* the existing "Грешен / невалиден номер" cancel (grouped orders are cash on delivery only) */}
               {dial.dialedAt && <button disabled={pending} onClick={() => doCancel("wrong_number", "")} style={outlineBtn("rgba(255,255,255,0.3)", "rgba(255,255,255,0.75)")}>⌀ Грешен номер</button>}

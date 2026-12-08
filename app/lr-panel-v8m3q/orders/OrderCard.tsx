@@ -27,8 +27,8 @@ import {
   cancelAsDuplicate,
   type ComplaintOutcome,
 } from "./actions";
-import { formatAttemptList, formatAttemptAudit } from "@/lib/callSchedule";
-import { callPlan, nextCallText, CALL_MAX_ATTEMPTS } from "@/lib/call-plan";
+import { callPlan, attemptLines, CALL_MAX_ATTEMPTS, type CallColor } from "@/lib/call-plan";
+import { CALL_TONE } from "./call-tone";
 import { OrderItemsList } from "./OrderItemsList";
 import { PartnerMarkBadge } from "./PartnerMarkBadge";
 import { isRoOrder, fmtLei, fmtLeiWithEuro } from "@/lib/market";
@@ -154,14 +154,14 @@ export function OrderCard({
   const plan = order.status === "new" && !order.excluded_from_stock && !order.staff_part?.viewOnly && !hasCardMoney(order)   // Коко on a mixed order: Деивид calls
     ? callPlan(order.call_attempts ?? 0, order.created_at, attemptTimes, now, order.last_attempt_at)
     : null;
-  // owner 08.12.2026: an order waiting for confirmation more than 3 days: red + "3+ дни" (it keeps its place in the list)
+  // owner 08.12.2026: an order waiting for confirmation more than 3 days keeps its "3+ дни" badge; the card colour is the schedule's
   const old3 = !!plan && now - Date.parse(order.created_at) > 3 * 86_400_000;
-  const isLate = !!plan?.red || old3;
-  const isDue = !!plan && !plan.red && plan.attempts === 0;
-  // "Не вдига" (owner 03.12.2026): the order stays in "За обаждане" with a clear "Не вдига (N)" label; until its next call time it is
-  // shown paler (the buttons still work: an earlier call is fine).
-  const noAnswerN = order.status === "new" && !order.staff_part?.viewOnly ? (order.call_attempts ?? 0) : 0;
-  const waitingRecall = noAnswerN > 0 && !!plan && !plan.red;
+  // Card colour (owner 08.12.2026, lib/call-plan.ts): red = missed call, yellow = call today, grey = called today (next one tomorrow),
+  // green frame = new order, orange = 3/3 (decide). "Не вдига (N/3)" always visible.
+  const color: CallColor | null = plan?.color ?? null;
+  const isLate = color === "red";
+  const tone = color ? CALL_TONE[color] : null;
+  const waitingRecall = color === "grey";
 
   // Never let an action error bubble to React's error boundary (which shows the
   // "client-side exception" full-page crash). Always surface it as inline text.
@@ -302,12 +302,12 @@ export function OrderCard({
   // 04.12.2026: the auto-reload for a new build landed between "✕ Отказва" and the reason, and the refusal was never sent.
   const busyHere = pending || cancelStep !== "closed" || fakeOpen || complaintStep !== "closed" || editOpen || similarOpen || manualTrack || noteDraft.trim() !== "" || tracking.trim() !== (order.tracking_number ?? "");
   return (
-    <div data-late={isLate ? "1" : undefined} data-dup={dupHere ? "1" : undefined} data-form-open={busyHere ? "1" : undefined} style={{ background: dupHere ? DUP_BG : isLate ? "rgba(163,45,45,0.16)" : isDue ? "rgba(151,196,89,0.06)" : "rgba(255,255,255,0.03)", border: `${isLate || isDue || dupHere ? "1px" : "0.5px"} solid ${excluded ? "rgba(255,255,255,0.06)" : dupHere ? DUP_BORDER : isLate ? "#E24B4A" : isDue ? "#97C459" : "rgba(255,255,255,0.1)"}`, borderRadius: 12, padding: "16px 18px", opacity: excluded ? 0.55 : waitingRecall ? 0.62 : 1, ...riskCardStyle(excluded ? null : riskLevel(risk)) }}>
+    <div data-late={isLate ? "1" : undefined} data-dup={dupHere ? "1" : undefined} data-form-open={busyHere ? "1" : undefined} data-call={color ?? undefined} style={{ background: dupHere ? DUP_BG : tone ? tone.bg : "rgba(255,255,255,0.03)", border: `${tone?.strong || dupHere ? "1px" : "0.5px"} solid ${excluded ? "rgba(255,255,255,0.06)" : dupHere ? DUP_BORDER : tone ? tone.border : "rgba(255,255,255,0.1)"}`, borderRadius: 12, padding: "16px 18px", opacity: excluded ? 0.55 : waitingRecall ? 0.62 : 1, ...riskCardStyle(excluded ? null : riskLevel(risk)) }}>
       {/* Header */}
       <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
         <div>
           <div style={{ color: "#fff", fontSize: 15, fontWeight: 500 }}>
-            {noAnswerN > 0 && <span data-testid="no-answer-badge" style={{ marginRight: 8, background: "rgba(250,199,117,0.16)", border: "0.5px solid #FAC775", color: "#FAC775", fontSize: 11, fontWeight: 600, padding: "2px 8px", borderRadius: 20, verticalAlign: "middle", whiteSpace: "nowrap" }}>Не вдига ({noAnswerN})</span>}
+            {plan && <span data-testid="no-answer-badge" style={{ marginRight: 8, background: "rgba(250,199,117,0.16)", border: "0.5px solid #FAC775", color: "#FAC775", fontSize: 11, fontWeight: 600, padding: "2px 8px", borderRadius: 20, verticalAlign: "middle", whiteSpace: "nowrap" }}>Не вдига ({plan.attempts}/{CALL_MAX_ATTEMPTS})</span>}
             {order.name || "—"}
             {order.order_ref && <span style={{ color: "rgba(255,255,255,0.35)", fontSize: 12, marginLeft: 8, fontFamily: "monospace" }}>{order.order_ref}</span>}
             {ro && <span title="Поръчка от Румъния" style={{ marginLeft: 8, background: "rgba(0,43,127,0.35)", border: "0.5px solid rgba(255,206,0,0.55)", color: "#FFCE00", fontSize: 10, letterSpacing: "0.12em", padding: "2px 8px", borderRadius: 20, verticalAlign: "middle", whiteSpace: "nowrap" }}>🇷🇴 RO</span>}
@@ -483,13 +483,9 @@ export function OrderCard({
         {plan && (
           <div data-testid="call-plan" style={{ fontSize: 12.5, marginTop: 5, lineHeight: 1.55, display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
             {old3 && <span data-testid="old-3-days" style={{ background: "#A32D2D", color: "#fff", fontWeight: 800, padding: "1px 8px", borderRadius: 20, whiteSpace: "nowrap" }}>3+ дни</span>}
-            <span data-testid="call-attempts" style={{ background: plan.red ? "#A32D2D" : "rgba(250,199,117,0.16)", border: `0.5px solid ${plan.red ? "#F09595" : "#FAC775"}`, color: plan.red ? "#fff" : "#FAC775", fontWeight: 700, padding: "1px 8px", borderRadius: 20, whiteSpace: "nowrap" }}>
-              Опит {Math.min(plan.attempts, CALL_MAX_ATTEMPTS)}/{CALL_MAX_ATTEMPTS}
+            <span data-testid="call-label" style={{ background: tone!.pillBg, border: `0.5px solid ${tone!.border}`, color: tone!.text, fontWeight: 700, padding: "1px 9px", borderRadius: 20 }}>
+              {tone!.icon} {plan.label}
             </span>
-            <span style={{ color: plan.red ? "#F09595" : plan.attempts === 0 ? "#C0DD97" : "#FAC775", fontWeight: plan.red ? 700 : 500 }}>
-              {plan.red ? "🔴 " : "✆ "}{nextCallText(plan, now)}
-            </span>
-            {attemptTimes.length > 0 && <span style={{ color: "rgba(255,255,255,0.5)" }}>· {formatAttemptList(attemptTimes)}</span>}
           </div>
         )}
       </div>
@@ -567,9 +563,12 @@ export function OrderCard({
               </div>
               <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                 <button disabled={pending} onClick={() => run(() => confirmOrder(order.id, seen), "confirmed")} style={primaryBtn}>✓ Потвърди</button>
-                <button disabled={pending} onClick={() => run(() => markNoAnswer(order.id, seen, order.call_attempts ?? 0))} style={outlineBtn("#854F0B", "#FAC775")}>✆ Не вдига{order.call_attempts > 0 ? ` (${order.call_attempts})` : ""}</button>
-                {/* 3 × „Не вдига“ (owner 07.12.2026): "Отказана" is highlighted until it is pressed */}
-                <button data-testid="refuse-btn" onClick={() => setCancelStep("refused")} style={plan?.refuse ? { ...outlineBtn("#E24B4A", "#fff"), background: "#A32D2D", fontWeight: 700, boxShadow: "0 0 0 2px rgba(240,149,149,0.45)" } : outlineBtn("#A32D2D", "#F09595")}>✕ Отказана{plan?.refuse ? " ← натисни" : ""}</button>
+                {/* one "Не вдига" a day (owner 08.12.2026): the server refuses a second one too (lib/no-answer.ts) */}
+                {plan?.calledToday
+                  ? <button data-testid="no-answer-btn" disabled title="Днес вече има „Не вдига“" style={{ ...outlineBtn("rgba(255,255,255,0.2)", "rgba(255,255,255,0.45)"), cursor: "not-allowed" }}>Следващ опит утре</button>
+                  : <button data-testid="no-answer-btn" disabled={pending} onClick={() => run(() => markNoAnswer(order.id, seen, order.call_attempts ?? 0))} style={outlineBtn("#854F0B", "#FAC775")}>✆ Не вдига ({order.call_attempts ?? 0}/{CALL_MAX_ATTEMPTS})</button>}
+                {/* 3/3 (owner 08.12.2026): "Отказана" is highlighted - the refusal itself is unchanged and only by hand */}
+                <button data-testid="refuse-btn" onClick={() => setCancelStep("refused")} style={plan?.refuse ? { ...outlineBtn("#E24B4A", "#fff"), background: "#A32D2D", fontWeight: 700, boxShadow: "0 0 0 2px rgba(240,149,149,0.45)" } : outlineBtn("#A32D2D", "#F09595")}>✕ Отказана</button>
                 {/* the existing "Грешен / невалиден номер" cancel; a card-paid order goes through the ДА / НЕ question so the refund warning is seen */}
                 {dial.dialedAt && <button disabled={pending} onClick={() => (paidCard ? setCancelStep("wrong_number") : doCancel("wrong_number", ""))} style={outlineBtn("rgba(255,255,255,0.3)", "rgba(255,255,255,0.75)")}>⌀ Грешен номер</button>}
               </div>
@@ -774,9 +773,9 @@ export function OrderCard({
           </div>
           {attemptTimes.length > 0 && (
             <div style={{ marginTop: 10, paddingTop: 9, borderTop: "0.5px solid rgba(133,183,235,0.25)" }}>
-              <div style={{ color: "#85B7EB", fontSize: 11, marginBottom: 4 }}>Обаждания „не вдига" · точен час · прозорец</div>
+              <div style={{ color: "#85B7EB", fontSize: 11, marginBottom: 4 }}>Опити „Не вдига“ · ден и час</div>
               <div style={{ display: "flex", flexDirection: "column", gap: 4, fontFamily: "monospace", fontSize: 11.5, color: "rgba(255,255,255,0.7)" }}>
-                {formatAttemptAudit(attemptTimes).map((s, i) => (<div key={i}>· {s}</div>))}
+                {attemptLines(attemptTimes).map((s, i) => (<div key={i}>· {s}</div>))}
               </div>
             </div>
           )}

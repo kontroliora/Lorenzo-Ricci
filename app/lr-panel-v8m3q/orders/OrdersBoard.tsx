@@ -26,7 +26,7 @@ import { isRoOrder, marketOf, type Market } from "@/lib/market";
 import { buildDuplicateGroups, countsForDuplicates } from "@/lib/duplicate-orders";
 import { riskLevel, normPhone, type CustomerRisk } from "@/lib/customer-risk-shared";
 import { isAutoPending, DEFAULT_AUTO_CONFIRM_START, AUTO_CONFIRM_ON } from "@/lib/auto-confirm-rules";
-import { callPlan, callSortKey, CALL_FIRST_RED_MIN, CALL_SECOND_AFTER_H, CALL_THIRD_RED_HOUR } from "@/lib/call-plan";
+import { callPlan, compareCalls, type CallColor } from "@/lib/call-plan";
 import { isFakeMarkRow } from "@/lib/fake-reason";
 
 const TABS: { key: Tab; label: string; accent: string; fg: string; bg: string }[] = [
@@ -273,14 +273,12 @@ export function OrdersBoard({
 
 
   const tabOrders = real.filter((o) => inTab(o, tab));
-  // "За обаждане" (owner 08.12.2026): "Нови · за първо обаждане" = every order not called yet, NEWEST on top (a late one stays red);
-  // "Не вдига · време е" = the next call is due (red), "Не вдига · по-късно" = not yet - both by the time of the next call
-  // (lib/call-plan.ts). Nothing leaves the tab.
+  // "За обаждане" (owner 08.12.2026, lib/call-plan.ts): one call a day, 3 in all. Sections in this order: 🔴 missed, 🟡 call today,
+  // ⚠ 3/3 (decide), new (NEWEST on top), ⏳ called today (next one tomorrow). Nothing leaves the tab by itself.
   const planOf = (o: AdminOrder) => callPlan(o.call_attempts ?? 0, o.created_at, (o.call_attempt_times ?? []).filter(Boolean), now, o.last_attempt_at);
-  const bySchedule = (a: AdminOrder, b: AdminOrder) => { const x = callSortKey(planOf(a)), y = callSortKey(planOf(b)); return x[0] - y[0] || x[1] - y[1]; };
-  const fresh  = tabOrders.filter((o) => (o.call_attempts ?? 0) === 0);
-  const recallDue = tabOrders.filter((o) => (o.call_attempts ?? 0) > 0 && planOf(o).red).sort(bySchedule);
-  const recallWaiting = tabOrders.filter((o) => (o.call_attempts ?? 0) > 0 && !planOf(o).red).sort(bySchedule);
+  const bySchedule = (a: AdminOrder, b: AdminOrder) => compareCalls({ plan: planOf(a), createdMs: Date.parse(a.created_at) }, { plan: planOf(b), createdMs: Date.parse(b.created_at) });
+  const callSection = (c: CallColor) => tabOrders.filter((o) => planOf(o).color === c).sort(bySchedule);
+  const callRed = callSection("red"), callYellow = callSection("yellow"), callDecide = callSection("decide"), fresh = callSection("new"), callGrey = callSection("grey");
 
   // Search overrides the tab view — a flat, all-status result list over EVERY loaded order (lib/orders.ts getOrders, up to 1000),
   // never the already-filtered `real`: a search must never be silently narrowed by whatever market / payment / "С отметка от
@@ -512,22 +510,32 @@ export function OrdersBoard({
                     Стари за обаждане (преди авто-потвърждението): <b style={{ color: "#fff" }}>{oldToCall}</b>
                   </div>
                 )}
+                {callRed.length > 0 && (
+                  <>
+                    <SectionHeader label={`🔴 Пропуснати обаждания (${callRed.length})`} color="#F09595" />
+                    {groupByCustomer(callRed, bySchedule).map(renderGroup)}
+                  </>
+                )}
+                {callYellow.length > 0 && (
+                  <>
+                    <SectionHeader label={`🟡 Звънни днес (${callYellow.length})`} color="#FAC775" />
+                    {groupByCustomer(callYellow, bySchedule).map(renderGroup)}
+                  </>
+                )}
+                {callDecide.length > 0 && (
+                  <>
+                    <SectionHeader label={`⚠ 3/3 опита · реши: Отказва или звънни пак (${callDecide.length})`} color="#F5C27A" />
+                    {groupByCustomer(callDecide, bySchedule).map(renderGroup)}
+                  </>
+                )}
                 <SectionHeader label={`Нови · за първо обаждане (${fresh.length})`} />
                 {fresh.length === 0
                   ? <Empty text="Няма нови поръчки за първо обаждане." />
-                  : groupByCustomer(fresh).map(renderGroup)}
-
-                {recallDue.length > 0 && (
+                  : groupByCustomer(fresh, bySchedule).map(renderGroup)}
+                {callGrey.length > 0 && (
                   <>
-                    <SectionHeader label={`✆ Не вдига · време е за ново обаждане (${recallDue.length})`} color="#FAC775" />
-                    {groupByCustomer(recallDue, bySchedule).map(renderGroup)}
-                  </>
-                )}
-
-                {recallWaiting.length > 0 && (
-                  <>
-                    <SectionHeader label={`⏳ Не вдига · следващо обаждане по-късно (${recallWaiting.length})`} color="rgba(250,199,117,0.6)" />
-                    {groupByCustomer(recallWaiting, bySchedule).map(renderGroup)}
+                    <SectionHeader label={`⏳ Звъннато днес · следващо обаждане утре (${callGrey.length})`} />
+                    {groupByCustomer(callGrey, bySchedule).map(renderGroup)}
                   </>
                 )}
                 {/* abandoned carts to call, at the very bottom (owner 02.12.2026; also under "Още ▾ → Изоставени колички") */}
@@ -638,15 +646,14 @@ function CallInstructions({ lateCount }: { lateCount: number }) {
         {lateCount > 0 && <span style={{ marginLeft: 10, background: "#A32D2D", color: "#fff", borderRadius: 20, padding: "2px 9px", fontSize: 11.5, letterSpacing: 0 }}>🔴 {lateCount} {lateCount === 1 ? "закъсняла" : "закъснели"}</span>}
       </summary>
       <ol style={{ margin: "8px 0 2px", paddingLeft: 20, fontSize: 13, lineHeight: 1.5 }}>
-        <li style={step}>Звъниш максимално бързо след като влезе поръчката.</li>
-        <li style={step}>Не вдига → ЗАДЪЛЖИТЕЛНО натискаш „Не вдига“.</li>
-        <li style={step}>След няколко часа звъниш пак. Не вдига → ЗАДЪЛЖИТЕЛНО натискаш „Не вдига“.</li>
-        <li style={step}>На другия ден — трети опит, по друго време на деня (ако си звънял сутрин — звъни следобед/вечер).</li>
-        <li style={step}>Не вдига и третия път → натискаш „Отказана“.</li>
+        <li style={step}>Звъниш още в деня, в който е дошла поръчката (09:00–19:00; поръчка след 19:00 или в неделя → на следващия работен ден).</li>
+        <li style={step}>Не вдига → ЗАДЪЛЖИТЕЛНО натискаш „Не вдига“. Това е опит 1/3.</li>
+        <li style={step}>На следващия ден звъниш пак (опит 2/3), на по-следващия — последен опит (3/3). По един опит на ден; в неделя не се звъни.</li>
+        <li style={step}>След 3/3: решаваш — „Отказана“ (само на ръка) или звъниш пак.</li>
       </ol>
       <div style={{ fontSize: 13, color: "#C0DD97", margin: "4px 0 2px" }}>Вдигне и потвърди → натискаш „Потвърди“.</div>
       <div style={{ fontSize: 11.5, color: "rgba(255,255,255,0.45)", marginTop: 6 }}>
-        Червено = закъсняло обаждане: нова поръчка без обаждане над {CALL_FIRST_RED_MIN} мин · {CALL_SECOND_AFTER_H} ч след първия „Не вдига“ · от {CALL_THIRD_RED_HOUR}:00 на другия ден след втория · след 3 опита, докато не е „Отказана“.
+        🔴 червено = пропуснато обаждане · 🟡 жълто = звънни днес · ⏳ сиво = звъннато днес, следващото е утре. „Не вдига“ се брои само веднъж на ден.
       </div>
     </details>
   );

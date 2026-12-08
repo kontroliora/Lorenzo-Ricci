@@ -1,97 +1,151 @@
-// Обаждания за потвърждение (owner 07.12.2026): the schedule of the instruction on top of /lr-panel-v8m3q/orders.
-//   0 опита -> звъни веднага (червено след CALL_FIRST_RED_MIN без обаждане)
-//   1 опит  -> CALL_SECOND_AFTER_H часа след първия „Не вдига“ (червено, щом времето мине)
-//   2 опита -> на следващия ден, по друго време на деня (червено от CALL_THIRD_RED_HOUR:00 на следващия ден)
-//   3 опита -> „Отказана“ (червено, докато не се натисне)
-// PURE: no database, safe in the browser. The ONE place for the thresholds.
+// Обаждания за потвърждение (owner 08.12.2026, replaces the 07.12.2026 schedule 30 min / 3 h / 10:00 next day / 3 = Отказана):
+//   3 опита общо, ПО ЕДИН НА ДЕН.
+//     Ден 0: опит 1 · Ден 1: опит 2 · Ден 2: опит 3 (последен).
+//   Работни часове 09:00–19:00, неделя без обаждания (графикът се мести с ден). Поръчка след 19:00 (или в неделя) → ден 0 е
+//   следващият работен ден.
+//   След 3-тия опит: НЯМА автоматичен отказ - етикет "3/3 опита · реши: Отказва или звънни пак"; отказът е само на ръка.
+// Цветът на картата:
+//   grey   - звъннато днес („Не вдига“ днес), следващото е утре (или в понеделник)
+//   yellow - днес трябва да се звънне („звънни днес · опит 2/3“)
+//   red    - пропуснато обаждане („пропуснато от вчера · опит 2/3“)
+//   new    - нова поръчка, още без обаждане, денят ѝ е днес (или още не е дошъл)
+//   decide - 3/3 опита
+// Подредба: червени, жълти, 3/3, нови (най-новите горе), сиви.
+// PURE: no database, safe in the browser. The ONE place for the rules.
 
-export const CALL_FIRST_RED_MIN = 30;
-export const CALL_SECOND_AFTER_H = 3;
-export const CALL_THIRD_RED_HOUR = 10;   // Sofia time, the day after the 2nd "Не вдига"
 export const CALL_MAX_ATTEMPTS = 3;
+export const WORK_START_H = 9;
+export const WORK_END_H = 19;
 
 const TZ = "Europe/Sofia";
 
-/** Sofia wall-clock date parts of an instant. */
-function sofiaYmd(ms: number): { y: number; m: number; d: number } {
+function parts(ms: number): { day: string; hour: number; wd: number } {
   const p: Record<string, string> = {};
-  for (const x of new Intl.DateTimeFormat("en-GB", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date(ms))) p[x.type] = x.value;
-  return { y: Number(p.year), m: Number(p.month), d: Number(p.day) };
+  for (const x of new Intl.DateTimeFormat("en-GB", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", hour12: false, weekday: "short" }).formatToParts(new Date(ms))) p[x.type] = x.value;
+  const wd = ({ Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 } as Record<string, number>)[p.weekday] ?? 0;
+  return { day: `${p.year}-${p.month}-${p.day}`, hour: Number(p.hour) % 24, wd };
 }
 
-/** The instant of a Sofia wall-clock time (DST-safe: the offset is read at that very moment). */
-export function sofiaWallMs(y: number, m: number, d: number, hour: number, minute = 0): number {
-  const guess = Date.UTC(y, m - 1, d, hour, minute);
-  const p: Record<string, string> = {};
-  for (const x of new Intl.DateTimeFormat("en-GB", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false }).formatToParts(new Date(guess))) p[x.type] = x.value;
-  const shown = Date.UTC(Number(p.year), Number(p.month) - 1, Number(p.day), Number(p.hour) % 24, Number(p.minute));
-  return guess - (shown - guess);
+/** YYYY-MM-DD in Sofia. */
+export const sofiaDayOf = (ms: number): string => parts(ms).day;
+
+const addDays = (day: string, n: number): string => {
+  const [y, m, d] = day.split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10);
+};
+const weekdayOf = (day: string): number => { const [y, m, d] = day.split("-").map(Number); return new Date(Date.UTC(y, m - 1, d)).getUTCDay(); };
+const isSunday = (day: string) => weekdayOf(day) === 0;
+
+/** The next working day after `day` (Sunday skipped). */
+export function nextWorkDay(day: string): string {
+  let d = addDays(day, 1);
+  while (isSunday(d)) d = addDays(d, 1);
+  return d;
 }
 
-/** CALL_THIRD_RED_HOUR:00 Sofia time on the day after `ms`. */
-export function nextDayAt(ms: number, hour = CALL_THIRD_RED_HOUR): number {
-  const { y, m, d } = sofiaYmd(ms);
-  const next = new Date(Date.UTC(y, m - 1, d + 1));
-  return sofiaWallMs(next.getUTCFullYear(), next.getUTCMonth() + 1, next.getUTCDate(), hour);
+/** Day 0 of an order: the day it came if that is a working day before 19:00, else the next working day. */
+export function firstCallDay(createdMs: number): string {
+  const p = parts(createdMs);
+  if (p.wd === 0 || p.hour >= WORK_END_H) return nextWorkDay(p.day);
+  return p.day;
 }
+
+export type CallColor = "red" | "yellow" | "decide" | "new" | "grey";
 
 export type CallPlan = {
-  attempts: number;          // "Не вдига" presses so far (0..3+)
-  nextAt: number | null;     // when the next call is due (null = no more calls: "Отказана")
-  red: boolean;              // late: the row is red and goes on top
-  refuse: boolean;           // 3 attempts: highlight "Отказана"
+  attempts: number;          // "Не вдига" presses so far
+  color: CallColor;
+  nextAttempt: number | null; // the attempt number due next (1..3), null after 3
+  dueDay: string | null;     // YYYY-MM-DD of that attempt
+  calledToday: boolean;      // a "Не вдига" today already: the button waits for tomorrow
+  label: string;             // "звънни днес · опит 2/3" …
+  red: boolean;              // color === "red"
+  refuse: boolean;           // 3/3: highlight "Отказва"
 };
 
+const ddmm = (day: string) => `${day.slice(8, 10)}.${day.slice(5, 7)}`;
+const DAY_NAMES = ["неделя", "понеделник", "вторник", "сряда", "четвъртък", "петък", "събота"];
+/** "утре" · "в понеделник" · "на 15.12" */
+function whenText(day: string, today: string): string {
+  if (day === addDays(today, 1)) return "утре";
+  if (day <= addDays(today, 6)) return `в ${DAY_NAMES[weekdayOf(day)]}`;
+  return `на ${ddmm(day)}`;
+}
+/** "от вчера" · "от 05.12" */
+const sinceText = (day: string, today: string) => (day === addDays(today, -1) ? "от вчера" : `от ${ddmm(day)}`);
+
+/** The last "Не вдига" press: the newest of the stored times and last_attempt_at. */
+function lastPress(times: string[], lastAttempt?: string | null): number {
+  let best = NaN;
+  for (const t of [...times, lastAttempt ?? ""]) { const v = Date.parse(t); if (Number.isFinite(v) && !(v <= best)) best = v; }
+  return best;
+}
+
+/** Was there a "Не вдига" today (Sofia)? The server refuses a second one (lib/no-answer.ts). */
+export function pressedToday(times: string[], lastAttempt: string | null | undefined, now: number): boolean {
+  const last = lastPress(times, lastAttempt);
+  return Number.isFinite(last) && sofiaDayOf(last) === sofiaDayOf(now);
+}
+
 /**
- * The plan of ONE order waiting for confirmation. `times` = the "Не вдига" presses (ISO, oldest first); when they are missing the
- * last press (`lastAttempt`) stands in for them.
+ * The plan of ONE order waiting for confirmation. `times` = the "Не вдига" presses (ISO); `lastAttempt` = orders.last_attempt_at.
  */
 export function callPlan(attempts: number, createdAt: string, times: string[], now: number, lastAttempt?: string | null): CallPlan {
   const n = Math.max(0, attempts | 0);
-  const at = (i: number) => {
-    const t = Date.parse(times[i] ?? "");
-    return Number.isFinite(t) ? t : Date.parse(lastAttempt ?? "");
-  };
-  if (n >= CALL_MAX_ATTEMPTS) return { attempts: n, nextAt: null, red: true, refuse: true };
+  const today = sofiaDayOf(now);
+  const last = lastPress(times, lastAttempt);
+  const calledToday = n > 0 && Number.isFinite(last) && sofiaDayOf(last) === today;
+  const base = { attempts: n, calledToday };
+
+  if (n >= CALL_MAX_ATTEMPTS) {
+    return { ...base, color: "decide", nextAttempt: null, dueDay: null, label: `${n}/${CALL_MAX_ATTEMPTS} опита · реши: Отказва или звънни пак`, red: false, refuse: true };
+  }
+  const next = n + 1;
+  let due: string;
   if (n === 0) {
     const c = Date.parse(createdAt);
-    return { attempts: 0, nextAt: c, red: now - c > CALL_FIRST_RED_MIN * 60_000, refuse: false };
+    due = Number.isFinite(c) ? firstCallDay(c) : today;
+  } else {
+    due = Number.isFinite(last) ? nextWorkDay(sofiaDayOf(last)) : today;
   }
-  if (n === 1) {
-    const t1 = at(0);
-    const due = t1 + CALL_SECOND_AFTER_H * 3_600_000;
-    return { attempts: 1, nextAt: due, red: Number.isFinite(due) && now >= due, refuse: false };
+  const tag = `опит ${next}/${CALL_MAX_ATTEMPTS}`;
+  if (due < today) return { ...base, color: "red", nextAttempt: next, dueDay: due, label: `пропуснато ${sinceText(due, today)} · ${tag}`, red: true, refuse: false };
+  if (n === 0) {
+    const label = due === today ? `нова · звънни днес · ${tag}` : `нова · първо обаждане ${whenText(due, today)} · ${tag}`;
+    return { ...base, color: "new", nextAttempt: next, dueDay: due, label, red: false, refuse: false };
   }
-  const t2 = at(1);
-  const due = Number.isFinite(t2) ? nextDayAt(t2) : NaN;
-  return { attempts: 2, nextAt: due, red: Number.isFinite(due) && now >= due, refuse: false };
+  if (due === today) return { ...base, color: "yellow", nextAttempt: next, dueDay: due, label: `звънни днес · ${tag}`, red: false, refuse: false };
+  const head = calledToday ? "звъннато днес" : `звъннато ${Number.isFinite(last) ? ddmm(sofiaDayOf(last)) : ""}`.trim();
+  return { ...base, color: "grey", nextAttempt: next, dueDay: due, label: `${head} · следващо ${whenText(due, today)} · ${tag}`, red: false, refuse: false };
 }
 
-const hhmm = (ms: number) => new Date(ms).toLocaleTimeString("bg-BG", { timeZone: TZ, hour: "2-digit", minute: "2-digit" });
-const ddmm = (ms: number) => new Date(ms).toLocaleDateString("bg-BG", { timeZone: TZ, day: "2-digit", month: "2-digit" });
+/** Is a call due today (the lists of the e-mails / tasks): red, yellow, or a new order whose day is today. */
+export const dueTodayAt = (p: CallPlan, now: number): boolean => p.color === "red" || p.color === "yellow" || (p.color === "new" && p.dueDay != null && p.dueDay <= sofiaDayOf(now));
 
-/** 45 мин · 5 ч · 3 дни */
-export function lateText(ms: number): string {
-  const min = Math.max(0, Math.round(ms / 60_000));
-  if (min < 90) return `${min} мин`;
-  const h = Math.round(min / 60);
-  if (h < 48) return `${h} ч`;
-  const d = Math.round(h / 24);
-  return `${d} ${d === 1 ? "ден" : "дни"}`;
+const RANK: Record<CallColor, number> = { red: 0, yellow: 1, decide: 2, new: 3, grey: 4 };
+
+/**
+ * The order of "За обаждане": red (the oldest missed first), yellow, 3/3, new (NEWEST on top), grey.
+ * `createdMs` breaks ties: newest first everywhere except red / yellow, where the oldest order waits longest.
+ */
+export function compareCalls(a: { plan: CallPlan; createdMs: number }, b: { plan: CallPlan; createdMs: number }): number {
+  const r = RANK[a.plan.color] - RANK[b.plan.color];
+  if (r) return r;
+  if (a.plan.color === "red" || a.plan.color === "yellow") {
+    const d = (a.plan.dueDay ?? "").localeCompare(b.plan.dueDay ?? "");
+    if (d) return d;
+    return a.createdMs - b.createdMs;
+  }
+  return b.createdMs - a.createdMs;
 }
 
-/** "Следващо обаждане: …" for the card. */
-export function nextCallText(p: CallPlan, now: number): string {
-  if (p.refuse) return "3 опита без отговор → натисни „Отказана“";
-  if (p.nextAt == null || !Number.isFinite(p.nextAt)) return "Следващо обаждане: сега";
-  if (p.attempts === 0) return p.red ? `Следващо обаждане: веднага · закъснение ${lateText(now - p.nextAt)}` : "Следващо обаждане: веднага";
-  const sameDay = sofiaYmd(p.nextAt).d === sofiaYmd(now).d && Math.abs(p.nextAt - now) < 86_400_000;
-  const when = sameDay ? hhmm(p.nextAt) : `${ddmm(p.nextAt)} от ${hhmm(p.nextAt)}`;
-  const extra = p.attempts === 2 ? " · по друго време на деня от предните обаждания" : "";
-  return p.red ? `Следващо обаждане: ${when} – закъснява, звънни сега${extra}` : `Следващо обаждане: ${when}${extra}`;
-}
-
-/** The order of the call list: the late ones first (the most late on top), then the rest by their next call. */
-export function callSortKey(p: CallPlan): [number, number] {
-  return [p.red ? 0 : 1, p.nextAt ?? 0];
+/** History (owner): every attempt with its day and time, "опит 1: пн 08.12 · 14:20". */
+export function attemptLines(times: string[]): string[] {
+  const fmt = new Intl.DateTimeFormat("bg-BG", { timeZone: TZ, weekday: "short", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false });
+  const sorted = times.map((t) => Date.parse(t)).filter(Number.isFinite).sort((x, y) => x - y);
+  return sorted.map((ms, i) => {
+    const p: Record<string, string> = {};
+    for (const x of fmt.formatToParts(new Date(ms))) p[x.type] = x.value;
+    return `опит ${i + 1}: ${p.weekday} ${p.day}.${p.month} · ${p.hour}:${p.minute}`;
+  });
 }
