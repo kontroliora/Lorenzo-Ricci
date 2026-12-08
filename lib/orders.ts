@@ -248,14 +248,22 @@ export async function getStatusLog(orderIds: number[], refsById?: Record<number,
   if (!(await getAdminSession())) return {};
   const supabase = await adminDb();
   const map: Record<number, StatusLogRow[]> = {};
+  // 08.12.2026: the database answers at most 1000 rows a request. 300 orders have more history rows than that, and the cut fell on
+  // the NEWEST rows (today's "Не вдига", fake marks …). Each chunk is now read page by page until a short page.
+  const PAGE = 1000;
   for (let i = 0; i < orderIds.length; i += 300) {
-    const { data, error } = await supabase
-      .from("order_status_log")
-      .select("order_id, old_status, new_status, changed_by_email, changed_at, change_number")
-      .in("order_id", orderIds.slice(i, i + 300))
-      .order("changed_at", { ascending: true }); // chronological: oldest → newest
-    if (error) return {};
-    for (const row of (data ?? []) as StatusLogRow[]) (map[row.order_id] ??= []).push(row);
+    for (let from = 0; ; from += PAGE) {
+      const { data, error } = await supabase
+        .from("order_status_log")
+        .select("order_id, old_status, new_status, changed_by_email, changed_at, change_number")
+        .in("order_id", orderIds.slice(i, i + 300))
+        .order("changed_at", { ascending: true }) // chronological: oldest → newest
+        .order("order_id", { ascending: true }).order("change_number", { ascending: true })
+        .range(from, from + PAGE - 1);
+      if (error) return {};
+      for (const row of (data ?? []) as StatusLogRow[]) (map[row.order_id] ??= []).push(row);
+      if ((data ?? []).length < PAGE) break;
+    }
   }
   const idByRef = new Map(Object.entries(refsById ?? {}).filter(([, r]) => r).map(([id, r]) => [String(r), Number(id)]));
   if (idByRef.size) {

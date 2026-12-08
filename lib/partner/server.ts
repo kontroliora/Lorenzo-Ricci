@@ -160,7 +160,14 @@ async function attachHistory(sb: ReturnType<typeof supabaseAdmin>, mine: Row[], 
     const ids = [...refById.keys()].filter((n) => Number.isFinite(n));
     const push = (ref: string, row: PartnerHistoryRow) => { const v = byRef.get(ref); if (v) (v.history ??= []).push(row); };
     for (let i = 0; i < ids.length; i += 300) {
-      const { data } = await sb.from("order_status_log").select("order_id, old_status, new_status, changed_by_email, changed_at").in("order_id", ids.slice(i, i + 300));
+      // 08.12.2026: at most 1000 rows a request - read page by page, or the newest history rows are lost
+      const data: unknown[] = [];
+      for (let from = 0; ; from += 1000) {
+        const { data: page } = await sb.from("order_status_log").select("order_id, old_status, new_status, changed_by_email, changed_at")
+          .in("order_id", ids.slice(i, i + 300)).order("changed_at").order("order_id").order("change_number").range(from, from + 999);
+        data.push(...(page ?? []));
+        if ((page ?? []).length < 1000) break;
+      }
       for (const r of collapseEmailConfirm((data ?? []) as { order_id: number; old_status: string | null; new_status: string | null; changed_by_email: string | null; changed_at: string }[])) {
         if (HIDDEN_FOR_PARTNER.has(r.old_status ?? "")) continue;
         // Коко's parcel of a mixed order is not his: its label / status rows (and the hand-over rows naming it) stay out
