@@ -273,8 +273,8 @@ export function OrdersBoard({
 
 
   const tabOrders = real.filter((o) => inTab(o, tab));
-  // "За обаждане" (owner 08.12.2026, lib/call-plan.ts): one call a day, 3 in all. Sections in this order: 🔴 missed, 🟡 call today,
-  // ⚠ 3/3 (decide), new (NEWEST on top), ⏳ called today (next one tomorrow). Nothing leaves the tab by itself.
+  // "За обаждане" (owner 08.12.2026, lib/call-plan.ts): one call a day, 3 in all. FINAL order (owner, for everybody): new (NEWEST on
+  // top), 🔴 missed (+ ⚠ 3/3 decide right after), 🟡 call today, ⏳ called today (next one another day). "3+ дни" stay red in place.
   const planOf = (o: AdminOrder) => callPlan(o.call_attempts ?? 0, o.created_at, (o.call_attempt_times ?? []).filter(Boolean), now, o.last_attempt_at);
   const bySchedule = (a: AdminOrder, b: AdminOrder) => compareCalls({ plan: planOf(a), createdMs: Date.parse(a.created_at) }, { plan: planOf(b), createdMs: Date.parse(b.created_at) });
   const callSection = (c: CallColor) => tabOrders.filter((o) => planOf(o).color === c).sort(bySchedule);
@@ -510,16 +510,14 @@ export function OrdersBoard({
                     Стари за обаждане (преди авто-потвърждението): <b style={{ color: "#fff" }}>{oldToCall}</b>
                   </div>
                 )}
+                <SectionHeader label={`Нови · за първо обаждане (${fresh.length})`} />
+                {fresh.length === 0
+                  ? <Empty text="Няма нови поръчки за първо обаждане." />
+                  : groupByCustomer(fresh, bySchedule).map(renderGroup)}
                 {callRed.length > 0 && (
                   <>
                     <SectionHeader label={`🔴 Пропуснати обаждания (${callRed.length})`} color="#F09595" />
                     {groupByCustomer(callRed, bySchedule).map(renderGroup)}
-                  </>
-                )}
-                {callYellow.length > 0 && (
-                  <>
-                    <SectionHeader label={`🟡 Звънни днес (${callYellow.length})`} color="#FAC775" />
-                    {groupByCustomer(callYellow, bySchedule).map(renderGroup)}
                   </>
                 )}
                 {callDecide.length > 0 && (
@@ -528,10 +526,12 @@ export function OrdersBoard({
                     {groupByCustomer(callDecide, bySchedule).map(renderGroup)}
                   </>
                 )}
-                <SectionHeader label={`Нови · за първо обаждане (${fresh.length})`} />
-                {fresh.length === 0
-                  ? <Empty text="Няма нови поръчки за първо обаждане." />
-                  : groupByCustomer(fresh, bySchedule).map(renderGroup)}
+                {callYellow.length > 0 && (
+                  <>
+                    <SectionHeader label={`🟡 Звънни днес (${callYellow.length})`} color="#FAC775" />
+                    {groupByCustomer(callYellow, bySchedule).map(renderGroup)}
+                  </>
+                )}
                 {callGrey.length > 0 && (
                   <>
                     <SectionHeader label={`⏳ Звъннато днес · следващо обаждане утре (${callGrey.length})`} />

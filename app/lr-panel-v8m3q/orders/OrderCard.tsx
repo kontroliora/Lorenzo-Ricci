@@ -154,11 +154,12 @@ export function OrderCard({
   const plan = order.status === "new" && !order.excluded_from_stock && !order.staff_part?.viewOnly && !hasCardMoney(order)   // Коко on a mixed order: Деивид calls
     ? callPlan(order.call_attempts ?? 0, order.created_at, attemptTimes, now, order.last_attempt_at)
     : null;
-  // owner 08.12.2026: an order waiting for confirmation more than 3 days keeps its "3+ дни" badge; the card colour is the schedule's
+  // owner 08.12.2026: an order waiting for confirmation more than 3 days: "3+ дни" badge + red card, in its own section
   const old3 = !!plan && now - Date.parse(order.created_at) > 3 * 86_400_000;
   // Card colour (owner 08.12.2026, lib/call-plan.ts): red = missed call, yellow = call today, grey = called today (next one tomorrow),
   // green frame = new order, orange = 3/3 (decide). "Не вдига (N/3)" always visible.
-  const color: CallColor | null = plan?.color ?? null;
+  // owner 08.12.2026 (final): a "3+ дни" order is RED wherever its section puts it
+  const color: CallColor | null = plan ? (old3 ? "red" : plan.color) : null;
   const isLate = color === "red";
   const tone = color ? CALL_TONE[color] : null;
   const waitingRecall = color === "grey";
