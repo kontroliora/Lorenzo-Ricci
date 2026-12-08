@@ -13,6 +13,7 @@ import { AbandonedCartsView } from "./AbandonedCarts";
 import { cartSection, type AbandonedCart } from "@/lib/abandoned-carts";
 import type { StuckSummary } from "@/lib/checkout-events";
 import { ShipBlock, CartsBlock, type ShipBlockData } from "./ShipBlock";
+import { StaffTasks } from "@/components/admin/StaffTasks";
 import { PickupPanel, pickupRowsOf, pickupCount } from "./PickupPanel";
 import { FiltersButton, StatusBar, ActiveChips, FilteredEmpty, activeChips, NO_FILTERS, parseBoardQuery, writeBoardQuery, type BoardFilters, type Tab, type View, type StatusItem } from "./FiltersButton";
 import { checkEcontStatuses } from "./actions";
@@ -315,14 +316,22 @@ export function OrdersBoard({
     // owner, 04.12.2026: abandoned carts are a big tab of their own (were under "Още"), for Коко / Деивид too (only theirs)
     ...(cartsAllowed ? [{ key: "carts" as View, label: "Изоставени колички", count: `${cartsRecent}${cartsMissed > 0 ? ` (+${cartsMissed})` : ""}`, tone: cartsRecent > 0 ? "warn" as const : undefined }] : []),
   ];
+  // Коко / Деивид (owner 08.12.2026, "опрости"): in the bar, in this order: За обаждане · За изпълнение · Непотърсени · Изоставени
+  // колички · Изпратени · Отказани. Everything else under "Още ▾".
+  const STAFF_BAR: View[] = ["new", "confirmed", "pickup", "carts", "shipped", "cancelled"];
+  const staffBar = role === "fulfillment";
+  const barItems = staffBar ? STAFF_BAR.map((k) => statusItems.find((i) => i.key === k)).filter((i): i is StatusItem => !!i) : statusItems;
   const clearFilters = () => setFilters(NO_FILTERS);
   // 0 orders BECAUSE of the filters (the tab / search has orders without them): its own empty state, never "няма поръчки".
   const tabLabel = shownView === "all" ? "Всички" : TABS.find((t) => t.key === shownView)?.label ?? "";
   const filteredOut = filtering && (searching ? matches.length === 0 && allMatches.length > 0 : !otherView && tabOrders.length === 0);
   const moreItems: StatusItem[] = [
+    ...(staffBar ? statusItems.filter((i) => !STAFF_BAR.includes(i.key)) : []),
     { key: "pending", label: "Чакат плащане", count: openAttempts.length },
     { key: "fake", label: "Фалшиви", count: fake.length },
   ];
+  // "N дубликата за проверка" (top line of Коко / Деивид): customers with 2+ open orders on this board
+  const dupCustomers = [...openByPhone.values()].filter((l) => l.length > 1).length;
   // A summary card = a status (+ "Над 24 ч" for the first one, shown as a chip).
   const openFromCard = (v: View, onlyOld = false) => { setQuery(""); setView(v); if (onlyOld) setFilters((f) => ({ ...f, over24: true })); };
 
@@ -379,7 +388,8 @@ export function OrdersBoard({
     <>
       {/* Call-window timer — always visible; guidance only, no penalty */}
       <div className="max-w-5xl mx-auto px-4 sm:px-6 pt-4">
-        <CallInstructions lateCount={salesOrders.filter((o) => inTab(o, "new") && !o.staff_part?.viewOnly && planOf(o).red).length} />
+        {role === "fulfillment" && <div style={{ marginBottom: 10 }}><StaffTasks line={{ name: staffGroup === "womens_jewelry" ? "Деивид" : "Коко", dupCount: dupCustomers, onOpenTab: (v) => { setQuery(""); setView(v as View); } }} /></div>}
+        <CallInstructions open={role !== "fulfillment"} lateCount={salesOrders.filter((o) => inTab(o, "new") && !o.staff_part?.viewOnly && planOf(o).red).length} />
         <div style={{ marginTop: 6, textAlign: "right" }}><LiveRefresh /></div>
       </div>
 
@@ -396,7 +406,7 @@ export function OrdersBoard({
       {/* Звънни: пратки чакат в Еконт, 3-ти и 5-ти ден (owner 07.12.2026): its own block on top, not inside "За обаждане" */}
 
       {/* Summary counters (counts only, no money) — hidden while searching; Коко / Деивид see them for HIS orders (the page cut the list) */}
-      {!searching && (
+      {!searching && role !== "fulfillment" && (
         <div className="border-b border-white/6">
           <div className="max-w-5xl mx-auto px-4 sm:px-6 py-3.5 flex gap-2.5 items-stretch flex-wrap">
             <Chip onClick={() => openFromCard("new", true)} count={stuckCount}    title="Над 24 часа"   sub="заседнали · обработи спешно" accent="#A32D2D"                  fg="#F09595" bg="rgba(163,45,45,0.16)" strong />
@@ -421,7 +431,7 @@ export function OrdersBoard({
 
         {role === "owner" && extConfigured && <div className="mt-2"><NekorektenHealthButton /></div>}
 
-        {!searching && <StatusBar items={statusItems} more={moreItems} value={shownView} onChange={setView} />}
+        {!searching && <StatusBar items={barItems} more={moreItems} value={shownView} onChange={setView} />}
         <ActiveChips filters={filters} onChange={setFilters} shown={shownNow} total={totalNow}
         />
       </div>
@@ -538,7 +548,7 @@ export function OrdersBoard({
                   </>
                 )}
                 {/* abandoned carts to call, at the very bottom (owner 02.12.2026; also under "Още ▾ → Изоставени колички") */}
-                {market !== "ro" && ship.length > 0 && <CartsBlock blocks={ship} />}
+                {market !== "ro" && ship.length > 0 && role !== "fulfillment" && <CartsBlock blocks={ship} />}
               </>
             ) : tab === "confirmed" ? (
               <>
@@ -636,10 +646,10 @@ function SearchBox({
 }
 
 // The instruction for Коко / Деивид (owner 07.12.2026): always on top of the orders page, open by default, can be folded.
-function CallInstructions({ lateCount }: { lateCount: number }) {
+function CallInstructions({ lateCount, open = true }: { lateCount: number; open?: boolean }) {
   const step = { margin: "2px 0", color: "rgba(255,255,255,0.85)" } as const;
   return (
-    <details open data-testid="call-instructions" style={{ background: "rgba(250,199,117,0.07)", border: "1px solid rgba(250,199,117,0.45)", borderRadius: 12, padding: "10px 16px" }}>
+    <details open={open} data-testid="call-instructions" style={{ background: "rgba(250,199,117,0.07)", border: "1px solid rgba(250,199,117,0.45)", borderRadius: 12, padding: "10px 16px" }}>
       <summary style={{ cursor: "pointer", color: "#FAC775", fontSize: 13, fontWeight: 700, letterSpacing: "0.06em" }}>
         КАК ПОТВЪРЖДАВАМЕ ПОРЪЧКИ
         {lateCount > 0 && <span style={{ marginLeft: 10, background: "#A32D2D", color: "#fff", borderRadius: 20, padding: "2px 9px", fontSize: 11.5, letterSpacing: 0 }}>🔴 {lateCount} {lateCount === 1 ? "закъсняла" : "закъснели"}</span>}
