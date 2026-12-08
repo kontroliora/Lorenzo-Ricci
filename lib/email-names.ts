@@ -1,4 +1,4 @@
-// BG e-mails: a women's-collection line always shows the piece's CURRENT name ("Гривна Verdis Gold", renamed 27-28.11.2026),
+// BG e-mails: a women's-collection line always shows the piece's CURRENT name ("Гривна Verdis – Злато"; was "Gold" 27.11-08.12.2026),
 // also on carts and orders saved before the rename. Orders and carts store the name they had at the time; the slug is stable.
 // Only the collection pieces are looked up here, so the other products and the gift lines keep their stored wording.
 import { NEW_COLLECTION_PRODUCTS } from "./new-collection-products";

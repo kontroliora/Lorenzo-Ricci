@@ -11,12 +11,12 @@ import { SHELF } from "./storefront";
 
 type Pair = { design: string; metal: "gold" | "silver"; label: string };
 const JEWEL_PAIRS: Pair[] = [
-  { design: "lumen", metal: "silver", label: "Lumen Silver" },
-  { design: "lumen", metal: "gold", label: "Lumen Gold" },
-  { design: "verdis", metal: "gold", label: "Verdis Gold" },
-  { design: "verdis", metal: "silver", label: "Verdis Silver" },
-  { design: "noctis", metal: "silver", label: "Noctis Silver" },
-  { design: "noctis", metal: "gold", label: "Noctis Gold" },
+  { design: "lumen", metal: "silver", label: "Lumen – Сребро" },
+  { design: "lumen", metal: "gold", label: "Lumen – Злато" },
+  { design: "verdis", metal: "gold", label: "Verdis – Злато" },
+  { design: "verdis", metal: "silver", label: "Verdis – Сребро" },
+  { design: "noctis", metal: "silver", label: "Noctis – Сребро" },
+  { design: "noctis", metal: "gold", label: "Noctis – Злато" },
 ];
 
 /** The on-model photo (kind "m") of a collection piece, or null. */
@@ -90,7 +90,7 @@ export function heroGeneral(soldOut: ReadonlySet<string>): HeroGeneral | null {
   const w = GENERAL_WATCHES.find((x) => !soldOut.has(x.slug));
   if (w) items.push({ src: w.src, alt: `Часовник ${w.name}`, slug: w.slug, kind: "watch" });
   const j = GENERAL_JEWELS.find((s) => pieceLive(s) && !soldOut.has(s) && COLLECTION_PHOTOS[s]);
-  if (j) { const [type, key, metal] = j.split("-"); items.push({ src: collectionPhoto(`${key}-${type}-${metal}-1.webp`), alt: `Гривна ${key[0].toUpperCase()}${key.slice(1)} ${metal === "gold" ? "Gold" : "Silver"}`, slug: j, kind: "jewel" }); }
+  if (j) { const [type, key, metal] = j.split("-"); items.push({ src: collectionPhoto(`${key}-${type}-${metal}-1.webp`), alt: `Гривна ${key[0].toUpperCase()}${key.slice(1)} – ${metal === "gold" ? "Злато" : "Сребро"}`, slug: j, kind: "jewel" }); }
   const l = GENERAL_LEATHER.map((s) => getProductBySlug(s)).find((p) => p && !soldOut.has(p.slug));
   if (l) items.push({ src: l.coverImage.src, alt: l.coverImage.alt, slug: l.slug, kind: "leather" });
   return items.length >= 2 ? { items, slugs: items.map((i) => i.slug) } : null;

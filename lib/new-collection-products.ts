@@ -41,11 +41,11 @@ type DesignText = {
 };
 
 const METAL_WORD: Record<Metal, Lang> = { gold: { bg: "златна", ro: "aurie" }, silver: { bg: "сребриста", ro: "argintie" } };
-// Women's collection (owner: bracelets 27.11.2026, necklaces 28.11.2026): "Гривна Verdis Gold" / "Колие Verdis Silver" in the BG
-// title (no dash), and the BG description says "в златист цвят" / "в сребрист цвят" - never that the piece is made of gold or
+// Women's collection: BG title "Гривна Verdis – Злато" / "Колие Verdis – Сребро" again (owner 08.12.2026; was "Gold" / "Silver"
+// 27.11-08.12.2026), and the BG description says "в златист цвят" / "в сребрист цвят" - never that the piece is made of gold or
 // silver. The RO texts are unchanged.
 const BRACELET_METAL_COLOUR: Record<Metal, string> = { gold: "в златист цвят", silver: "в сребрист цвят" };
-const METAL_NAME: Record<Metal, Lang> = { gold: { bg: "Gold", ro: "Auriu" }, silver: { bg: "Silver", ro: "Argintiu" } };
+const METAL_NAME: Record<Metal, Lang> = { gold: { bg: "Злато", ro: "Auriu" }, silver: { bg: "Сребро", ro: "Argintiu" } };
 const COLOR: Record<Metal, Lang> = { gold: { bg: "Златен", ro: "Auriu" }, silver: { bg: "Сребърен", ro: "Argintiu" } };
 const TYPE_NAME: Record<PieceType, Lang> = { necklace: { bg: "Колие", ro: "Colier" }, bracelet: { bg: "Гривна", ro: "Brățară" } };
 
@@ -333,7 +333,7 @@ const fill = (s: string, metal: Metal, lang: "bg" | "ro", type: PieceType = "nec
 
 export const NEW_COLLECTION_PRODUCTS: Product[] = COLLECTION_PIECES.map(({ slug, design, type, metal, price }) => {
   const t = TEXT[design.key];
-  const name = `${TYPE_NAME[type].bg} ${design.name} ${METAL_NAME[metal].bg}`;
+  const name = `${TYPE_NAME[type].bg} ${design.name} – ${METAL_NAME[metal].bg}`;
   const alt = `${name} Lorenzo Ricci`;
   return {
     id: slug,

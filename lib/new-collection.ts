@@ -117,7 +117,7 @@ export function homeCollectionPicks<T extends { slug: string; inStock: boolean }
 export const collectionPhoto = (file: string): string =>
   `/Products/jewellery/new-collection/${file}${PHOTO_VERSIONS[file] ? `?v=${PHOTO_VERSIONS[file]}` : ""}`;
 
-/** The two on-model photos of the home section's large image: a necklace on the neck, a bracelet on the wrist (Lumen Silver). */
+/** The two on-model photos of the home section's large image: a necklace on the neck, a bracelet on the wrist (Lumen – Сребро). */
 export const HOME_HERO_PHOTOS = {
   necklace: collectionPhoto("lumen-necklace-silver-2.webp"),
   bracelet: collectionPhoto("lumen-bracelet-silver-2.webp"),
@@ -130,9 +130,9 @@ export const isCollectionSlug = (slug: string | undefined | null): boolean => !!
 // ─── Gold / silver swatches (like the watches' colours) ──────────────────────
 
 export const METAL_SWATCH: Record<Metal, { bg: string; ro: string; color: string }> = {
-  // BG reads "Gold" / "Silver" on every women's piece (owner, 27-28.11.2026)
-  gold:   { bg: "Gold",   ro: "Auriu",    color: "#C9A84C" },
-  silver: { bg: "Silver", ro: "Argintiu", color: "#C4C7CC" },
+  // BG reads "Злато" / "Сребро" again (owner 08.12.2026; was "Gold" / "Silver" 27.11-08.12.2026)
+  gold:   { bg: "Злато",  ro: "Auriu",    color: "#C9A84C" },
+  silver: { bg: "Сребро", ro: "Argintiu", color: "#C4C7CC" },
 };
 
 /** Collection pieces switched to "Изчерпан" by the owner (catalogue inStock: false) while the live stock count stays as it is.
@@ -162,7 +162,7 @@ export const COLLECTION_SETS: { id: string; label: string; labelRo: string; slot
       .filter((m) => d.necklace!.metals.includes(m) && d.bracelet.metals.includes(m))
       .map((m) => ({
         id: `${d.key}-${m}-set`,
-        label: `Комплект ${d.name} ${METAL_SWATCH[m].bg}`,
+        label: `Комплект ${d.name} – ${METAL_SWATCH[m].bg}`,
         labelRo: `Set ${d.name} – ${METAL_SWATCH[m].ro}`,
         slots: [[collectionSlug("necklace", d.key, m)], [collectionSlug("bracelet", d.key, m)]],
       })),

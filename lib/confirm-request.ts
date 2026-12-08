@@ -78,7 +78,7 @@ const esc = (s: unknown) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&
 
 type Line = { slug?: unknown; name?: unknown; quantity?: unknown; qty?: unknown; gift?: unknown };
 
-/** "Гривна Verdis Gold · ×1" / "Часовник X · цвят: Черен · ×1" — name, colour (from the catalogue), quantity. */
+/** "Гривна Verdis – Злато · ×1" / "Часовник X · цвят: Черен · ×1" — name, colour (from the catalogue), quantity. */
 export function itemLines(items: unknown): { name: string; color: string; qty: number; gift: boolean }[] {
   const raw = Array.isArray(items) ? (items as Line[]) : [];
   return raw.map((l) => {
