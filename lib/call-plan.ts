@@ -6,8 +6,8 @@
 //   След 3-тия опит: НЯМА автоматичен отказ - етикет "3/3 опита · реши: Отказва или звънни пак"; отказът е само на ръка.
 // Цветът на картата:
 //   grey   - звъннато днес („Не вдига“ днес), следващото е утре (или в понеделник)
-//   yellow - днес трябва да се звънне („звънни днес · опит 2/3“)
-//   red    - пропуснато обаждане („пропуснато от вчера · опит 2/3“)
+//   yellow - днес трябва да се звънне („Звънни днес (1/3)“: опитите, които СА направени)
+//   red    - пропуснато обаждане („Пропуснато обаждане от вчера (1/3)“)
 //   new    - нова поръчка, още без обаждане, денят ѝ е днес (или още не е дошъл)
 //   decide - 3/3 опита
 // Подредба: червени, жълти, 3/3, нови (най-новите горе), сиви.
@@ -58,7 +58,7 @@ export type CallPlan = {
   nextAttempt: number | null; // the attempt number due next (1..3), null after 3
   dueDay: string | null;     // YYYY-MM-DD of that attempt
   calledToday: boolean;      // a "Не вдига" today already: the button waits for tomorrow
-  label: string;             // "звънни днес · опит 2/3" …
+  label: string;             // "Звънни днес (1/3)", "Звъннато днес (2/3) · последен опит утре" … (attempts made)
   red: boolean;              // color === "red"
   refuse: boolean;           // 3/3: highlight "Отказва"
 };
@@ -115,15 +115,18 @@ export function callPlan(attempts: number, createdAt: string, times: string[], n
   } else {
     due = Number.isFinite(last) ? nextWorkDay(sofiaDayOf(last)) : today;
   }
-  const tag = `опит ${next}/${CALL_MAX_ATTEMPTS}`;
-  if (due < today) return { ...base, color: "red", nextAttempt: next, dueDay: due, label: `пропуснато ${sinceText(due, today)} · ${tag}`, red: true, refuse: false };
+  // ONE counter everywhere (owner 08.12.2026): "(n/3)" = the attempts MADE (from the history), the same number as "Не вдига (n/3)".
+  // The number of the next attempt is never shown; the last one is called "последен опит".
+  const done = `(${n}/${CALL_MAX_ATTEMPTS})`;
+  const lastOne = next === CALL_MAX_ATTEMPTS;
+  if (due < today) return { ...base, color: "red", nextAttempt: next, dueDay: due, label: `Пропуснато обаждане ${sinceText(due, today)} ${done}${lastOne ? " · последен опит" : ""}`, red: true, refuse: false };
   if (n === 0) {
-    const label = due === today ? `нова · звънни днес · ${tag}` : `нова · първо обаждане ${whenText(due, today)} · ${tag}`;
+    const label = due === today ? `Нова · звънни днес ${done}` : `Нова · първо обаждане ${whenText(due, today)} ${done}`;
     return { ...base, color: "new", nextAttempt: next, dueDay: due, label, red: false, refuse: false };
   }
-  if (due === today) return { ...base, color: "yellow", nextAttempt: next, dueDay: due, label: `звънни днес · ${tag}`, red: false, refuse: false };
-  const head = calledToday ? "звъннато днес" : `звъннато ${Number.isFinite(last) ? ddmm(sofiaDayOf(last)) : ""}`.trim();
-  return { ...base, color: "grey", nextAttempt: next, dueDay: due, label: `${head} · следващо ${whenText(due, today)} · ${tag}`, red: false, refuse: false };
+  if (due === today) return { ...base, color: "yellow", nextAttempt: next, dueDay: due, label: `Звънни днес ${done}${lastOne ? " · последен опит" : ""}`, red: false, refuse: false };
+  const head = calledToday ? "Звъннато днес" : `Звъннато ${Number.isFinite(last) ? ddmm(sofiaDayOf(last)) : ""}`.trim();
+  return { ...base, color: "grey", nextAttempt: next, dueDay: due, label: `${head} ${done} · ${lastOne ? "последен опит" : "следващо"} ${whenText(due, today)}`, red: false, refuse: false };
 }
 
 /** Is a call due today (the lists of the e-mails / tasks): red, yellow, or a new order whose day is today. */
