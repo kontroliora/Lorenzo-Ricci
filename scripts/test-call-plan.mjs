@@ -19,23 +19,23 @@ console.log("  ден 0: до 19:00 същия ден, след 19:00 / неде
 // ── colours over the three days ──
 const c = "2026-12-07T08:00:00Z";                   // Monday 10:00 Sofia
 let p = callPlan(0, c, [], S("2026-12-07 10:05"));
-assert.equal(p.color, "new"); assert.match(p.label, /звънни днес · опит 1\/3/);
+assert.equal(p.color, "new"); assert.match(p.label, /^Нова · звънни днес \(0\/3\)$/);
 p = callPlan(0, c, [], S("2026-12-08 09:00"));
-assert.equal(p.color, "red", "not called on day 0 → red next day"); assert.match(p.label, /пропуснато от вчера · опит 1\/3/);
+assert.equal(p.color, "red", "not called on day 0 → red next day"); assert.match(p.label, /^Пропуснато обаждане от вчера \(0\/3\)$/);
 
 const t1 = "2026-12-07T09:00:00Z";                  // Mon 11:00 Sofia
 p = callPlan(1, c, [t1], S("2026-12-07 15:00"));
-assert.equal(p.color, "grey"); assert.equal(p.calledToday, true); assert.match(p.label, /звъннато днес · следващо утре · опит 2\/3/);
+assert.equal(p.color, "grey"); assert.equal(p.calledToday, true); assert.match(p.label, /^Звъннато днес \(1\/3\) · следващо утре$/);
 p = callPlan(1, c, [t1], S("2026-12-08 00:30"));
-assert.equal(p.color, "yellow", "after midnight Sofia the next day is due"); assert.match(p.label, /звънни днес · опит 2\/3/);
+assert.equal(p.color, "yellow", "after midnight Sofia the next day is due"); assert.match(p.label, /^Звънни днес \(1\/3\)$/);
 p = callPlan(1, c, [t1], S("2026-12-09 09:00"));
-assert.equal(p.color, "red"); assert.match(p.label, /пропуснато от вчера · опит 2\/3/);
+assert.equal(p.color, "red"); assert.match(p.label, /^Пропуснато обаждане от вчера \(1\/3\)$/);
 p = callPlan(1, c, [t1], S("2026-12-10 09:00"));
-assert.match(p.label, /пропуснато от 08\.12 · опит 2\/3/);
+assert.match(p.label, /^Пропуснато обаждане от 08\.12 \(1\/3\)$/);
 
 const t2 = "2026-12-08T14:00:00Z";                  // Tue 16:00
 p = callPlan(2, c, [t1, t2], S("2026-12-09 10:00"));
-assert.equal(p.color, "yellow"); assert.match(p.label, /опит 3\/3/);
+assert.equal(p.color, "yellow"); assert.match(p.label, /^Звънни днес \(2\/3\) · последен опит$/);
 
 const t3 = "2026-12-09T08:30:00Z";
 p = callPlan(3, c, [t1, t2, t3], S("2026-12-09 10:31"));
@@ -61,7 +61,7 @@ assert.equal(attemptsOf(0, ["2026-12-05T09:00:00Z"]), 1);
 assert.equal(attemptsOf(2, ["2026-12-05T09:00:00Z"]), 2);
 assert.equal(attemptsOf(null, [null, "", "x"]), 0);
 assert.equal(callPlan(0, c, [t1], S("2026-12-08 10:00")).attempts, 1, "a press in the history counts even if call_attempts says 0");
-assert.match(callPlan(0, c, [t1], S("2026-12-08 10:00")).label, /опит 2\/3/);
+assert.match(callPlan(0, c, [t1], S("2026-12-08 10:00")).label, /\(1\/3\)/);
 console.log("  един брояч: етикет, значка и бутон от историята на „Не вдига“");
 
 // ── last_attempt_at stands in for missing times (old rows) ──
@@ -87,6 +87,10 @@ console.log("  подредба: червени, жълти, 3/3, нови (на
 // ── history: every attempt with day and time ──
 assert.deepEqual(attemptLines([t2, t1]).map((s) => s.replace(/\s+/g, " ")), ["опит 1: пн 07.12 · 11:00", "опит 2: вт 08.12 · 16:00"]);
 console.log("  история: опит n: ден дд.мм · чч:мм");
+// owner 08.12.2026 (LR-FW7A8B34): 2 attempts, the 2nd today -> "Звъннато днес (2/3) · последен опит утре", neutral, never "опит 3/3"
+{ const c = "2026-12-04T17:04:00Z"; const q = callPlan(2, c, ["2026-12-07T09:00:00Z", "2026-12-08T14:21:00Z"], S("2026-12-08 16:30"));
+  assert.equal(q.attempts, 2); assert.equal(q.color, "grey"); assert.equal(q.red, false);
+  assert.equal(q.label, "Звъннато днес (2/3) · последен опит утре"); assert.doesNotMatch(q.label, /3\/3/); }
 
 // ── notifications ──
 const slot = (s) => slotsNow(S(s)).map((x) => `${x.person}-${x.slot}`);

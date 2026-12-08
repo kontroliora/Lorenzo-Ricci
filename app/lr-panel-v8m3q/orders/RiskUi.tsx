@@ -24,25 +24,23 @@ export function riskCardStyle(level: RiskLevel): CSSProperties {
  * "✓ Nekorekten: чист" when it was checked and has nothing, red "⛔ Nekorekten: N сигнала" when it has reports (owner 07.12.2026).
  * Nothing before the first check.
  */
-export function RiskBadge({ risk }: { risk?: CustomerRisk | null }) {
+export function RiskBadge({ risk, open = false, onToggle }: { risk?: CustomerRisk | null; open?: boolean; onToggle?: () => void }) {
   const level = riskLevel(risk);
   const v = externalVerdict(risk);
-  if (!risk || (!level && !v)) return null;
+  const n = v?.n ?? 0;
+  // owner 08.12.2026: 0 signals = nothing at all; 1+ = only a yellow "N сигнала", the details and the buttons on a tap
+  if (!risk || (level !== "bad" && n < 1)) return null;
   const bad = level === "bad";
   return (
     <div data-risk={level ?? "clean"} style={{ marginTop: 6 }}>
       <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
         {bad && <span style={{ display: "inline-block", background: RISK_RED, color: "#fff", fontWeight: 800, fontSize: 11, letterSpacing: "0.1em", padding: "3px 10px", borderRadius: 6 }}>НЕКОРЕКТЕН</span>}
-        {v && (
-          // owner 08.12.2026: 0 grey, 1-2 yellow, 3+ red; the count only, no dates (everyone who sees the card, Коко / Деивид too)
-          <span data-testid="nekorekten-pill" data-verdict={v.kind} data-reports={v.n}
-            style={{ display: "inline-block", fontWeight: 700, fontSize: 11, padding: "3px 10px", borderRadius: 6, ...(v.n >= 3
-              ? { background: RISK_RED, color: "#fff" }
-              : v.n >= 1
-                ? { background: "#F5C542", color: "#1a1300" }
-                : { background: "rgba(255,255,255,0.10)", border: "0.5px solid rgba(255,255,255,0.35)", color: "rgba(255,255,255,0.75)" }) }}>
-            {v.n >= 3 ? "3+ сигнала" : v.n === 1 ? "1 сигнал" : `${v.n} сигнала`}
-          </span>
+        {n >= 1 && (
+          <button type="button" data-testid="nekorekten-pill" data-verdict={v?.kind} data-reports={n} onClick={onToggle} aria-expanded={open}
+            title="Сигнали в Nekorekten.com: натисни за подробности"
+            style={{ display: "inline-block", fontWeight: 700, fontSize: 11, padding: "3px 10px", borderRadius: 6, background: "#F5C542", color: "#1a1300", border: "none", cursor: onToggle ? "pointer" : "default" }}>
+            {n === 1 ? "1 сигнал" : `${n} сигнала`}{onToggle && !bad ? (open ? " ▴" : " ▾") : ""}
+          </button>
         )}
       </div>
       {bad && <div style={{ color: "#F7B4B4", fontSize: 11.5, marginTop: 4 }}>{riskReason(risk)}</div>}
@@ -57,18 +55,20 @@ const btn = (color: string): CSSProperties => ({ background: "transparent", bord
  * Otherwise a quiet line with the external check. Always: "Провери отново" and the manual mark; "Докладвай" on a returned parcel.
  */
 export function RiskPanel({
-  order, risk, role, extConfigured, onFocusOrder, onNotice,
+  order, risk, role, extConfigured, onFocusOrder, onNotice, open = false,
 }: {
   order: AdminOrder; risk?: CustomerRisk | null; role?: string; extConfigured: boolean;
   onFocusOrder?: (ref: string) => void; onNotice?: (msg: string) => void;
+  /** the "N сигнала" pill was tapped (owner 08.12.2026): the details + buttons; НЕКОРЕКТЕН (bad) always shows its band */
+  open?: boolean;
 }) {
   const [pending, start] = useTransition();
   const [msg, setMsg] = useState("");
   const [flagOpen, setFlagOpen] = useState(false);
   const [flagNote, setFlagNote] = useState("");
   const [report, setReport] = useState<ReportPreview | null>(null);
-  if (!order.phone) return null;
   const level = riskLevel(risk);
+  if (!order.phone || (level !== "bad" && !open)) return null;
   const ext = externalLine(risk, extConfigured);
   // Коко / Деивид see the Nekorekten line only when it is a real result: no "не е настроена (… API_KEY)", no "недостъпна", no
   // technical error in the ⓘ - those are for the owner (02.12.2026).

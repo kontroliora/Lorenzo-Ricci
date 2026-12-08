@@ -4,7 +4,7 @@ import { useState, useEffect, useTransition } from "react";
 import { createPortal } from "react-dom";
 import { useBoardMoves } from "./board-moves";
 import { RiskBadge, RiskPanel, riskCardStyle } from "./RiskUi";
-import { externalVerdict, riskLevel, type CustomerRisk } from "@/lib/customer-risk-shared";
+import { riskLevel, type CustomerRisk } from "@/lib/customer-risk-shared";
 import { isRoOfficeMethod } from "@/lib/ro/config";
 import type { AdminOrder, CustomerHistory, StatusLogRow } from "@/lib/orders";
 import { isReturn, isPendingPayment, isDeadCardAttempt, hasComplaint, complaintAmountOf, complaintStateLabel, goodsOf, COMPLAINT_STATES } from "@/lib/order-status";
@@ -90,6 +90,11 @@ const pillBtn: React.CSSProperties = {
   border: "0.5px solid rgba(255,255,255,0.2)", color: "rgba(255,255,255,0.85)", background: "rgba(255,255,255,0.04)",
   fontSize: 12, padding: "7px 12px", borderRadius: 20, cursor: "pointer",
 };
+// "Създай подобна" / "Редактирай данни" (owner 08.12.2026): small icon buttons, the name in the tooltip
+const iconBtn: React.CSSProperties = {
+  width: 28, height: 28, display: "inline-grid", placeItems: "center", borderRadius: 8, fontSize: 14, lineHeight: 1, padding: 0,
+  background: "transparent", border: "0.5px solid rgba(255,255,255,0.22)", color: "rgba(255,255,255,0.7)", cursor: "pointer",
+};
 const backLink: React.CSSProperties = {
   background: "none", border: "none", color: "rgba(255,255,255,0.4)", fontSize: 11, cursor: "pointer", padding: 0, textAlign: "left",
 };
@@ -129,6 +134,7 @@ export function OrderCard({
   const [fakeNote, setFakeNote] = useState("");
   const [hoursOpen, setHoursOpen] = useState<number | null>(null);
   const [similarOpen, setSimilarOpen] = useState(false); // "Създай подобна": the manual-order form, filled from this order
+  const [riskOpen, setRiskOpen] = useState(false);       // the "N сигнала" pill: Nekorekten details + buttons (owner 08.12.2026)
   const [editOpen, setEditOpen] = useState(false);       // "✎ Редактирай данни" (EditOrderForm.tsx): customer data only
 
   const [cancelStep, setCancelStep] = useState<"closed" | "refused" | "wrong_number">("closed");
@@ -170,8 +176,10 @@ export function OrderCard({
   // owner 08.12.2026 (final): a "3+ дни" order is RED wherever its section puts it
   const color: CallColor | null = plan ? (old3 ? "red" : plan.color) : null;
   const isLate = color === "red";
-  const tone = color ? CALL_TONE[color] : null;
-  const waitingRecall = color === "grey";
+  // the card: "3+ дни" red; "звъннато днес" (grey) looks like any card (owner 08.12.2026: no grey, no fading)
+  const tone = color && color !== "grey" ? CALL_TONE[color] : null;
+  // the label under the order: its own colour - red ONLY for a missed call (owner 08.12.2026), never because of "3+ дни"
+  const labelTone = plan ? CALL_TONE[plan.color] : null;
 
   // Never let an action error bubble to React's error boundary (which shows the
   // "client-side exception" full-page crash). Always surface it as inline text.
@@ -345,13 +353,11 @@ export function OrderCard({
     if (plan) staffLabels.push({ key: "noans", node: <span data-testid="no-answer-badge" style={{ background: "rgba(250,199,117,0.16)", border: "0.5px solid #FAC775", color: "#FAC775", fontSize: 11, fontWeight: 600, padding: "2px 8px", borderRadius: 20, whiteSpace: "nowrap" }}>Не вдига ({plan.attempts}/{CALL_MAX_ATTEMPTS})</span> });
     if (old3) staffLabels.push({ key: "old3", node: <span data-testid="old-3-days" style={{ background: "#A32D2D", color: "#fff", fontSize: 11, fontWeight: 800, padding: "2px 8px", borderRadius: 20, whiteSpace: "nowrap" }}>3+ дни</span> });
   }
-  // the grey "0 сигнала" pill is noise on their card; 1+ reports / НЕКОРЕКТЕН stay
-  const showRisk = !staffView || !!riskLevel(risk) || (externalVerdict(risk)?.n ?? 0) > 0;
   // An action picker or a running action on this card: the panel must not reload itself now (components/admin/VersionWatch.tsx).
   // 04.12.2026: the auto-reload for a new build landed between "✕ Отказва" and the reason, and the refusal was never sent.
   const busyHere = pending || cancelStep !== "closed" || fakeOpen || complaintStep !== "closed" || editOpen || similarOpen || manualTrack || noteDraft.trim() !== "" || tracking.trim() !== (order.tracking_number ?? "");
   return (
-    <div data-late={isLate ? "1" : undefined} data-dup={dupHere ? "1" : undefined} data-form-open={busyHere ? "1" : undefined} data-call={color ?? undefined} style={{ background: dupHere ? DUP_BG : tone ? tone.bg : "rgba(255,255,255,0.03)", border: `${tone?.strong || dupHere ? "1px" : "0.5px"} solid ${excluded ? "rgba(255,255,255,0.06)" : dupHere ? DUP_BORDER : tone ? tone.border : "rgba(255,255,255,0.1)"}`, borderRadius: 12, padding: "16px 18px", opacity: excluded ? 0.55 : waitingRecall ? 0.62 : 1, ...riskCardStyle(excluded ? null : riskLevel(risk)) }}>
+    <div data-late={isLate ? "1" : undefined} data-dup={dupHere ? "1" : undefined} data-form-open={busyHere ? "1" : undefined} data-call={color ?? undefined} style={{ background: dupHere ? DUP_BG : tone ? tone.bg : "rgba(255,255,255,0.03)", border: `${tone?.strong || dupHere ? "1px" : "0.5px"} solid ${excluded ? "rgba(255,255,255,0.06)" : dupHere ? DUP_BORDER : tone ? tone.border : "rgba(255,255,255,0.1)"}`, borderRadius: 12, padding: "16px 18px", opacity: excluded ? 0.55 : 1, ...riskCardStyle(excluded ? null : riskLevel(risk)) }}>
       {/* Header */}
       <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
         <div>
@@ -371,7 +377,7 @@ export function OrderCard({
             <PaymentBadge order={order} />
           </div>
           )}
-          {showRisk && <RiskBadge risk={excluded ? null : risk} />}
+          <RiskBadge risk={excluded ? null : risk} open={riskOpen} onToggle={() => setRiskOpen((v) => !v)} />
           {!excluded && <AutoConfirmBadge order={order} startMs={autoStartMs} now={now} readOnly={readOnly} onNotice={onNotice} />}
           {lastAction && (
             <div title="Последно действие по поръчката" style={{ color: "rgba(255,255,255,0.5)", fontSize: 11.5, marginTop: 6 }}>
@@ -389,13 +395,13 @@ export function OrderCard({
           <span style={{ color: "rgba(255,255,255,0.35)", fontSize: 12 }}>{fmtDate(order.created_at)}</span>
           {/* The manual-order form is Bulgarian (euro, cash on delivery): not offered on a Romanian order. */}
           {!ro && (
-            <button onClick={() => setSimilarOpen(true)} title="Нова ръчна поръчка с данните и продуктите на тази"
-              style={{ ...pillBtn, fontSize: 11, padding: "4px 10px" }}>⧉ Създай подобна</button>
+            <button onClick={() => setSimilarOpen(true)} title="Създай подобна: нова ръчна поръчка с данните и продуктите на тази" aria-label="Създай подобна"
+              style={iconBtn}>⧉</button>
           )}
           {/* Bulgarian (Econt) orders only; Коко on a mixed order (view only) cannot: Деивид owns its data. Server checks again. */}
           {!ro && !order.is_international && !readOnly && (
-            <button data-testid="edit-order-btn" onClick={() => setEditOpen(true)} title="Име, телефон, имейл, офис / адрес, бележка (без продукти и суми)"
-              style={{ ...pillBtn, fontSize: 11, padding: "4px 10px" }}>✎ Редактирай данни</button>
+            <button data-testid="edit-order-btn" onClick={() => setEditOpen(true)} title="Редактирай данни: име, телефон, имейл, офис / адрес, бележка (без продукти и суми)" aria-label="Редактирай данни"
+              style={iconBtn}>✎</button>
           )}
         </div>
       </div>
@@ -405,7 +411,7 @@ export function OrderCard({
       {similarOpen && createPortal(<CreateOrderForm from={order} onClose={() => setSimilarOpen(false)} onlyNewCollection={role === "fulfillment" && hasPartnerPart(order as never)} staff={staffView} />, document.body)}
 
       {/* Некоректен клиент: the red band with the full history + external reports, manual mark, re-check, report */}
-      {!excluded && !readOnly && <RiskPanel order={order} risk={risk} role={role} extConfigured={extConfigured} onFocusOrder={onFocusOrder} onNotice={onNotice} />}
+      {!excluded && !readOnly && <RiskPanel order={order} risk={risk} role={role} extConfigured={extConfigured} onFocusOrder={onFocusOrder} onNotice={onNotice} open={riskOpen} />}
 
       {/* Econt label: number, print, status, error + retry (every role that sees the order) */}
       {/* parcels (01.12.2026): a mixed order always shows its two parcels; a one-parcel order its label box while labels are on */}
@@ -538,8 +544,8 @@ export function OrderCard({
         {plan && (
           <div data-testid="call-plan" style={{ fontSize: 12.5, marginTop: 5, lineHeight: 1.55, display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
             {old3 && !staffView && <span data-testid="old-3-days" style={{ background: "#A32D2D", color: "#fff", fontWeight: 800, padding: "1px 8px", borderRadius: 20, whiteSpace: "nowrap" }}>3+ дни</span>}
-            <span data-testid="call-label" style={{ background: tone!.pillBg, border: `0.5px solid ${tone!.border}`, color: tone!.text, fontWeight: 700, padding: "1px 9px", borderRadius: 20 }}>
-              {tone!.icon} {plan.label}
+            <span data-testid="call-label" data-color={plan.color} style={{ background: labelTone!.pillBg, border: `0.5px solid ${labelTone!.border}`, color: labelTone!.text, fontWeight: 700, padding: "1px 9px", borderRadius: 20 }}>
+              {labelTone!.icon} {plan.label}
             </span>
           </div>
         )}

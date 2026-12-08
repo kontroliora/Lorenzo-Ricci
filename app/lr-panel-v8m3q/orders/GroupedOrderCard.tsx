@@ -127,7 +127,9 @@ export function GroupedOrderCard({
     .sort(compareCalls);
   const top = plans[0]?.plan ?? null;
   const late = top?.color === "red";
-  const tone = top ? CALL_TONE[top.color] : null;
+  const tone = top && top.color !== "grey" ? CALL_TONE[top.color] : null;   // card: "звъннато днес" = a normal card (owner 08.12.2026)
+  const labelTone = top ? CALL_TONE[top.color] : null;
+  const [riskOpen, setRiskOpen] = useState(false);
   // one "Не вдига" a day: the group button waits when every order of it got one today (the server checks each order too)
   const allCalledToday = groupPressed || (plans.length > 0 && plans.every((p) => p.plan.calledToday));
   // "Записвам…" at once, then "Следващ опит утре" (owner 08.12.2026) - never silent; an error stays in red under the buttons
@@ -153,21 +155,21 @@ export function GroupedOrderCard({
             {last.name || "—"}
             {ro && <span title="Поръчки от Румъния" style={{ background: "rgba(0,43,127,0.35)", border: "0.5px solid rgba(255,206,0,0.55)", color: "#FFCE00", fontSize: 10, letterSpacing: "0.12em", padding: "2px 8px", borderRadius: 20, whiteSpace: "nowrap" }}>🇷🇴 RO</span>}
             <span style={{ background: "rgba(93,202,165,0.15)", color: "#5DCAA5", fontSize: 10, letterSpacing: "0.1em", textTransform: "uppercase", padding: "3px 9px", borderRadius: 20, border: "0.5px solid rgba(93,202,165,0.4)" }}>◈ {n} поръчки</span>
-            {top && tone && <span data-testid="call-label" style={{ background: tone.pillBg, border: `0.5px solid ${tone.border}`, color: tone.text, fontSize: 11.5, fontWeight: 700, padding: "2px 9px", borderRadius: 20 }}>{tone.icon} Не вдига ({top.attempts}/3) · {top.label}</span>}
+            {top && labelTone && <span data-testid="call-label" data-color={top.color} style={{ background: labelTone.pillBg, border: `0.5px solid ${labelTone.border}`, color: labelTone.text, fontSize: 11.5, fontWeight: 700, padding: "2px 9px", borderRadius: 20 }}>{labelTone.icon} {top.label}</span>}
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginTop: 6 }}>
             <span style={{ display: "inline-block", background: histBadge.bg, color: histBadge.fg, fontSize: 11, padding: "3px 9px", borderRadius: 20 }}>{histBadge.text}</span>
             {/* A group only ever merges cash-on-delivery orders (card orders are never grouped, see OrdersBoard) */}
             <PaymentBadge order={last} />
           </div>
-          <RiskBadge risk={risk} />
+          <RiskBadge risk={risk} open={riskOpen} onToggle={() => setRiskOpen((v) => !v)} />
           <AutoConfirmBadge order={last} startMs={autoStartMs} now={Date.now()} onNotice={onNotice} />
         </div>
         <span style={{ background: "#412402", color: "#FAC775", fontSize: 10, letterSpacing: "0.12em", textTransform: "uppercase", padding: "4px 9px", borderRadius: 20 }}>Нова · за обаждане</span>
       </div>
 
       {/* Некоректен клиент: band + actions (on the newest order of the group) */}
-      <RiskPanel order={last} risk={risk} role={role} extConfigured={extConfigured} onFocusOrder={onFocusOrder} onNotice={onNotice} />
+      <RiskPanel order={last} risk={risk} role={role} extConfigured={extConfigured} onFocusOrder={onFocusOrder} onNotice={onNotice} open={riskOpen} />
 
       {dup && <DuplicateStrip group={dup} currentIds={ids} onFocusOrder={onFocusOrder ?? (() => {})} onNotice={onNotice} />}
 
