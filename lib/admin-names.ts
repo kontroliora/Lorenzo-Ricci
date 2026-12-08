@@ -72,3 +72,30 @@ export function collapseEmailConfirm<T extends LogLike>(rows: T[]): T[] {
 export const actionLine = (r: LogLike): string => isEmailConfirm(r)
   ? `${EMAIL_CONFIRM_TEXT}, ${shortWhen(r.changed_at)}`
   : `${actionText(r)} – ${whoName(r.changed_by_email)}, ${shortWhen(r.changed_at)}`;
+
+/** "08.12 14:32:07" in Sofia time (owner only, 08.12.2026: the exact second of every "Не вдига"). */
+export function secWhen(iso: string | null | undefined): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  const p = new Intl.DateTimeFormat("bg-BG", { timeZone: "Europe/Sofia", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false })
+    .formatToParts(d).reduce<Record<string, string>>((m, x) => (m[x.type] = x.value, m), {});
+  return `${p.day}.${p.month} ${p.hour}:${p.minute}:${p.second}`;
+}
+
+/**
+ * Owner's history (08.12.2026): every "Не вдига" press with its exact second and who pressed it, "Не вдига · Коко · 08.12 14:32:07".
+ * The time is the press itself (orders.call_attempt_times); the presser is the audit row ("не вдига", changed_by_email) written in the
+ * same instant - the nearest one within a minute. A press without such a row (very old orders) shows "—" for the name.
+ */
+export function noAnswerOwnerLines(times: (string | null | undefined)[], log: LogLike[] | null | undefined): string[] {
+  const rows = (log ?? []).filter((r) => r.old_status === "не вдига").map((r) => ({ at: Date.parse(r.changed_at), who: whoName(r.changed_by_email) }))
+    .filter((r) => Number.isFinite(r.at));
+  const used = new Set<number>();
+  return (times ?? []).map((t) => Date.parse(String(t ?? ""))).filter(Number.isFinite).sort((a, b) => a - b).map((ms) => {
+    let best = -1;
+    rows.forEach((r, i) => { if (!used.has(i) && Math.abs(r.at - ms) <= 60_000 && (best < 0 || Math.abs(r.at - ms) < Math.abs(rows[best].at - ms))) best = i; });
+    if (best >= 0) used.add(best);
+    return `Не вдига · ${best >= 0 ? rows[best].who : "—"} · ${secWhen(new Date(ms).toISOString())}`;
+  });
+}

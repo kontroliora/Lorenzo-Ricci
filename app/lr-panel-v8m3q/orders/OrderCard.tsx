@@ -42,7 +42,7 @@ import { AutoConfirmBadge } from "./AutoConfirmUi";
 import { DEFAULT_AUTO_CONFIRM_START } from "@/lib/auto-confirm-rules";
 import { hasJewelleryLines } from "@/lib/fulfillment-filter";
 import { hasPartnerPart } from "@/lib/shipment-split";
-import { actionText, actionLine, whoName, shortWhen, isEmailConfirm, EMAIL_CONFIRM_TEXT } from "@/lib/admin-names";
+import { actionText, actionLine, whoName, shortWhen, secWhen, noAnswerOwnerLines, isEmailConfirm, EMAIL_CONFIRM_TEXT } from "@/lib/admin-names";
 import { FAKE_REASONS, isFakeMarkRow, fakeReasonOf } from "@/lib/fake-reason";
 import { LabelBox } from "./LabelBox";
 import { CallButton, useDialReturn, sofiaHM } from "./CallUi";
@@ -801,13 +801,14 @@ export function OrderCard({
         <details style={{ border: "0.5px solid #185FA5", background: "rgba(24,95,165,0.1)", borderRadius: 8, marginTop: 14, padding: "10px 14px" }}>
           <summary style={{ color: "#85B7EB", fontSize: 10, letterSpacing: "0.16em", textTransform: "uppercase", cursor: "pointer" }}>История · {log.length} {log.length === 1 ? "промяна" : "промени"}</summary>
           <div style={{ display: "flex", flexDirection: "column", gap: 7, fontFamily: "monospace", fontSize: 11.5, color: "rgba(255,255,255,0.7)", marginTop: 9 }}>
-            {log.map((l, i) => isEmailConfirm(l) ? (<div key={i}><span style={{ color: "rgba(255,255,255,0.4)" }}>{shortWhen(l.changed_at)}</span> · <span style={{ color: "#5DCAA5" }}>{EMAIL_CONFIRM_TEXT}</span></div>) : (<div key={i}><span style={{ color: "rgba(255,255,255,0.4)" }}>{shortWhen(l.changed_at)}</span> · <span style={{ color: "#5DCAA5" }}>{actionText(l)}</span> · <span style={{ color: "#FAC775" }}>{whoName(l.changed_by_email)}</span></div>))}
+            {log.map((l, i) => isEmailConfirm(l) ? (<div key={i}><span style={{ color: "rgba(255,255,255,0.4)" }}>{shortWhen(l.changed_at)}</span> · <span style={{ color: "#5DCAA5" }}>{EMAIL_CONFIRM_TEXT}</span></div>) : (<div key={i}><span style={{ color: "rgba(255,255,255,0.4)" }}>{role === "owner" && l.old_status === "не вдига" ? secWhen(l.changed_at) : shortWhen(l.changed_at)}</span> · <span style={{ color: "#5DCAA5" }}>{actionText(l)}</span> · <span style={{ color: "#FAC775" }}>{whoName(l.changed_by_email)}</span></div>))}
           </div>
           {attemptTimes.length > 0 && (
             <div style={{ marginTop: 10, paddingTop: 9, borderTop: "0.5px solid rgba(133,183,235,0.25)" }}>
-              <div style={{ color: "#85B7EB", fontSize: 11, marginBottom: 4 }}>Опити „Не вдига“ · ден и час</div>
+              <div style={{ color: "#85B7EB", fontSize: 11, marginBottom: 4 }}>{role === "owner" ? "Опити „Не вдига“ · кой и точен час" : "Опити „Не вдига“ · ден и час"}</div>
               <div style={{ display: "flex", flexDirection: "column", gap: 4, fontFamily: "monospace", fontSize: 11.5, color: "rgba(255,255,255,0.7)" }}>
-                {attemptLines(attemptTimes).map((s, i) => (<div key={i}>· {s}</div>))}
+                {/* owner 08.12.2026: only the owner sees the second and the presser; Коко / Деивид keep day + hh:mm */}
+                {(role === "owner" ? noAnswerOwnerLines(attemptTimes, log) : attemptLines(attemptTimes)).map((s, i) => (<div key={i} data-testid="no-answer-attempt">· {s}</div>))}
               </div>
             </div>
           )}

@@ -112,4 +112,16 @@ assert.match(tg, /Пропуснати обаждания: Коко 1, Деив�
 assert.equal(escalationText([calls[3]], now), null, "nobody missed anything: no Telegram");
 console.log("  известия: сутрин всички за деня · 16:00 жълти/червени · 18:00 Telegram „Коко N, Деивид N“ · неделя нищо");
 
+// ── owner's history: the exact second + who pressed (Коко / Деивид keep attemptLines, no seconds) ──
+const { noAnswerOwnerLines, secWhen } = await import("../lib/admin-names.ts");
+assert.equal(secWhen("2026-12-08T12:32:07.400Z"), "08.12 14:32:07");
+const lg = [
+  { old_status: "не вдига", new_status: "опит #1", changed_by_email: "protatatos@gmail.com", changed_at: "2026-12-07T09:00:00.600Z" },
+  { old_status: "коментар", new_status: "x", changed_by_email: "dejvidvisev99@gmail.com", changed_at: "2026-12-08T14:00:00Z" },
+  { old_status: "не вдига", new_status: "опит #2", changed_by_email: "dejvidvisev99@gmail.com", changed_at: "2026-12-08T14:00:01Z" },
+];
+assert.deepEqual(noAnswerOwnerLines([t2, t1, "2026-12-09T08:30:05Z"], lg),
+  ["Не вдига · Коко · 07.12 11:00:00", "Не вдига · Деивид · 08.12 16:00:00", "Не вдига · — · 09.12 10:30:05"]);
+console.log("  owner история: „Не вдига · Коко · 08.12 14:32:07“ (секунди + кой); персоналът без секунди");
+
 console.log("test:callplan OK");
