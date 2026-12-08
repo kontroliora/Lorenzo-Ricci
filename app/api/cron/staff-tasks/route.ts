@@ -6,6 +6,7 @@ import { supabaseAdmin } from "@/lib/supabase-admin";
 import { cronAuthorized } from "@/lib/cron-auth";
 import { runStaffTasks } from "@/lib/staff-tasks-server";
 import { runPickupCallMails } from "@/lib/pickup-calls-server";
+import { runConfirmCallMails } from "@/lib/confirm-calls-server";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -18,6 +19,9 @@ export async function GET(req: NextRequest) {
     // "Непотърсени" calls (owner 08.12.2026): morning list, "Не си звъннал на" 15:00 / 16:00, 18:00 escalation (lib/pickup-calls-server.ts)
     const pk = await runPickupCallMails(supabaseAdmin()).catch((e) => ({ error: e instanceof Error ? e.message : String(e) }));
     if (Object.keys(pk).length) console.log("[pickup-calls]", JSON.stringify(pk));
+    // "За обаждане" (owner 08.12.2026): calls of the day 08:00 / 08:30, "Не си звънял на" 16:00, 18:00 Telegram (lib/confirm-calls-server.ts)
+    const cc = await runConfirmCallMails(supabaseAdmin()).catch((e) => ({ error: e instanceof Error ? e.message : String(e) }));
+    if (Object.keys(cc).length) console.log("[confirm-calls]", JSON.stringify(cc));
     console.log("[staff-tasks]", JSON.stringify(r));
     return NextResponse.json({ ok: true, ...r }, { headers: { "Cache-Control": "no-store" } });
   } catch (e) {

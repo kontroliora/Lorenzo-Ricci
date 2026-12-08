@@ -21,6 +21,7 @@ const GROUP_TITLE: Record<string, (n: number) => string> = {
   "8": (n) => `Товарителници с проблем (${n})`,
   "1": (n) => `Наложен платеж за проверка (${n})`,
   "5": (n) => `Две пратки към един клиент (${n}): звънни`,
+  call: (n) => `Обаждания за потвърждение днес (${n})`,
 };
 /** Непотърсени that go back within a day (owner 05.12.2026): their own group, always first. */
 const critical = (t: MyTask) => t.returnsInDays != null && t.returnsInDays <= 1;
@@ -102,8 +103,8 @@ export function StaffTasks() {
         {tel.href && (
           <a href={`tel:${tel.href}`} aria-label={`Звънни на ${t.customer ?? ""}`} className="shrink-0 w-8 h-8 grid place-items-center rounded-md bg-emerald-600/90 text-[14px] no-underline">📞</a>
         )}
-        <button type="button" disabled={busy} onClick={() => done(t.key)} aria-label="Направено" title="Направено"
-          className="shrink-0 w-8 h-8 grid place-items-center rounded-md bg-white/10 text-white text-[15px] font-bold hover:bg-white/20 disabled:opacity-50">✓</button>
+        {!t.call && <button type="button" disabled={busy} onClick={() => done(t.key)} aria-label="Направено" title="Направено"
+          className="shrink-0 w-8 h-8 grid place-items-center rounded-md bg-white/10 text-white text-[15px] font-bold hover:bg-white/20 disabled:opacity-50">✓</button>}
       </li>
     );
   };
