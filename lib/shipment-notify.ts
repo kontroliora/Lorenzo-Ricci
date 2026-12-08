@@ -52,7 +52,12 @@ export function toEmailData(o: OrderRow, awb: string, officeName = ""): Shipment
       gift,
     };
   });
+  // the discounts (1+1, set, promo code, card): the lines minus the goods (total - delivery). Shown as one row (audit 08.12.2026).
+  const linesSum = items.filter((i) => !i.gift).reduce((t, i) => t + i.price * i.qty, 0);
+  const goods = Math.max(0, (Number(o.total ?? 0) || 0) - (Number(o.shipping_cost ?? 0) || 0));
+  const discount = Math.round((linesSum - goods) * 100) / 100;
   return {
+    discount: discount > 0.009 ? discount.toFixed(2) : "",
     firstName: (o.name ?? "").trim().split(" ")[0] || "клиент",
     ref: o.order_ref ?? String(o.id),
     items,

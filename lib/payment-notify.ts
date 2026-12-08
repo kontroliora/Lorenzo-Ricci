@@ -4,6 +4,7 @@ import { SITE_ORIGIN } from "./meta-capi";
 import { supabaseAdmin } from "./supabase-admin";
 import type { OrderRow } from "./payment-orders";
 import { langOf } from "./mail-policy";
+import { isMainSite } from "./source-site";
 import { buildAdminEmail, buildCustomerEmail, customerSubjects, sendAdminEmail, sendCustomerEmail, sendCapiPurchase } from "./order-notify";
 import { ORDER_REPLY_TO } from "./email-layout";
 import { onePlusOneOfOrder } from "./one-plus-one";
@@ -46,7 +47,8 @@ export async function notifyPaid(order: OrderRow, meta: Record<string, string> =
     sourceUrl: SITE_ORIGIN + (isRo ? "/ro/comanda/finalizata" : "/poruchka/uspeh"),
   };
   const name = String(order.name ?? "");
-  const email = String(order.email ?? "");
+  // a CHRONOBG order never gets Lorenzo Ricci's customer e-mail (audit 08.12.2026: defensive - they never pay through this checkout)
+  const email = isMainSite(order as { source_site?: string | null }) ? String(order.email ?? "") : "";
 
   if (order.ship_country === "RO") {
     const data: RoOrderEmailData = {

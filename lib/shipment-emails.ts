@@ -17,6 +17,7 @@ export interface ShipmentEmailData {
   items: ShipmentItem[];
   total: string;      // formatted order total, e.g. "65.00"
   shipping?: string;  // formatted delivery of the order ("5.00"); unset / "" on old orders without one = no delivery row
+  discount?: string;  // 1+1 / set / promo / card discounts ("104.00"): the lines minus the goods; unset / "" = no row (audit 08.12.2026)
   currency: string;
   tracking: string;   // AWB
   trackUrl: string;   // own branded /track/{awb} page
@@ -30,6 +31,8 @@ export interface ShipmentEmailData {
 export function partNoteOf(n: 1 | 2): string {
   return `Поръчката Ви пристига в 2 отделни пратки. Това е пратка ${n} от 2, със свой номер за проследяване; другата пристига отделно.`;
 }
+// Cash on delivery (owner 01.12.2026, audit 08.12.2026): Econt collects the GOODS only; the delivery the customer pays to Econt himself.
+const goodsOf = (d: ShipmentEmailData) => (Math.max(0, Number(d.total) - Number(d.shipping || 0))).toFixed(2);
 const partNoteHtml = (d: ShipmentEmailData) => (d.partNote ? `<p style="margin:-12px 0 24px;color:#7a5c1e;font-size:14px;line-height:1.7">${d.partNote}</p>` : "");
 
 export const shipmentSubjects = {
@@ -84,7 +87,7 @@ function refBlock(d: ShipmentEmailData, withTracking: boolean): string {
     ${withTracking ? `<tr><td style="padding:5px 0;color:#888">Тракинг номер</td><td style="padding:5px 0;color:#1a1a1a;font-family:Georgia,serif">${d.tracking}</td></tr>` : ""}
     ${d.paid
       ? `<tr><td style="padding:5px 0;color:#888">Плащане</td><td style="padding:5px 0;color:#1a1a1a">Платено с карта - при получаване не се плаща нищо</td></tr>`
-      : `<tr><td style="padding:5px 0;color:#888">Сума при получаване</td><td style="padding:5px 0;color:#1a1a1a">${d.currency}${d.total} (наложен платеж)</td></tr>`}
+      : `<tr><td style="padding:5px 0;color:#888">Сума при получаване</td><td style="padding:5px 0;color:#1a1a1a">${d.currency}${goodsOf(d)} (наложен платеж)${d.shipping ? " + доставката, която се плаща на Еконт" : ""}</td></tr>`}
   </table>`;
 }
 
@@ -98,9 +101,14 @@ export function buildShippedEmail(d: ShipmentEmailData): string {
         <td style="padding:12px 0;border-bottom:1px solid #e8dfc8;text-align:right;font-family:Georgia,serif;color:#1a1a1a;font-size:14px">${i.gift ? "Подарък" : `${i.currency}${i.price.toFixed(2)}`}</td>
       </tr>`,
     )
-    .join("") + (d.shipping
+    .join("") + (d.discount
       ? `<tr>
-        <td colspan="2" style="padding:12px 0;border-bottom:1px solid #e8dfc8;font-family:Georgia,serif;color:#1a1a1a;font-size:14px">Доставка с Еконт</td>
+        <td colspan="2" style="padding:12px 0;border-bottom:1px solid #e8dfc8;font-size:14px;color:#047857">Отстъпки (1+1, комплект, промо код, карта)</td>
+        <td style="padding:12px 0;border-bottom:1px solid #e8dfc8;text-align:right;font-family:Georgia,serif;color:#047857;font-size:14px">−${d.currency}${d.discount}</td>
+      </tr>`
+      : "") + (d.shipping
+      ? `<tr>
+        <td colspan="2" style="padding:12px 0;border-bottom:1px solid #e8dfc8;font-family:Georgia,serif;color:#1a1a1a;font-size:14px">Доставка с Еконт${d.paid ? "" : " (плаща се на Еконт)"}</td>
         <td style="padding:12px 0;border-bottom:1px solid #e8dfc8;text-align:right;font-family:Georgia,serif;color:#1a1a1a;font-size:14px">${d.currency}${d.shipping}</td>
       </tr>`
       : "");
@@ -120,11 +128,11 @@ export function buildShippedEmail(d: ShipmentEmailData): string {
     <tbody>${itemRows}</tbody>
     <tfoot><tr>
       <td colspan="2" style="padding:16px 0 0;vertical-align:bottom">
-        <span style="font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:#888">${d.partNote ? "Сума за тази пратка" : "Обща сума"}</span><br>
-        <span style="font-size:10px;color:#aaa">${d.paid ? "платено с карта" : "наложен платеж"}</span>
+        <span style="font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:#888">${d.paid ? (d.partNote ? "Сума за тази пратка" : "Обща сума") : "Наложен платеж"}</span><br>
+        <span style="font-size:10px;color:#aaa">${d.paid ? "платено с карта" : "за стоката"}</span>
       </td>
-      <td style="padding:16px 0 0;text-align:right;vertical-align:bottom;white-space:nowrap;font-family:Georgia,serif;font-size:17px;color:${NAVY};font-weight:700">${d.currency}${d.total}</td>
-    </tr></tfoot>
+      <td style="padding:16px 0 0;text-align:right;vertical-align:bottom;white-space:nowrap;font-family:Georgia,serif;font-size:17px;color:${NAVY};font-weight:700">${d.currency}${d.paid ? d.total : goodsOf(d)}</td>
+    </tr>${!d.paid && d.shipping ? `<tr><td colspan="3" style="padding:6px 0 0;font-size:12px;color:#666">Доставката плащате на Еконт при получаване.</td></tr>` : ""}</tfoot>
   </table>
   <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="font-size:14px;color:#444;margin-top:18px">
     <tr><td style="padding:4px 0;width:150px;color:#888">Тракинг номер</td><td style="padding:4px 0;color:#1a1a1a;font-family:Georgia,serif">${d.tracking}</td></tr>
