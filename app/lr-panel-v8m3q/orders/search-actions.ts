@@ -22,9 +22,13 @@ export async function searchOlderOrders(rawQuery: string, before: string): Promi
   const conds: string[] = [];
   if (safe.length >= 3) conds.push(`name.ilike.*${safe}*`, `email.ilike.*${safe}*`, `order_ref.ilike.*${safe}*`, `tracking_number.ilike.*${safe}*`);
   // a name typed in the other alphabet ("Васил" -> Vasil, "Vasil" -> Васил); orderMatches() below has the final, spelling-tolerant say
+  // Each WORD on its own, й/и/y/i/j as one letter (owner 08.12.2026: "николай денисов" did not find "Nikolai Denisov" - the whole
+  // phrase became "nikolay denisov"). Any word may bring the order in; orderMatches() then checks the whole query.
   if (searchKind(q) === "text") {
-    const other = otherAlphabet(q).replace(/[^\p{L}\p{N} @.+-]/gu, "").trim();
-    if (other.length >= 3 && other !== safe.toLowerCase()) conds.push(`name.ilike.*${other}*`, `city.ilike.*${other}*`);
+    const loose = (w: string) => w.replace(/[^\p{L}\p{N}]/gu, "").replace(/[йиyij]/gi, "_");
+    const words = new Set<string>();
+    for (const w of q.toLowerCase().split(/\s+/)) for (const f of [w, otherAlphabet(w)]) { const l = loose(f); if (l.replace(/_/g, "").length >= 3) words.add(l); }
+    for (const w of words) conds.push(`name.ilike.*${w}*`, `city.ilike.*${w}*`);
   }
   const ref = safe.replace(/[^A-Za-z0-9]/g, "");
   if (ref.length >= 5) conds.push(`order_ref.ilike.*${ref.slice(-8)}*`);   // "lr 8pvnbjx5" / "8PVNBJX5"
@@ -34,7 +38,7 @@ export async function searchOlderOrders(rawQuery: string, before: string): Promi
   }
   if (!conds.length) return [];
   const { data, error } = await (await adminDb()).from("orders").select("*").lt("created_at", new Date(at).toISOString())
-    .or(conds.join(",")).order("created_at", { ascending: false }).limit(200);
+    .or(conds.join(",")).order("created_at", { ascending: false }).limit(500);
   if (error) { console.error("[orders] older search:", error.message); return []; }
   const staff = s.role === "fulfillment" ? staffGroupOf(s.shipGroup) : null;
   return ((data ?? []) as AdminOrder[])

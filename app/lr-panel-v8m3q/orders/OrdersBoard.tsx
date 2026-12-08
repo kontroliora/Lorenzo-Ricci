@@ -16,7 +16,6 @@ import { ShipBlock, CartsBlock, type ShipBlockData } from "./ShipBlock";
 import { PickupPanel, pickupRowsOf, pickupCount } from "./PickupPanel";
 import { FiltersButton, StatusBar, ActiveChips, FilteredEmpty, activeChips, NO_FILTERS, parseBoardQuery, writeBoardQuery, type BoardFilters, type Tab, type View, type StatusItem } from "./FiltersButton";
 import { checkEcontStatuses } from "./actions";
-import { searchOlderOrders } from "./search-actions";
 import { loadFullOrders } from "./light-actions";
 import type { AdminOrder, CustomerHistory, StatusLogRow } from "@/lib/orders";
 import { orderMatches, phoneCore } from "@/lib/order-search";
@@ -166,7 +165,7 @@ export function OrdersBoard({
     const q = query.trim();
     if (!loadedSince || q.length < 3) { setOlder(null); return; }
     let live = true;
-    const t = setTimeout(() => { searchOlderOrders(q, loadedSince).then((rows) => { if (live) setOlder({ q, rows: rows.map(boardStatus) }); }).catch(() => { if (live) setOlder({ q, rows: [] }); }); }, 400);
+    const t = setTimeout(() => { fetch(`/lr-panel-v8m3q/orders/older-search?q=${encodeURIComponent(q)}&before=${encodeURIComponent(loadedSince)}`, { cache: "no-store" }).then((r) => r.json() as Promise<{ rows?: AdminOrder[] }>).then(({ rows = [] }) => { if (live) setOlder({ q, rows: rows.map(boardStatus) }); }).catch(() => { if (live) setOlder({ q, rows: [] }); }); }, 400);
     return () => { live = false; clearTimeout(t); };
   }, [query, loadedSince]);
   const [splitGroups, setSplitGroups] = useState<Set<string>>(new Set());
@@ -432,7 +431,7 @@ export function OrdersBoard({
         {searching ? (
           <>
             <div style={{ color: "rgba(255,255,255,0.5)", fontSize: 12 }}>
-              {matches.length + olderRows.length} {matches.length + olderRows.length === 1 ? "резултат" : "резултата"} за „{query.trim()}"
+              {olderPending && matches.length === 0 ? "Търся" : <>{matches.length + olderRows.length} {matches.length + olderRows.length === 1 ? "резултат" : "резултата"}</>} за „{query.trim()}"
               {" · "}<span style={{ color: "rgba(255,255,255,0.35)" }}>всички статуси</span>
             </div>
             {filteredOut

@@ -88,7 +88,11 @@ export function orderMatches(o: AdminOrder, rawQuery: string): boolean {
   const qs = nameSkeleton(q);
   if (!qs) return false;
   const fields = [o.name, o.email, o.address, o.city, ...(o.items ?? []).flatMap((it) => [it.name, it.slug?.replace(/-/g, " ")])];
-  return fields.some((f) => !!f && nameSkeleton(String(f)).includes(qs));
+  const sk = fields.filter(Boolean).map((f) => nameSkeleton(String(f)));
+  if (sk.some((f) => f.includes(qs))) return true;
+  // several words in any order (owner 08.12.2026): "денисов николай" = "Nikolai Denisov"; every word must be in the name / city / ...
+  const words = qs.split(" ").filter(Boolean);
+  return words.length > 1 && words.every((w) => sk.some((f) => f.includes(w)));
 }
 
 // For the server's database pre-filter (search-actions.ts): the same text in the other alphabet, plain spelling, so an older order

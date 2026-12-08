@@ -147,5 +147,9 @@ t("search (owner 07.12.2026): numbers / codes / e-mail EXACT, names similar in b
   for (const q of ["Йордан", "Yordan", "Jordan", "Iordan", "Tsvetkov", "Cvetkov", "Tzvetkov", "Цветков"]) assert.deepEqual(hits(q), ["LR-AB12CD34"], q);
   assert.deepEqual(hits("Георгиев"), ["LR-9TZRX77Q"]);
   assert.deepEqual(hits("Petrov"), ["LR-9TZRX77T"]);
+  // owner 08.12.2026: "николай денисов" must find "Nikolai Denisov", words in any order, every word needed
+  const nd = o([jewel], { order_ref: "LR-JRT4CA44", name: "Nikolai Denisov", phone: "0896947358", city: "Хисаря" });
+  for (const q of ["николай денисов", "Николай Денисов", "nikolay denisov", "денисов николай", "денисов хисаря"]) assert.equal(orderMatches(nd, q), true, q);
+  for (const q of ["николай петров", "иван денисов"]) assert.equal(orderMatches(nd, q), false, q);
 });
 console.log(`\nok: ${n} checks`);
