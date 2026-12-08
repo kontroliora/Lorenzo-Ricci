@@ -258,13 +258,12 @@ export function findProblems(inp: GuardInput): Problem[] {
       if (pk) {
         const stage = pk.day >= 5 ? 5 : 3;
         const parcelWho = whoOfGroup(l.group ?? orderGroups(o)[0]);
-        const back = pk.returnsInDays > 0 ? ` След около ${pk.returnsInDays} ${pk.returnsInDays === 1 ? "ден" : "дни"} се връща.` : " Всеки момент се връща.";
         add({ key: `12:${w.awb}:${stage}`, check: 12, sig: "", ...base(o), who: parcelWho, awb: w.awb,
           text: `Пратката (${w.awb}) чака в ${pk.office} от ${pk.day} ${pk.day === 1 ? "ден" : "дни"}, не е потърсена.`,
           // a call does not depend on who handed the parcel in: also a parcel sent from office 8020 goes to whoever's product it is
-          ...(staffOf(parcelWho) ? { task: { person: staffOf(parcelWho)!, once: true, urgent: stage === 5, returnsInDays: pk.returnsInDays,
-            text: stage === 5 ? `Второ обаждане: пратката чака в ${pk.office} от ${pk.day} дни.${back} Звънни пак да я вземе.`
-              : `Звънни на клиента: пратката го чака в ${pk.office} от ${pk.day} дни. Да я вземе.${back}` } } : {}) });
+          // owner 08.12.2026: these calls are NOT in "Задачи за теб" any more - their own tab "Непотърсени" with "Звъннах" and their
+          // own e-mails / escalation (lib/pickup-calls*.ts). The problem stays here for the owner's list (quiet).
+        });
       }
       continue;
     }

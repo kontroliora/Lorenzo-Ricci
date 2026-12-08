@@ -5,6 +5,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import { cronAuthorized } from "@/lib/cron-auth";
 import { runStaffTasks } from "@/lib/staff-tasks-server";
+import { runPickupCallMails } from "@/lib/pickup-calls-server";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -14,6 +15,9 @@ export async function GET(req: NextRequest) {
   if (!cronAuthorized(req.headers.get("authorization"))) return NextResponse.json({ ok: false, error: "unauthorized" }, { status: 401 });
   try {
     const r = await runStaffTasks(supabaseAdmin());
+    // "Непотърсени" calls (owner 08.12.2026): morning list, "Не си звъннал на" 15:00 / 16:00, 18:00 escalation (lib/pickup-calls-server.ts)
+    const pk = await runPickupCallMails(supabaseAdmin()).catch((e) => ({ error: e instanceof Error ? e.message : String(e) }));
+    if (Object.keys(pk).length) console.log("[pickup-calls]", JSON.stringify(pk));
     console.log("[staff-tasks]", JSON.stringify(r));
     return NextResponse.json({ ok: true, ...r }, { headers: { "Cache-Control": "no-store" } });
   } catch (e) {

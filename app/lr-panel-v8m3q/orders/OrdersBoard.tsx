@@ -13,7 +13,7 @@ import { AbandonedCartsView } from "./AbandonedCarts";
 import { cartSection, type AbandonedCart } from "@/lib/abandoned-carts";
 import type { StuckSummary } from "@/lib/checkout-events";
 import { ShipBlock, CartsBlock, type ShipBlockData } from "./ShipBlock";
-import { PickupCalls, pickupCallsOf } from "./PickupCalls";
+import { PickupPanel, pickupRowsOf, pickupCount } from "./PickupPanel";
 import { FiltersButton, StatusBar, ActiveChips, FilteredEmpty, activeChips, NO_FILTERS, parseBoardQuery, writeBoardQuery, type BoardFilters, type Tab, type View, type StatusItem } from "./FiltersButton";
 import { checkEcontStatuses } from "./actions";
 import { searchOlderOrders } from "./search-actions";
@@ -259,8 +259,9 @@ export function OrdersBoard({
   const showAuto = shownView === "autowait";
   const autoWaiting = salesOrders.filter((o) => isAutoPending(o)).sort((a, b) => Date.parse(a.auto_confirm_at ?? "") - Date.parse(b.auto_confirm_at ?? ""));
   const oldToCall = AUTO_CONFIRM_ON ? salesOrders.filter((o) => inTab(o, "new") && Date.parse(o.created_at) < autoStartMs).length : 0;
-  const maxPickupDay = (o: AdminOrder) => Math.max(0, ...(o.pickups ?? []).map((p) => p.info.day));
-  const pickupOrders = salesOrders.filter((o) => (o.pickups?.length ?? 0) > 0).sort((a, b) => maxPickupDay(b) - maxPickupDay(a));
+  // "Непотърсени" (owner 08.12.2026): one row per waiting PARCEL, СПЕШНИ (day 5+) first (PickupPanel.tsx)
+  const pickupRows = pickupRowsOf(salesOrders);
+  const pickupUrgent = pickupRows.filter((r) => r.p.info.day >= 5).length;
   const otherView = cartsOpen || showFake || showPending || showPickup || showAuto;
   const tab: Tab | "all" = otherView ? "all" : (shownView as Tab | "all");
   const cartsRecent = carts.filter((c) => cartSection(c.updatedAt, now) === "recent").length;
@@ -296,7 +297,7 @@ export function OrdersBoard({
 
   const cartsShown = cartsRecent + cartsMissed;
   const shownNow = searching ? matches.length
-    : otherView ? (showFake ? fake.length : 0) + (showPending ? openAttempts.length : 0) + (cartsOpen ? cartsShown : 0) + (showPickup ? pickupOrders.length : 0) + (showAuto ? autoWaiting.length : 0)
+    : otherView ? (showFake ? fake.length : 0) + (showPending ? openAttempts.length : 0) + (cartsOpen ? cartsShown : 0) + (showPickup ? pickupRows.length : 0) + (showAuto ? autoWaiting.length : 0)
     : tabOrders.length;
   // Y = what the same view holds with no filter: every order (search), the whole tab, or - for the "Още" lists, which the
   // payment / mark filters never narrow - those lists themselves.
@@ -313,7 +314,7 @@ export function OrdersBoard({
       tone: t.key === "new" ? "warn" : t.key === "complaints" && count(t.key) > 0 ? "alert" : undefined,
     })),
     ...(AUTO_CONFIRM_ON ? [{ key: "autowait" as View, label: "Чакат авто-потвърждение", count: autoWaiting.length }] : []),
-    { key: "pickup", label: "Непотърсени (в офиса)", count: pickupOrders.length, tone: pickupOrders.length > 0 ? "alert" : undefined },
+    { key: "pickup", label: "Непотърсени", count: pickupCount(pickupRows), tone: pickupUrgent > 0 ? "alert" : pickupRows.length > 0 ? "warn" : undefined },
     // owner, 04.12.2026: abandoned carts are a big tab of their own (were under "Още"), for Коко / Деивид too (only theirs)
     ...(cartsAllowed ? [{ key: "carts" as View, label: "Изоставени колички", count: `${cartsRecent}${cartsMissed > 0 ? ` (+${cartsMissed})` : ""}`, tone: cartsRecent > 0 ? "warn" as const : undefined }] : []),
   ];
@@ -396,7 +397,6 @@ export function OrdersBoard({
       )}
 
       {/* Звънни: пратки чакат в Еконт, 3-ти и 5-ти ден (owner 07.12.2026): its own block on top, not inside "За обаждане" */}
-      {!searching && <PickupCalls calls={pickupCallsOf(salesOrders)} onOpen={setQuery} />}
 
       {/* Summary counters (counts only, no money) — hidden while searching; Коко / Деивид see them for HIS orders (the page cut the list) */}
       {!searching && (
@@ -477,13 +477,12 @@ export function OrdersBoard({
                   : autoWaiting.map(card)}
               </>)}
               {showPickup && (<>
-                <SectionHeader label={`Непотърсени · в офиса на Еконт от 3+ дни · ${pickupOrders.length}`} color="#F0997B" />
+                <SectionHeader label={`Непотърсени · ${pickupCount(pickupRows)}`} color="#F0997B" />
                 <p style={{ color: "rgba(255,255,255,0.5)", fontSize: 12, margin: 0 }}>
-                  Пратката чака клиента в офиса на Еконт от 3 или повече дни. Звънни му да я вземе: Еконт я пази ~9 дни, после я връща.
+                  Пратката чака клиента в офиса на Еконт. Ден 3: обаждане 1/2. Ден 5: спешно, обаждане 2/2. Ден 7: последен шанс (връща се на другия ден).
+                  След всяко обаждане натисни „Звъннах“ и избери какво каза клиентът.
                 </p>
-                {pickupOrders.length === 0
-                  ? <Empty text="Няма непотърсени пратки в офис." />
-                  : pickupOrders.map(card)}
+                <PickupPanel rows={pickupRows} now={now} onOpen={setQuery} />
               </>)}
               {showPending && (<>
                 <SectionHeader label={`Чакат плащане · ${openAttempts.length}`} color="#FAC775" />

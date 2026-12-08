@@ -91,7 +91,7 @@ export type AdminOrder = {
   shipments?: ParcelView[];   // the order's parcels (order_shipments, lib/shipments.ts): 1, or 2 for a mixed order
   /** "Непотърсени": a parcel of it waiting at the customer's Econt office since day 3+ (set by the orders page from Econt; Коко / Деивид
    *  get only HIS parcel's). group: whose parcel; info: lib/partner/pickup.ts. */
-  pickups?: { group: "partner" | "fulfillment"; info: { day: number; office: string; since: string; returnsInDays: number } }[];
+  pickups?: { group: "partner" | "fulfillment"; awb?: string; log?: import("./pickup-calls").PickupLog | null; info: { day: number; office: string; since: string; returnsInDays: number } }[];
   econt_shipment_number?: string | null;
   /** Коко / Деивид on a MIXED order: the page cut it to his parcel (lib/staff-order-view.ts). viewOnly = no order-level actions. */
   staff_part?: { other: string; viewOnly: boolean; parts?: { who: string; mine: boolean; items: string; amount: number }[] };

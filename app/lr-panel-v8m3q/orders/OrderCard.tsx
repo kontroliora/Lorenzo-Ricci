@@ -154,7 +154,9 @@ export function OrderCard({
   const plan = order.status === "new" && !order.excluded_from_stock && !order.staff_part?.viewOnly && !hasCardMoney(order)   // Коко on a mixed order: Деивид calls
     ? callPlan(order.call_attempts ?? 0, order.created_at, attemptTimes, now, order.last_attempt_at)
     : null;
-  const isLate = !!plan?.red;
+  // owner 08.12.2026: an order waiting for confirmation more than 3 days: red + "3+ дни" (it keeps its place in the list)
+  const old3 = !!plan && now - Date.parse(order.created_at) > 3 * 86_400_000;
+  const isLate = !!plan?.red || old3;
   const isDue = !!plan && !plan.red && plan.attempts === 0;
   // "Не вдига" (owner 03.12.2026): the order stays in "За обаждане" with a clear "Не вдига (N)" label; until its next call time it is
   // shown paler (the buttons still work: an earlier call is fine).
@@ -480,6 +482,7 @@ export function OrderCard({
         )}
         {plan && (
           <div data-testid="call-plan" style={{ fontSize: 12.5, marginTop: 5, lineHeight: 1.55, display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+            {old3 && <span data-testid="old-3-days" style={{ background: "#A32D2D", color: "#fff", fontWeight: 800, padding: "1px 8px", borderRadius: 20, whiteSpace: "nowrap" }}>3+ дни</span>}
             <span data-testid="call-attempts" style={{ background: plan.red ? "#A32D2D" : "rgba(250,199,117,0.16)", border: `0.5px solid ${plan.red ? "#F09595" : "#FAC775"}`, color: plan.red ? "#fff" : "#FAC775", fontWeight: 700, padding: "1px 8px", borderRadius: 20, whiteSpace: "nowrap" }}>
               Опит {Math.min(plan.attempts, CALL_MAX_ATTEMPTS)}/{CALL_MAX_ATTEMPTS}
             </span>

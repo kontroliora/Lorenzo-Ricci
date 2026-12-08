@@ -24,6 +24,7 @@ import { parcelGroupOf } from "@/lib/staff-scope";
 import { orderGroups } from "@/lib/shipment-split";
 import { econtPickupFacts } from "@/lib/pickup-facts";
 import { pickupInfoOf } from "@/lib/partner/pickup";
+import { readPickupLogs } from "@/lib/pickup-calls-server";
 import { labelMode } from "@/lib/econt-shipping";
 import { getRiskMap } from "@/lib/customer-risk";
 import { nekorektenConfigured, autoConfirmStartIso } from "@/lib/nekorekten";
@@ -87,7 +88,13 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
     const facts = await econtPickupFacts(cands.map((c) => c.awb));
     for (const c of cands) {
       const info = pickupInfoOf(facts.get(c.awb.replace(/\s+/g, "")), nowMs);
-      if (info) (c.o.pickups ??= []).push({ group: c.group, info });
+      if (info) (c.o.pickups ??= []).push({ group: c.group, awb: c.awb.replace(/\D/g, ""), info });
+    }
+    // the "Звъннах" log of each waiting parcel (owner 08.12.2026, lib/pickup-calls-server.ts)
+    const waitingAwbs = orders.flatMap((o) => (o.pickups ?? []).map((p) => p.awb ?? "")).filter(Boolean);
+    if (waitingAwbs.length) {
+      const logs = await readPickupLogs(supabaseAdmin(), waitingAwbs);
+      for (const o of orders) for (const p of o.pickups ?? []) p.log = logs.get(p.awb ?? "") ?? null;
     }
   } catch (e) { console.error("[orders] pickups unavailable:", e instanceof Error ? e.message : e); }
   // Panel speed (owner 07.12.2026): a closed order older than 3 days goes LIGHT (lib/board-orders.ts); the board loads it in full when a

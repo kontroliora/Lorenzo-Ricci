@@ -117,7 +117,7 @@ export function GroupedOrderCard({
   }
 
   // late call (lib/call-plan.ts, owner 07.12.2026): the whole group is red when one of its orders is
-  const late = orders.some((o) => o.status === "new" && callPlan(o.call_attempts ?? 0, o.created_at, (o.call_attempt_times ?? []).filter(Boolean), Date.now(), o.last_attempt_at).red);
+  const late = orders.some((o) => o.status === "new" && (callPlan(o.call_attempts ?? 0, o.created_at, (o.call_attempt_times ?? []).filter(Boolean), Date.now(), o.last_attempt_at).red || Date.now() - Date.parse(o.created_at) > 3 * 86_400_000));
   return (
     <div data-late={late ? "1" : undefined} data-dup={dup ? "1" : undefined} data-form-open={pending || cancelStep !== "closed" ? "1" : undefined} style={{ background: dup ? DUP_BG : late ? "rgba(163,45,45,0.16)" : "rgba(255,255,255,0.03)", border: `${late ? "1px" : "0.5px"} solid ${dup ? DUP_BORDER : late ? "#E24B4A" : "rgba(93,202,165,0.4)"}`, borderRadius: 12, padding: "16px 18px", boxShadow: "5px 5px 0 -2px rgba(255,255,255,0.03), 3px 3px 0 -1px rgba(93,202,165,0.15)", ...riskCardStyle(riskLevel(risk)) }}>
       {/* Header */}

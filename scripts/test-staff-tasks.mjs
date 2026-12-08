@@ -144,17 +144,11 @@ console.log("Непотърсени: call on day 3 and day 5");
       pickup: { delivered: false, returning: false, atFinalOffice: true, arrivedAtFinalOfficeMs: NOW - (days - 1) * 24 * H - H, officeName: "Еконт Пловдив Тракия", ...extra } }]]) }).find((p) => p.check === 12);
   ok(!at(2), "day 2 at the office: nothing yet");
   const d3 = at(3);
-  ok(d3?.key === "12:1000000000008:3" && d3.task?.person === "Деивид" && !d3.task.urgent && d3.task.once && /^Звънни на клиента: пратката го чака в Еконт Пловдив Тракия от 3 дни/.test(d3.task.text), "day 3 -> Деивид: \"Звънни на клиента…\" (a call task)");
-  const d5 = at(5);
-  ok(d5?.key === "12:1000000000008:5" && d5.task?.urgent && /^Второ обаждане/.test(d5.task.text), "day 5 -> a second, urgent call (its own task)");
+  // owner 08.12.2026: the calls live in their own tab "Непотърсени" (lib/pickup-calls.ts, npm run test:pickup) - not in "Задачи за теб"
+  ok(d3?.key === "12:1000000000008:3" && d3.who === "Деивид" && !d3.task, "day 3 -> the problem for the owner's list, no task in the task bar");
+  ok(at(5)?.key === "12:1000000000008:5" && !at(5).task, "day 5 -> its own problem key, no task");
   ok(at(4)?.key === "12:1000000000008:3", "day 4 is still the first call");
-  ok(at(5, "8020")?.task?.person === "Деивид", "sent from office 8020 -> still a call for whoever's product it is");
   ok(!at(6, "4640", { delivered: true }) && !at(6, "4640", { returning: true }), "collected or on its way back -> nothing");
-  const t0 = NOW;
-  const e = { key: d3.key, firstSeenMs: t0, resolved: false, problem: { orderId: 8, ref: "LR-T8", customer: "Клиент", task: d3.task } };
-  const s0 = buildTasks([e], new Map(), t0, t0).state;
-  const called = new Map([[d3.key, { ...s0.get(d3.key), doneAtMs: t0 + H }]]);
-  ok(buildTasks([e], called, t0 + 5 * H, t0 + 5 * H).tasks[0].status === "done", "\"Направено\" on a call stays done (the customer may still take days)");
 }
 
 console.log(`\n${n} passed`);
