@@ -4,7 +4,7 @@ import { useState, useEffect, useTransition } from "react";
 import { createPortal } from "react-dom";
 import { useBoardMoves } from "./board-moves";
 import { RiskBadge, RiskPanel, riskCardStyle } from "./RiskUi";
-import { riskLevel, type CustomerRisk } from "@/lib/customer-risk-shared";
+import { externalVerdict, riskLevel, type CustomerRisk } from "@/lib/customer-risk-shared";
 import { isRoOfficeMethod } from "@/lib/ro/config";
 import type { AdminOrder, CustomerHistory, StatusLogRow } from "@/lib/orders";
 import { isReturn, isPendingPayment, isDeadCardAttempt, hasComplaint, complaintAmountOf, complaintStateLabel, goodsOf, COMPLAINT_STATES } from "@/lib/order-status";
@@ -330,6 +330,23 @@ export function OrderCard({
   );
 
   const dupHere = !!dup && !excluded && !readOnly;
+  // Коко / Деивид (owner 08.12.2026, "опрости"): at most 3 labels, in this order: Дубликат -> Не вдига (N/3) -> 3+ дни.
+  // Дубликат = the same customer has another OPEN order (or a repeat order of the 72 h strip); tap = open that order.
+  const dupRef = !excluded && !readOnly
+    ? (siblings[0]?.order_ref ?? (dupHere ? dup?.orders.find((x) => x.id !== order.id)?.order_ref : null) ?? null)
+    : null;
+  const staffLabels: { key: string; node: React.ReactNode }[] = [];
+  if (staffView) {
+    if (dupRef) staffLabels.push({ key: "dup", node: (
+      <button type="button" data-testid="staff-dup-label" onClick={() => onFocusOrder?.(dupRef)} title="Същият клиент има още една отворена поръчка: отвори я"
+        style={{ background: "#7A3E00", border: "1px solid #F59E0B", color: "#FFD08A", fontSize: 11.5, fontWeight: 700, padding: "2px 9px", borderRadius: 20, cursor: "pointer", whiteSpace: "nowrap" }}>
+        Дубликат · виж {dupRef}
+      </button>) });
+    if (plan) staffLabels.push({ key: "noans", node: <span data-testid="no-answer-badge" style={{ background: "rgba(250,199,117,0.16)", border: "0.5px solid #FAC775", color: "#FAC775", fontSize: 11, fontWeight: 600, padding: "2px 8px", borderRadius: 20, whiteSpace: "nowrap" }}>Не вдига ({plan.attempts}/{CALL_MAX_ATTEMPTS})</span> });
+    if (old3) staffLabels.push({ key: "old3", node: <span data-testid="old-3-days" style={{ background: "#A32D2D", color: "#fff", fontSize: 11, fontWeight: 800, padding: "2px 8px", borderRadius: 20, whiteSpace: "nowrap" }}>3+ дни</span> });
+  }
+  // the grey "0 сигнала" pill is noise on their card; 1+ reports / НЕКОРЕКТЕН stay
+  const showRisk = !staffView || !!riskLevel(risk) || (externalVerdict(risk)?.n ?? 0) > 0;
   // An action picker or a running action on this card: the panel must not reload itself now (components/admin/VersionWatch.tsx).
   // 04.12.2026: the auto-reload for a new build landed between "✕ Отказва" and the reason, and the refusal was never sent.
   const busyHere = pending || cancelStep !== "closed" || fakeOpen || complaintStep !== "closed" || editOpen || similarOpen || manualTrack || noteDraft.trim() !== "" || tracking.trim() !== (order.tracking_number ?? "");
@@ -339,16 +356,22 @@ export function OrderCard({
       <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
         <div>
           <div style={{ color: "#fff", fontSize: 15, fontWeight: 500 }}>
-            {plan && <span data-testid="no-answer-badge" style={{ marginRight: 8, background: "rgba(250,199,117,0.16)", border: "0.5px solid #FAC775", color: "#FAC775", fontSize: 11, fontWeight: 600, padding: "2px 8px", borderRadius: 20, verticalAlign: "middle", whiteSpace: "nowrap" }}>Не вдига ({plan.attempts}/{CALL_MAX_ATTEMPTS})</span>}
+            {plan && !staffView && <span data-testid="no-answer-badge" style={{ marginRight: 8, background: "rgba(250,199,117,0.16)", border: "0.5px solid #FAC775", color: "#FAC775", fontSize: 11, fontWeight: 600, padding: "2px 8px", borderRadius: 20, verticalAlign: "middle", whiteSpace: "nowrap" }}>Не вдига ({plan.attempts}/{CALL_MAX_ATTEMPTS})</span>}
             {order.name || "—"}
             {order.order_ref && <span style={{ color: "rgba(255,255,255,0.35)", fontSize: 12, marginLeft: 8, fontFamily: "monospace" }}>{order.order_ref}</span>}
             {ro && <span title="Поръчка от Румъния" style={{ marginLeft: 8, background: "rgba(0,43,127,0.35)", border: "0.5px solid rgba(255,206,0,0.55)", color: "#FFCE00", fontSize: 10, letterSpacing: "0.12em", padding: "2px 8px", borderRadius: 20, verticalAlign: "middle", whiteSpace: "nowrap" }}>🇷🇴 RO</span>}
           </div>
+          {staffView ? (staffLabels.length > 0 && (
+            <div data-testid="staff-labels" style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", marginTop: 6 }}>
+              {staffLabels.slice(0, 3).map((l) => <span key={l.key} style={{ display: "contents" }}>{l.node}</span>)}
+            </div>
+          )) : (
           <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginTop: 5 }}>
             <span style={{ display: "inline-block", background: histBadge.bg, color: histBadge.fg, fontSize: 11, padding: "3px 9px", borderRadius: 20 }}>{histBadge.text}</span>
             <PaymentBadge order={order} />
           </div>
-          <RiskBadge risk={excluded ? null : risk} />
+          )}
+          {showRisk && <RiskBadge risk={excluded ? null : risk} />}
           {!excluded && <AutoConfirmBadge order={order} startMs={autoStartMs} now={now} readOnly={readOnly} onNotice={onNotice} />}
           {lastAction && (
             <div title="Последно действие по поръчката" style={{ color: "rgba(255,255,255,0.5)", fontSize: 11.5, marginTop: 6 }}>
@@ -358,11 +381,11 @@ export function OrderCard({
         </div>
         <div style={{ display: "flex", alignItems: "center", gap: 10, flexShrink: 0, flexWrap: "wrap", justifyContent: "flex-end", maxWidth: "100%" }}>
           {excluded && <span style={{ background: "#2C2C2A", color: "#D3D1C7", fontSize: 10, letterSpacing: "0.12em", textTransform: "uppercase", padding: "4px 9px", borderRadius: 20 }}>Фалшива</span>}
-          {order.is_manual && <span style={{ background: "#3C3489", color: "#CECBF6", fontSize: 10, letterSpacing: "0.12em", textTransform: "uppercase", padding: "4px 9px", borderRadius: 20 }}>Ръчна</span>}
-          {(order.source_site === "chronobg") && <span style={{ background: "#4C1D95", color: "#C4B5FD", fontSize: 10, letterSpacing: "0.12em", textTransform: "uppercase", padding: "4px 9px", borderRadius: 20 }}>CHRONOBG</span>}
+          {!staffView && order.is_manual && <span style={{ background: "#3C3489", color: "#CECBF6", fontSize: 10, letterSpacing: "0.12em", textTransform: "uppercase", padding: "4px 9px", borderRadius: 20 }}>Ръчна</span>}
+          {!staffView && (order.source_site === "chronobg") && <span style={{ background: "#4C1D95", color: "#C4B5FD", fontSize: 10, letterSpacing: "0.12em", textTransform: "uppercase", padding: "4px 9px", borderRadius: 20 }}>CHRONOBG</span>}
           {(order.needs_review) && <span title="Артикулите не са разпознати автоматично — провери" style={{ background: "#78350F", color: "#FCD34D", fontSize: 10, letterSpacing: "0.12em", textTransform: "uppercase", padding: "4px 9px", borderRadius: 20 }}>⚠ Провери</span>}
-          {hasJewelleryLines(order) && <span title="Поръчката съдържа бижута от дамската колекция" style={{ background: "#3B0764", color: "#E9D5FF", fontSize: 10, letterSpacing: "0.12em", padding: "4px 9px", borderRadius: 20 }}>съдържа бижута</span>}
-          <span style={{ background: badge.bg, color: badge.fg, fontSize: 10, letterSpacing: "0.12em", textTransform: "uppercase", padding: "4px 9px", borderRadius: 20 }}>{badge.label}</span>
+          {!staffView && hasJewelleryLines(order) && <span title="Поръчката съдържа бижута от дамската колекция" style={{ background: "#3B0764", color: "#E9D5FF", fontSize: 10, letterSpacing: "0.12em", padding: "4px 9px", borderRadius: 20 }}>съдържа бижута</span>}
+          {!staffView && <span style={{ background: badge.bg, color: badge.fg, fontSize: 10, letterSpacing: "0.12em", textTransform: "uppercase", padding: "4px 9px", borderRadius: 20 }}>{badge.label}</span>}
           <span style={{ color: "rgba(255,255,255,0.35)", fontSize: 12 }}>{fmtDate(order.created_at)}</span>
           {/* The manual-order form is Bulgarian (euro, cash on delivery): not offered on a Romanian order. */}
           {!ro && (
@@ -451,7 +474,7 @@ export function OrderCard({
         ) : (
           <div style={{ color: "#fff", fontWeight: 500 }}>{totalLabel}<span style={{ color: "rgba(255,255,255,0.4)", fontWeight: 400, fontSize: 12 }}> · {order.payment_method === "card" ? "карта, още не е платено" : "наложен платеж"}</span></div>
         )}
-        {(order.utm_source || order.utm_campaign || order.fbclid) && (
+        {!staffView && (order.utm_source || order.utm_campaign || order.fbclid) && (
           <div data-testid="order-attribution" style={{ marginTop: 4, fontSize: 12, color: "rgba(255,255,255,0.55)" }}>
             ◎ Източник: <span style={{ color: "#fff" }}>{[order.utm_source, order.utm_medium].filter(Boolean).join(" / ") || (order.fbclid ? "Meta (fbclid)" : "—")}</span>
             {order.utm_campaign ? <> · кампания <span style={{ color: "#fff" }}>{order.utm_campaign}</span></> : null}
@@ -474,7 +497,7 @@ export function OrderCard({
           </div>
         ) : null}
         {order.partner_mark && <PartnerMarkBadge id={order.id} status={order.status} mark={order.partner_mark} onNotice={onNotice} />}
-        {order.status === "new" && !excluded && hoursOpen !== null && (
+        {!staffView && order.status === "new" && !excluded && hoursOpen !== null && (
           <div style={{ color: hoursOpen > 24 ? "#F09595" : "rgba(255,255,255,0.4)", fontSize: 11, marginTop: 4 }}>
             ⏱ отворена преди {Math.floor(hoursOpen)}ч{hoursOpen > 24 ? " · заседнала" : ""}
           </div>
@@ -514,7 +537,7 @@ export function OrderCard({
         )}
         {plan && (
           <div data-testid="call-plan" style={{ fontSize: 12.5, marginTop: 5, lineHeight: 1.55, display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
-            {old3 && <span data-testid="old-3-days" style={{ background: "#A32D2D", color: "#fff", fontWeight: 800, padding: "1px 8px", borderRadius: 20, whiteSpace: "nowrap" }}>3+ дни</span>}
+            {old3 && !staffView && <span data-testid="old-3-days" style={{ background: "#A32D2D", color: "#fff", fontWeight: 800, padding: "1px 8px", borderRadius: 20, whiteSpace: "nowrap" }}>3+ дни</span>}
             <span data-testid="call-label" style={{ background: tone!.pillBg, border: `0.5px solid ${tone!.border}`, color: tone!.text, fontWeight: 700, padding: "1px 9px", borderRadius: 20 }}>
               {tone!.icon} {plan.label}
             </span>

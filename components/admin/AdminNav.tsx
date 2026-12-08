@@ -97,7 +97,7 @@ export function AdminNav({ role: serverRole }: { role?: string } = {}) {
       </div>
     </nav>
     {/* "Задачи за теб" right under the menu (05.12.2026), collapsed to one thin bar; it loads nothing for other roles */}
-    {(role === "fulfillment" || owner) && <StaffTasks />}
+    {owner && <StaffTasks />}{/* Коко / Деивид: the short line on top of the orders board (OrdersBoard.tsx), owner 08.12.2026 */}
     </>
   );
 }

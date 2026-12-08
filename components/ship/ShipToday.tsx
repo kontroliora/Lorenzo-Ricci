@@ -152,7 +152,7 @@ export function ShipToday({ api, initial, footer, afterSteps, owner = false, emb
     <main data-form-open={busy ? "1" : undefined} style={{ maxWidth: 640, margin: "0 auto", padding: "16px 16px 48px", color: "#0a0e1f", fontSize: 17 }}>
       {!embedded && <h1 style={{ fontSize: 26, fontWeight: 800, margin: "4px 0 2px" }}>За пращане днес</h1>}
       <p style={{ margin: 0, color: "#6b6456", fontSize: 15 }}>{today()}</p>
-      {!sender.missing && (
+      {owner && !sender.missing && (   /* Коко / Деивид: their sender never changes, no line (owner 08.12.2026) */
         <p style={{ margin: "8px 0 0", fontSize: 14, color: "#6b6456" }}>
           Подател: Лоренцо Ричи ЕООД · лице за контакт: {sender.name}, {sender.phone} · {sender.officeName ?? "офис на Еконт"}{sender.officeCode ? ` (${sender.officeCode})` : ""}
         </p>
@@ -177,7 +177,7 @@ export function ShipToday({ api, initial, footer, afterSteps, owner = false, emb
           {printWhy && <p style={why}>{printWhy}</p>}
         </div>
       </div>
-      <details data-testid="ship-howto" style={{ margin: "12px 2px 0", fontSize: 15, color: "#3d382e" }} open={rows.some((r) => r.state === "error")}>
+      <details data-testid="ship-howto" style={{ margin: "12px 2px 0", fontSize: 15, color: "#3d382e" }} open={owner && rows.some((r) => r.state === "error")}>{/* folded for Коко / Деивид (owner 08.12.2026) */}
         <summary style={{ cursor: "pointer", fontWeight: 700 }}>Как се работи</summary>
         <ol style={{ margin: "6px 0 0", paddingLeft: 22 }}>
           <li>Натискаш „Създай товарителници“.</li>

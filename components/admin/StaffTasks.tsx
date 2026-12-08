@@ -51,7 +51,12 @@ function itemsOf(list: MyTask[]): Item[] {
 }
 const urgentItem = (i: Item) => (i.kind === "one" ? i.t.urgent || i.t.reopened : i.urgent);
 
-export function StaffTasks() {
+/** The short line of Коко / Деивид (owner 08.12.2026): replaces the red bar on their board. "днес спешно" = the calls due today, the
+ *  parcels going back within a day, other urgent tasks and the duplicates to check; "Вчера пропусна" = the missed (red) calls. */
+export type StaffLine = { name: string; dupCount: number; pickupUrgent: number; onOpenTab?: (view: string) => void };
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+export function StaffTasks({ line }: { line?: StaffLine } = {}) {
   const pathname = usePathname() ?? "";
   const router = useRouter();
   const [tasks, setTasks] = useState<MyTask[] | null>(null);
@@ -75,14 +80,15 @@ export function StaffTasks() {
   }, [pathname]);
 
   const list = (tasks ?? []).filter((t) => !gone.has(t.key));
-  if (!tasks || !list.length || pathname.endsWith("/login")) return null;
+  if (pathname.endsWith("/login")) return null;
+  if (!line && (!tasks || !list.length)) return null;
 
   const owner = list.some((t) => t.person);
   const toggle = () => setOpen((o) => { const n = !o; try { localStorage.setItem(OPEN_KEY, n ? "1" : "0"); } catch { /* ignore */ } return n; });
   const items = itemsOf(list);
   const shown = all ? items : items.slice(0, VISIBLE);
   const top = items[0];
-  const topText = top.kind === "one" ? `${top.t.ref ?? ""} · ${top.t.text}` : top.title;
+  const topText = !top ? "" : top.kind === "one" ? `${top.t.ref ?? ""} · ${top.t.text}` : top.title;
   const done = (key: string) => start(async () => {
     setErr(null);
     const e = await doneTask(key);
@@ -109,6 +115,70 @@ export function StaffTasks() {
     );
   };
 
+  const listBody = open && list.length > 0 && (
+    <div className="bg-[#1a0d14]">
+      <div className="max-w-5xl mx-auto px-3 sm:px-6 py-2">
+        {err && <p className="mb-1 text-[12px] text-rose-200 bg-black/30 rounded px-2 py-1">{err}</p>}
+        <ul className="space-y-1">
+          {shown.map((it) => {
+            if (it.kind === "one") return row(it.t);
+            const expanded = it.check === "12!" ? !openGroups.has(it.check) : openGroups.has(it.check);   // "12!" open by default
+            return (
+              <li key={`g:${it.check}`}>
+                <button type="button" onClick={() => setOpenGroups((g) => { const n = new Set(g); if (n.has(it.check)) n.delete(it.check); else n.add(it.check); return n; })}
+                  className={`w-full text-left py-1.5 pl-2 border-l-2 text-[13px] font-semibold ${it.urgent ? "border-rose-500 text-rose-300" : "border-amber-500/70 text-amber-200/90"}`}>
+                  {it.title} <span className="text-white/50">{expanded ? "▴" : "▾"}</span>
+                </button>
+                {expanded && <ul className="space-y-1">{it.list.map((t) => row(t, true))}</ul>}
+              </li>
+            );
+          })}
+        </ul>
+        {items.length > VISIBLE && (
+          <button type="button" onClick={() => setAll((a) => !a)} className="mt-1 text-[12.5px] text-white/60 underline underline-offset-2">
+            {all ? "Покажи по-малко" : `Покажи всички (${items.length})`}
+          </button>
+        )}
+      </div>
+    </div>
+  );
+
+  if (line) {
+    const calls = list.filter((t) => t.call);
+    const missed = calls.filter((t) => t.urgent).length;
+    // Непотърсени: the board's "спешни" (day 5+, the same number as on the tab) - the guard's "returns within a day" are among them
+    const back = line.pickupUrgent;
+    const other = list.filter((t) => !t.call && !critical(t) && (t.urgent || t.reopened)).length;
+    const parts: { text: string; tab?: string }[] = [];
+    if (calls.length) parts.push({ text: plural(calls.length, "обаждане", "обаждания"), tab: "new" });
+    if (back) parts.push({ text: `${plural(back, "непотърсена пратка", "непотърсени пратки")} (5+ дни)`, tab: "pickup" });
+    if (line.dupCount) parts.push({ text: `${plural(line.dupCount, "дубликат", "дубликата")} за проверка`, tab: "new" });
+    if (other) parts.push({ text: plural(other, "задача", "задачи") });
+    const hot = parts.length > 0;
+    const loading = tasks === null;   // never "нищо спешно" before the calls / tasks are read
+    return (
+      <div data-staff-line className="font-sans rounded-xl overflow-hidden" style={{ border: `1px solid ${hot ? "rgba(240,149,149,0.55)" : "rgba(151,196,89,0.45)"}`, background: hot ? "rgba(163,45,45,0.12)" : "rgba(151,196,89,0.07)" }}>
+        <button type="button" onClick={toggle} aria-expanded={open} className="w-full text-left px-3.5 py-2.5">
+          <div className="text-[14px] leading-snug">
+            <b className={hot ? "text-rose-200" : "text-lime-200"}>{line.name}, днес {hot ? "спешно:" : loading ? "…" : "няма нищо спешно ✓"}</b>{" "}
+            {loading && <span className="text-white/45">{parts.length ? " · " : ""}зареждам задачите…</span>}
+            {parts.map((p, i) => (
+              <span key={i}>
+                {i > 0 && <span className="text-white/35"> · </span>}
+                {p.tab && line.onOpenTab
+                  ? <span role="link" tabIndex={0} onClick={(e) => { e.stopPropagation(); line.onOpenTab?.(p.tab!); }} className="text-white underline underline-offset-2 decoration-white/30">{p.text}</span>
+                  : <span className="text-white">{p.text}</span>}
+              </span>
+            ))}
+          </div>
+          {missed > 0 && <div className="text-[13px] mt-0.5 text-amber-200">Вчера пропусна: <b>{plural(missed, "обаждане", "обаждания")}</b> <span className="text-white/45">(червените в „За обаждане“)</span></div>}
+          {list.length > 0 && <div className="text-[11.5px] mt-1 text-white/45">{open ? "▴ скрий списъка" : `▾ целият списък (${list.length})`}</div>}
+        </button>
+        {listBody}
+      </div>
+    );
+  }
+
   return (
     <div data-staff-tasks className="font-sans border-b border-rose-900/60">
       <button type="button" onClick={toggle} aria-expanded={open}
@@ -118,33 +188,7 @@ export function StaffTasks() {
           {!open && <span className="min-w-0 flex-1 truncate text-[12.5px] text-white/85">· {topText}</span>}
         </div>
       </button>
-      {open && (
-        <div className="bg-[#1a0d14]">
-          <div className="max-w-5xl mx-auto px-3 sm:px-6 py-2">
-            {err && <p className="mb-1 text-[12px] text-rose-200 bg-black/30 rounded px-2 py-1">{err}</p>}
-            <ul className="space-y-1">
-              {shown.map((it) => {
-                if (it.kind === "one") return row(it.t);
-                const expanded = it.check === "12!" ? !openGroups.has(it.check) : openGroups.has(it.check);   // "12!" open by default
-                return (
-                  <li key={`g:${it.check}`}>
-                    <button type="button" onClick={() => setOpenGroups((g) => { const n = new Set(g); if (n.has(it.check)) n.delete(it.check); else n.add(it.check); return n; })}
-                      className={`w-full text-left py-1.5 pl-2 border-l-2 text-[13px] font-semibold ${it.urgent ? "border-rose-500 text-rose-300" : "border-amber-500/70 text-amber-200/90"}`}>
-                      {it.title} <span className="text-white/50">{expanded ? "▴" : "▾"}</span>
-                    </button>
-                    {expanded && <ul className="space-y-1">{it.list.map((t) => row(t, true))}</ul>}
-                  </li>
-                );
-              })}
-            </ul>
-            {items.length > VISIBLE && (
-              <button type="button" onClick={() => setAll((a) => !a)} className="mt-1 text-[12.5px] text-white/60 underline underline-offset-2">
-                {all ? "Покажи по-малко" : `Покажи всички (${items.length})`}
-              </button>
-            )}
-          </div>
-        </div>
-      )}
+      {listBody}
     </div>
   );
 }
