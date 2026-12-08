@@ -4,6 +4,7 @@ import { useState, useTransition } from "react";
 import { RiskBadge, RiskPanel, riskCardStyle } from "./RiskUi";
 import { AutoConfirmBadge } from "./AutoConfirmUi";
 import { callPlan, compareCalls, type CallPlan } from "@/lib/call-plan";
+import { NO_ANSWER_TODAY_TEXT } from "@/lib/no-answer";
 import { CALL_TONE } from "./call-tone";
 import { DEFAULT_AUTO_CONFIRM_START } from "@/lib/auto-confirm-rules";
 import { riskLevel, type CustomerRisk } from "@/lib/customer-risk-shared";
@@ -61,6 +62,8 @@ export function GroupedOrderCard({
 }) {
   const [pending, start] = useTransition();
   const [error, setError] = useState("");
+  const [noAnsBusy, setNoAnsBusy] = useState(false);
+  const [groupPressed, setGroupPressed] = useState(false);
   const [cancelStep, setCancelStep] = useState<"closed" | "refused">("closed");
 
   const sorted = [...orders].sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime());
@@ -126,7 +129,21 @@ export function GroupedOrderCard({
   const late = top?.color === "red";
   const tone = top ? CALL_TONE[top.color] : null;
   // one "Не вдига" a day: the group button waits when every order of it got one today (the server checks each order too)
-  const allCalledToday = plans.length > 0 && plans.every((p) => p.plan.calledToday);
+  const allCalledToday = groupPressed || (plans.length > 0 && plans.every((p) => p.plan.calledToday));
+  // "Записвам…" at once, then "Следващ опит утре" (owner 08.12.2026) - never silent; an error stays in red under the buttons
+  const pressNoAnswer = () => {
+    if (noAnsBusy) return;
+    setNoAnsBusy(true); setError("");
+    start(async () => {
+      try {
+        const e = await markNoAnswerOrders(ids);
+        if (e === NO_ANSWER_TODAY_TEXT || e === null) setGroupPressed(true);
+        else if (typeof e === "string" && e) { setError(e); onNotice?.(e); }
+        else setError("Не се записа (панелът е стара версия). Презареди страницата и натисни пак.");
+      } catch (err) { setError(err instanceof Error ? `Не се записа: ${err.message}` : "Не се записа. Опитай пак."); }
+      finally { setNoAnsBusy(false); }
+    });
+  };
   return (
     <div data-late={late ? "1" : undefined} data-dup={dup ? "1" : undefined} data-form-open={pending || cancelStep !== "closed" ? "1" : undefined} data-call={top?.color} style={{ background: dup ? DUP_BG : tone ? tone.bg : "rgba(255,255,255,0.03)", border: `${tone?.strong ? "1px" : "0.5px"} solid ${dup ? DUP_BORDER : tone ? tone.border : "rgba(93,202,165,0.4)"}`, borderRadius: 12, padding: "16px 18px", boxShadow: "5px 5px 0 -2px rgba(255,255,255,0.03), 3px 3px 0 -1px rgba(93,202,165,0.15)", ...riskCardStyle(riskLevel(risk)) }}>
       {/* Header */}
@@ -219,7 +236,7 @@ export function GroupedOrderCard({
               <button disabled={pending} onClick={() => run(() => confirmOrders(ids), "confirmed")} style={primaryBtn}>✓ Потвърждава {n}-те</button>
               {allCalledToday
                 ? <button disabled title="Днес вече има „Не вдига“" style={{ ...outlineBtn("rgba(255,255,255,0.2)", "rgba(255,255,255,0.45)"), cursor: "not-allowed" }}>Следващ опит утре</button>
-                : <button disabled={pending} onClick={() => run(() => markNoAnswerOrders(ids))} style={outlineBtn("#854F0B", "#FAC775")}>✆ Не вдига{top ? ` (${top.attempts}/3)` : ""}</button>}
+                : <button disabled={pending || noAnsBusy} onClick={pressNoAnswer} style={{ ...outlineBtn("#854F0B", "#FAC775"), opacity: noAnsBusy ? 0.6 : 1 }}>{noAnsBusy ? "Записвам…" : `✆ Не вдига${top ? ` (${top.attempts}/3)` : ""}`}</button>}
               <button onClick={() => setCancelStep("refused")} style={outlineBtn("#A32D2D", "#F09595")}>✕ Отказва</button>
               {/* the existing "Грешен / невалиден номер" cancel (grouped orders are cash on delivery only) */}
               {dial.dialedAt && <button disabled={pending} onClick={() => doCancel("wrong_number", "")} style={outlineBtn("rgba(255,255,255,0.3)", "rgba(255,255,255,0.75)")}>⌀ Грешен номер</button>}

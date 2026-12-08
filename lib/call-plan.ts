@@ -90,8 +90,15 @@ export function pressedToday(times: string[], lastAttempt: string | null | undef
 /**
  * The plan of ONE order waiting for confirmation. `times` = the "Не вдига" presses (ISO); `lastAttempt` = orders.last_attempt_at.
  */
+/** ONE counter everywhere (owner 08.12.2026): the "Не вдига" presses in the order's history (call_attempt_times), never fewer than
+ *  call_attempts (old rows from before the times were kept). The label, the badge, the button and the server all use it. */
+export function attemptsOf(callAttempts: number | null | undefined, times: (string | null | undefined)[] | null | undefined): number {
+  const t = (times ?? []).filter((x) => x && Number.isFinite(Date.parse(String(x)))).length;
+  return Math.max(0, Number(callAttempts ?? 0) | 0, t);
+}
+
 export function callPlan(attempts: number, createdAt: string, times: string[], now: number, lastAttempt?: string | null): CallPlan {
-  const n = Math.max(0, attempts | 0);
+  const n = attemptsOf(attempts, times);
   const today = sofiaDayOf(now);
   const last = lastPress(times, lastAttempt);
   const calledToday = n > 0 && Number.isFinite(last) && sofiaDayOf(last) === today;

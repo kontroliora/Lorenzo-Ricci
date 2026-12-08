@@ -27,7 +27,8 @@ import {
   cancelAsDuplicate,
   type ComplaintOutcome,
 } from "./actions";
-import { callPlan, attemptLines, CALL_MAX_ATTEMPTS, type CallColor } from "@/lib/call-plan";
+import { callPlan, attemptLines, attemptsOf, CALL_MAX_ATTEMPTS, type CallColor } from "@/lib/call-plan";
+import { NO_ANSWER_TODAY_TEXT } from "@/lib/no-answer";
 import { CALL_TONE } from "./call-tone";
 import { OrderItemsList } from "./OrderItemsList";
 import { PartnerMarkBadge } from "./PartnerMarkBadge";
@@ -149,10 +150,18 @@ export function OrderCard({
     setHoursOpen((Date.now() - new Date(order.created_at).getTime()) / 3_600_000);
   }, [order.created_at]);
 
-  const attemptTimes = (order.call_attempt_times ?? []).filter(Boolean);
+  // "Не вдига" pressed on THIS screen (owner 08.12.2026): the card turns grey at once, before the board's refresh brings the new row
+  // (that took ~6 s on a computer, longer on a phone, and people thought nothing had happened). Dropped when the server row has it.
+  const [pressedAt, setPressedAt] = useState<string | null>(null);
+  const [noAnsBusy, setNoAnsBusy] = useState(false);
+  const [todayLocked, setTodayLocked] = useState(false);   // the server said "already today": the button waits, the count stays
+  const serverTimes = (order.call_attempt_times ?? []).filter(Boolean);
+  const attemptTimes = pressedAt && !serverTimes.some((t) => Math.abs(Date.parse(t) - Date.parse(pressedAt)) < 120_000) && attemptsOf(order.call_attempts, serverTimes) <= serverTimes.length
+    ? [...serverTimes, pressedAt] : serverTimes;
+  const attemptsN = Math.max(attemptsOf(order.call_attempts, serverTimes), attemptTimes.length);
   // The call schedule of the instruction on top (owner 07.12.2026, lib/call-plan.ts): "Опит n/3", "Следващо обаждане", red when late.
   const plan = order.status === "new" && !order.excluded_from_stock && !order.staff_part?.viewOnly && !hasCardMoney(order)   // Коко on a mixed order: Деивид calls
-    ? callPlan(order.call_attempts ?? 0, order.created_at, attemptTimes, now, order.last_attempt_at)
+    ? callPlan(attemptsN, order.created_at, attemptTimes, now, order.last_attempt_at)
     : null;
   // owner 08.12.2026: an order waiting for confirmation more than 3 days: "3+ дни" badge + red card, in its own section
   const old3 = !!plan && now - Date.parse(order.created_at) > 3 * 86_400_000;
@@ -179,6 +188,28 @@ export function OrderCard({
         setError(e instanceof Error ? e.message : "Възникна грешка. Опитай пак.");
       }
     });
+
+  // "Не вдига" (owner 08.12.2026): "Записвам…" at once; success → grey card + "Следващ опит утре" at once; the server's "already today"
+  // → the same (not counted, said in words); any other answer → red text under the buttons. Never silent.
+  const pressNoAnswer = () => {
+    if (noAnsBusy) return;
+    setNoAnsBusy(true);
+    setError("");
+    const at = new Date().toISOString();
+    start(async () => {
+      try {
+        const err = await markNoAnswer(order.id, seen, plan?.attempts ?? attemptsN);
+        if (err === NO_ANSWER_TODAY_TEXT) setTodayLocked(true);
+        else if (typeof err === "string" && err) { setError(err); onNotice?.(`${order.order_ref ?? order.id}: ${err}`); }
+        else if (err === null) setPressedAt(at);
+        else setError("Не се записа (панелът е стара версия). Презареди страницата и натисни пак.");
+      } catch (e) {
+        setError(e instanceof Error ? `Не се записа: ${e.message}` : "Не се записа. Опитай пак.");
+      } finally {
+        setNoAnsBusy(false);
+      }
+    });
+  };
 
   // Close the picker only if the cancel actually succeeded — on error the run()
   // helper surfaces it inline and we stay put (no silent "looks like it worked").
@@ -565,9 +596,9 @@ export function OrderCard({
               <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                 <button disabled={pending} onClick={() => run(() => confirmOrder(order.id, seen), "confirmed")} style={primaryBtn}>✓ Потвърди</button>
                 {/* one "Не вдига" a day (owner 08.12.2026): the server refuses a second one too (lib/no-answer.ts) */}
-                {plan?.calledToday
+                {plan?.calledToday || todayLocked
                   ? <button data-testid="no-answer-btn" disabled title="Днес вече има „Не вдига“" style={{ ...outlineBtn("rgba(255,255,255,0.2)", "rgba(255,255,255,0.45)"), cursor: "not-allowed" }}>Следващ опит утре</button>
-                  : <button data-testid="no-answer-btn" disabled={pending} onClick={() => run(() => markNoAnswer(order.id, seen, order.call_attempts ?? 0))} style={outlineBtn("#854F0B", "#FAC775")}>✆ Не вдига ({order.call_attempts ?? 0}/{CALL_MAX_ATTEMPTS})</button>}
+                  : <button data-testid="no-answer-btn" disabled={pending || noAnsBusy} onClick={pressNoAnswer} style={{ ...outlineBtn("#854F0B", "#FAC775"), opacity: noAnsBusy ? 0.6 : 1 }}>{noAnsBusy ? "Записвам…" : `✆ Не вдига (${plan?.attempts ?? attemptsN}/${CALL_MAX_ATTEMPTS})`}</button>}
                 {/* 3/3 (owner 08.12.2026): "Отказана" is highlighted - the refusal itself is unchanged and only by hand */}
                 <button data-testid="refuse-btn" onClick={() => setCancelStep("refused")} style={plan?.refuse ? { ...outlineBtn("#E24B4A", "#fff"), background: "#A32D2D", fontWeight: 700, boxShadow: "0 0 0 2px rgba(240,149,149,0.45)" } : outlineBtn("#A32D2D", "#F09595")}>✕ Отказана</button>
                 {/* the existing "Грешен / невалиден номер" cancel; a card-paid order goes through the ДА / НЕ question so the refund warning is seen */}

@@ -69,6 +69,18 @@ function db(row) {
   console.log("  Не вдига ×2 → един опит; второ натискане същия ден → отказано и не се брои; на другия ден → брои се");
 }
 
+// ── one counter (owner 08.12.2026): the history of presses wins over a stale call_attempts; the answer is never silent ──
+{
+  const row = { id: 3, call_attempts: 0, call_attempt_times: ["2026-12-05T09:00:00Z"], last_attempt_at: "2026-12-05T09:00:00Z", status: "new" };
+  const sb = db(row);
+  const r = await noAnswerOnce(sb, 3, 1, Date.parse("2026-12-08T09:40:00Z"));
+  assert.deepEqual([r.counted, r.attempts], [true, 2], "counted from the history: attempt 2, not 1");
+  assert.equal(row.call_attempts, 2); assert.equal(row.call_attempt_times.length, 2);
+  const again = await noAnswerOnce(sb, 3, 1, Date.parse("2026-12-08T09:41:00Z"));
+  assert.deepEqual([again.counted, again.reason, again.attempts], [false, "today", 2], "a stale screen the same day: 'today', with the real count");
+  console.log("  един брояч: от историята на натисканията; стар екран същия ден → „Следващ опит утре“, не мълчи");
+}
+
 // ── the self-confirm link: signed, not guessable, expires, test flag ──
 {
   process.env.ORDER_CONFIRM_SECRET = "test-secret-only-for-this-script";

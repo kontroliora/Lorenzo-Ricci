@@ -55,6 +55,15 @@ assert.equal(callPlan(0, "2026-12-05T19:00:00Z", [], S("2026-12-06 12:00")).colo
 assert.match(callPlan(0, "2026-12-05T19:00:00Z", [], S("2026-12-06 12:00")).label, /първо обаждане утре/);
 console.log("  неделя: без обаждания, графикът се мести с ден");
 
+// ── one counter: label, badge and button all read attemptsOf (history of presses, never fewer than call_attempts) ──
+const { attemptsOf } = await import("../lib/call-plan.ts");
+assert.equal(attemptsOf(0, ["2026-12-05T09:00:00Z"]), 1);
+assert.equal(attemptsOf(2, ["2026-12-05T09:00:00Z"]), 2);
+assert.equal(attemptsOf(null, [null, "", "x"]), 0);
+assert.equal(callPlan(0, c, [t1], S("2026-12-08 10:00")).attempts, 1, "a press in the history counts even if call_attempts says 0");
+assert.match(callPlan(0, c, [t1], S("2026-12-08 10:00")).label, /опит 2\/3/);
+console.log("  един брояч: етикет, значка и бутон от историята на „Не вдига“");
+
 // ── last_attempt_at stands in for missing times (old rows) ──
 assert.equal(callPlan(2, c, [t1], S("2026-12-08 18:00"), t2).color, "grey");
 assert.equal(pressedToday([t1], t2, S("2026-12-08 23:59")), true);

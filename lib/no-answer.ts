@@ -1,6 +1,6 @@
 // "Не вдига" (panel, app/lr-panel-v8m3q/orders/actions.ts). Kept out of the "use server" file so the tests can run it.
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { pressedToday } from "./call-plan";
+import { pressedToday, attemptsOf } from "./call-plan";
 
 // ONE press = ONE attempt (audit 07.12.2026): the card sends the attempt count it showed; the write happens only while the order still
 // has exactly that count (compare-and-set), so a double click or two people at once count ONE attempt and send ONE e-mail. The audit
@@ -17,15 +17,16 @@ export async function noAnswerOnce(supabase: SupabaseClient, id: number, shown?:
   const { data, error } = await supabase.from("orders").select("call_attempts, call_attempt_times, last_attempt_at, status").eq("id", id).maybeSingle();
   if (error || !data) return { counted: false, error: error?.message ?? "Поръчката не е намерена." };
   const row = data as { call_attempts: number | null; call_attempt_times: string[] | null; last_attempt_at: string | null; status: string };
-  const n = Number(row.call_attempts ?? 0);
+  const dbN = Number(row.call_attempts ?? 0);
   const times = Array.isArray(row.call_attempt_times) ? row.call_attempt_times : [];
-  if (shown != null && n !== shown) return { counted: false, reason: "same-press" };                       // counted already
-  if (shown == null && row.last_attempt_at && now - Date.parse(row.last_attempt_at) < NO_ANSWER_DOUBLE_MS) return { counted: false, reason: "same-press" };
-  if (n > 0 && pressedToday(times, row.last_attempt_at, now)) return { counted: false, reason: "today" };
+  const n = attemptsOf(dbN, times);                                                                       // the one counter
+  if (n > 0 && pressedToday(times, row.last_attempt_at, now)) return { counted: false, attempts: n, reason: "today" };
+  if (shown != null && n > shown) return { counted: false, attempts: n, reason: "same-press" };           // counted already (another tab / person)
+  if (shown == null && row.last_attempt_at && now - Date.parse(row.last_attempt_at) < NO_ANSWER_DOUBLE_MS) return { counted: false, attempts: n, reason: "same-press" };
   const nowIso = new Date(now).toISOString();
   const { data: hit, error: upErr } = await supabase.from("orders")
     .update({ call_attempts: n + 1, call_state: "no_answer", last_attempt_at: nowIso, call_attempt_times: [...times, nowIso] })
-    .eq("id", id).eq("call_attempts", n).select("id");
+    .eq("id", id).eq("call_attempts", dbN).select("id");
   if (upErr) return { counted: false, error: upErr.message };
-  return hit?.length ? { counted: true, attempts: n + 1 } : { counted: false, reason: "same-press" };
+  return hit?.length ? { counted: true, attempts: n + 1 } : { counted: false, attempts: n, reason: "same-press" };
 }
