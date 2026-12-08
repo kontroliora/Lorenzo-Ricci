@@ -388,7 +388,7 @@ export function OrdersBoard({
     <>
       {/* Call-window timer — always visible; guidance only, no penalty */}
       <div className="max-w-5xl mx-auto px-4 sm:px-6 pt-4">
-        {role === "fulfillment" && <div style={{ marginBottom: 10 }}><StaffTasks line={{ name: staffGroup === "womens_jewelry" ? "Деивид" : "Коко", dupCount: dupCustomers, onOpenTab: (v) => { setQuery(""); setView(v as View); } }} /></div>}
+        {role === "fulfillment" && <div style={{ marginBottom: 10 }}><StaffTasks line={{ name: staffGroup === "womens_jewelry" ? "Деивид" : "Коко", dupCount: dupCustomers, pickupUrgent, onOpenTab: (v) => { setQuery(""); setView(v as View); } }} /></div>}
         <CallInstructions open={role !== "fulfillment"} lateCount={salesOrders.filter((o) => inTab(o, "new") && !o.staff_part?.viewOnly && planOf(o).red).length} />
         <div style={{ marginTop: 6, textAlign: "right" }}><LiveRefresh /></div>
       </div>

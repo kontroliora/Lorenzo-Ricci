@@ -53,7 +53,7 @@ const urgentItem = (i: Item) => (i.kind === "one" ? i.t.urgent || i.t.reopened :
 
 /** The short line of Коко / Деивид (owner 08.12.2026): replaces the red bar on their board. "днес спешно" = the calls due today, the
  *  parcels going back within a day, other urgent tasks and the duplicates to check; "Вчера пропусна" = the missed (red) calls. */
-export type StaffLine = { name: string; dupCount: number; onOpenTab?: (view: string) => void };
+export type StaffLine = { name: string; dupCount: number; pickupUrgent: number; onOpenTab?: (view: string) => void };
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 export function StaffTasks({ line }: { line?: StaffLine } = {}) {
@@ -146,19 +146,22 @@ export function StaffTasks({ line }: { line?: StaffLine } = {}) {
   if (line) {
     const calls = list.filter((t) => t.call);
     const missed = calls.filter((t) => t.urgent).length;
-    const back = list.filter((t) => !t.call && critical(t)).length;
+    // Непотърсени: the board's "спешни" (day 5+, the same number as on the tab) - the guard's "returns within a day" are among them
+    const back = line.pickupUrgent;
     const other = list.filter((t) => !t.call && !critical(t) && (t.urgent || t.reopened)).length;
     const parts: { text: string; tab?: string }[] = [];
     if (calls.length) parts.push({ text: plural(calls.length, "обаждане", "обаждания"), tab: "new" });
-    if (back) parts.push({ text: `${plural(back, "пратка се връща", "пратки се връщат")} до 1 ден`, tab: "pickup" });
+    if (back) parts.push({ text: `${plural(back, "непотърсена пратка", "непотърсени пратки")} (5+ дни)`, tab: "pickup" });
     if (line.dupCount) parts.push({ text: `${plural(line.dupCount, "дубликат", "дубликата")} за проверка`, tab: "new" });
     if (other) parts.push({ text: plural(other, "задача", "задачи") });
     const hot = parts.length > 0;
+    const loading = tasks === null;   // never "нищо спешно" before the calls / tasks are read
     return (
       <div data-staff-line className="font-sans rounded-xl overflow-hidden" style={{ border: `1px solid ${hot ? "rgba(240,149,149,0.55)" : "rgba(151,196,89,0.45)"}`, background: hot ? "rgba(163,45,45,0.12)" : "rgba(151,196,89,0.07)" }}>
         <button type="button" onClick={toggle} aria-expanded={open} className="w-full text-left px-3.5 py-2.5">
           <div className="text-[14px] leading-snug">
-            <b className={hot ? "text-rose-200" : "text-lime-200"}>{line.name}, днес {hot ? "спешно:" : "няма нищо спешно ✓"}</b>{" "}
+            <b className={hot ? "text-rose-200" : "text-lime-200"}>{line.name}, днес {hot ? "спешно:" : loading ? "…" : "няма нищо спешно ✓"}</b>{" "}
+            {loading && <span className="text-white/45">{parts.length ? " · " : ""}зареждам задачите…</span>}
             {parts.map((p, i) => (
               <span key={i}>
                 {i > 0 && <span className="text-white/35"> · </span>}
