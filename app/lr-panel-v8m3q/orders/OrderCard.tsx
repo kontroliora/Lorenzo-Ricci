@@ -158,28 +158,37 @@ export function OrderCard({
 
   // "Не вдига" pressed on THIS screen (owner 08.12.2026): the card turns grey at once, before the board's refresh brings the new row
   // (that took ~6 s on a computer, longer on a phone, and people thought nothing had happened). Dropped when the server row has it.
-  const [pressedAt, setPressedAt] = useState<string | null>(null);
+  // owner 09.12.2026: every press counts (no daily limit) - the presses of this screen are kept until the server row has them
+  const [pressedLocal, setPressedLocal] = useState<string[]>([]);
   const [noAnsBusy, setNoAnsBusy] = useState(false);
-  const [todayLocked, setTodayLocked] = useState(false);   // the server said "already today": the button waits, the count stays
   const serverTimes = (order.call_attempt_times ?? []).filter(Boolean);
-  const attemptTimes = pressedAt && !serverTimes.some((t) => Math.abs(Date.parse(t) - Date.parse(pressedAt)) < 120_000) && attemptsOf(order.call_attempts, serverTimes) <= serverTimes.length
-    ? [...serverTimes, pressedAt] : serverTimes;
-  const attemptsN = Math.max(attemptsOf(order.call_attempts, serverTimes), attemptTimes.length);
+  const serverN = attemptsOf(order.call_attempts, serverTimes);
+  const localOnly = pressedLocal.filter((p) => !serverTimes.some((t) => Math.abs(Date.parse(t) - Date.parse(p)) < 20_000));
+  const attemptTimes = [...serverTimes, ...localOnly];
+  const attemptsN = Math.max(serverN + localOnly.length, attemptTimes.length);
+  // "Не вдига (N) · последно 14:32" (owner 09.12.2026): the count and the time of the last press, no "/3"
+  const lastPressMs = Math.max(0, ...attemptTimes.map((t) => Date.parse(t)).filter(Number.isFinite), order.last_attempt_at ? Date.parse(order.last_attempt_at) || 0 : 0);
+  const lastPressText = lastPressMs ? (() => {
+    const d = new Date(lastPressMs);
+    const day = (x: Date) => x.toLocaleDateString("bg-BG", { timeZone: "Europe/Sofia", day: "2-digit", month: "2-digit" });
+    const hm = d.toLocaleTimeString("bg-BG", { timeZone: "Europe/Sofia", hour: "2-digit", minute: "2-digit" });
+    return day(d) === day(new Date(now)) ? hm : `${day(d)} ${hm}`;
+  })() : "";
+  const noAnsText = `Не вдига (${attemptsN})${lastPressText ? ` · последно ${lastPressText}` : ""}`;
   // The call schedule of the instruction on top (owner 07.12.2026, lib/call-plan.ts): "Опит n/3", "Следващо обаждане", red when late.
   const plan = order.status === "new" && !order.excluded_from_stock && !order.staff_part?.viewOnly && !hasCardMoney(order)   // Коко on a mixed order: Деивид calls
     ? callPlan(attemptsN, order.created_at, attemptTimes, now, order.last_attempt_at)
     : null;
-  // owner 08.12.2026: an order waiting for confirmation more than 3 days: "3+ дни" badge + red card, in its own section
+  // owner 08.12.2026: an order waiting for confirmation more than 3 days: "3+ дни" badge + red card (stays, owner 09.12.2026)
   const old3 = !!plan && now - Date.parse(order.created_at) > 3 * 86_400_000;
   // Card colour (owner 08.12.2026, lib/call-plan.ts): red = missed call, yellow = call today, grey = called today (next one tomorrow),
   // green frame = new order, orange = 3/3 (decide). "Не вдига (N/3)" always visible.
   // owner 08.12.2026 (final): a "3+ дни" order is RED wherever its section puts it
-  const color: CallColor | null = plan ? (old3 ? "red" : plan.color) : null;
+  // owner 09.12.2026: no schedule colours any more - "3+ дни" red, a new (never called) order its green frame, the rest a normal card
+  const color: CallColor | null = plan ? (old3 ? "red" : attemptsN === 0 ? "new" : null) : null;
   const isLate = color === "red";
   // the card: "3+ дни" red; "звъннато днес" (grey) looks like any card (owner 08.12.2026: no grey, no fading)
-  const tone = color && color !== "grey" ? CALL_TONE[color] : null;
-  // the label under the order: its own colour - red ONLY for a missed call (owner 08.12.2026), never because of "3+ дни"
-  const labelTone = plan ? CALL_TONE[plan.color] : null;
+  const tone = color ? CALL_TONE[color] : null;
 
   // Never let an action error bubble to React's error boundary (which shows the
   // "client-side exception" full-page crash). Always surface it as inline text.
@@ -204,12 +213,13 @@ export function OrderCard({
     setNoAnsBusy(true);
     setError("");
     const at = new Date().toISOString();
+    // before the server answers (its reply may already carry the refreshed list): the board keeps this card where it is
+    window.dispatchEvent(new CustomEvent("lr-noanswer", { detail: { ids: [order.id] } }));
     start(async () => {
       try {
-        const err = await markNoAnswer(order.id, seen, plan?.attempts ?? attemptsN);
-        if (err === NO_ANSWER_TODAY_TEXT) setTodayLocked(true);
-        else if (typeof err === "string" && err) { setError(err); onNotice?.(`${order.order_ref ?? order.id}: ${err}`); }
-        else if (err === null) { setPressedAt(at); window.dispatchEvent(new CustomEvent("lr-noanswer", { detail: { refs: [String(order.order_ref ?? order.id)] } })); /* the board: 4 s "Преместена в „Звъннато днес · утре“" (owner 09.12.2026) */ }
+        const err = await markNoAnswer(order.id, seen, attemptsN);
+        if (typeof err === "string" && err && err !== NO_ANSWER_TODAY_TEXT) { setError(err); onNotice?.(`${order.order_ref ?? order.id}: ${err}`); }
+        else if (err === null || err === NO_ANSWER_TODAY_TEXT) setPressedLocal((l) => [...l, at]);
         else setError("Не се записа (панелът е стара версия). Презареди страницата и натисни пак.");
       } catch (e) {
         setError(e instanceof Error ? `Не се записа: ${e.message}` : "Не се записа. Опитай пак.");
@@ -350,7 +360,7 @@ export function OrderCard({
         style={{ background: "#7A3E00", border: "1px solid #F59E0B", color: "#FFD08A", fontSize: 11.5, fontWeight: 700, padding: "2px 9px", borderRadius: 20, cursor: "pointer", whiteSpace: "nowrap" }}>
         Дубликат · виж {dupRef}
       </button>) });
-    if (plan) staffLabels.push({ key: "noans", node: <span data-testid="no-answer-badge" style={{ background: "rgba(250,199,117,0.16)", border: "0.5px solid #FAC775", color: "#FAC775", fontSize: 11, fontWeight: 600, padding: "2px 8px", borderRadius: 20, whiteSpace: "nowrap" }}>Не вдига ({plan.attempts}/{CALL_MAX_ATTEMPTS})</span> });
+    if (plan && attemptsN > 0) staffLabels.push({ key: "noans", node: <span data-testid="no-answer-badge" style={{ background: "rgba(250,199,117,0.16)", border: "0.5px solid #FAC775", color: "#FAC775", fontSize: 11, fontWeight: 600, padding: "2px 8px", borderRadius: 20, whiteSpace: "nowrap" }}>{noAnsText}</span> });
     if (old3) staffLabels.push({ key: "old3", node: <span data-testid="old-3-days" style={{ background: "#A32D2D", color: "#fff", fontSize: 11, fontWeight: 800, padding: "2px 8px", borderRadius: 20, whiteSpace: "nowrap" }}>3+ дни</span> });
   }
   // An action picker or a running action on this card: the panel must not reload itself now (components/admin/VersionWatch.tsx).
@@ -362,7 +372,7 @@ export function OrderCard({
       <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
         <div>
           <div style={{ color: "#fff", fontSize: 15, fontWeight: 500 }}>
-            {plan && !staffView && <span data-testid="no-answer-badge" style={{ marginRight: 8, background: "rgba(250,199,117,0.16)", border: "0.5px solid #FAC775", color: "#FAC775", fontSize: 11, fontWeight: 600, padding: "2px 8px", borderRadius: 20, verticalAlign: "middle", whiteSpace: "nowrap" }}>Не вдига ({plan.attempts}/{CALL_MAX_ATTEMPTS})</span>}
+            {plan && !staffView && attemptsN > 0 && <span data-testid="no-answer-badge" style={{ marginRight: 8, background: "rgba(250,199,117,0.16)", border: "0.5px solid #FAC775", color: "#FAC775", fontSize: 11, fontWeight: 600, padding: "2px 8px", borderRadius: 20, verticalAlign: "middle", whiteSpace: "nowrap" }}>{noAnsText}</span>}
             {order.name || "—"}
             {order.order_ref && <span style={{ color: "rgba(255,255,255,0.35)", fontSize: 12, marginLeft: 8, fontFamily: "monospace" }}>{order.order_ref}</span>}
             {ro && <span title="Поръчка от Румъния" style={{ marginLeft: 8, background: "rgba(0,43,127,0.35)", border: "0.5px solid rgba(255,206,0,0.55)", color: "#FFCE00", fontSize: 10, letterSpacing: "0.12em", padding: "2px 8px", borderRadius: 20, verticalAlign: "middle", whiteSpace: "nowrap" }}>🇷🇴 RO</span>}
@@ -541,12 +551,9 @@ export function OrderCard({
             )}
           </div>
         )}
-        {plan && (
-          <div data-testid="call-plan" style={{ fontSize: 12.5, marginTop: 5, lineHeight: 1.55, display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
-            {old3 && !staffView && <span data-testid="old-3-days" style={{ background: "#A32D2D", color: "#fff", fontWeight: 800, padding: "1px 8px", borderRadius: 20, whiteSpace: "nowrap" }}>3+ дни</span>}
-            <span data-testid="call-label" data-color={plan.color} style={{ background: labelTone!.pillBg, border: `0.5px solid ${labelTone!.border}`, color: labelTone!.text, fontWeight: 700, padding: "1px 9px", borderRadius: 20 }}>
-              {labelTone!.icon} {plan.label}
-            </span>
+        {plan && old3 && !staffView && (
+          <div data-testid="call-plan" style={{ fontSize: 12.5, marginTop: 5 }}>
+            <span data-testid="old-3-days" style={{ background: "#A32D2D", color: "#fff", fontWeight: 800, padding: "1px 8px", borderRadius: 20, whiteSpace: "nowrap" }}>3+ дни</span>
           </div>
         )}
       </div>
@@ -624,12 +631,9 @@ export function OrderCard({
               </div>
               <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                 <button disabled={pending} onClick={() => run(() => confirmOrder(order.id, seen), "confirmed")} style={primaryBtn}>✓ Потвърди</button>
-                {/* one "Не вдига" a day (owner 08.12.2026): the server refuses a second one too (lib/no-answer.ts) */}
-                {plan?.calledToday || todayLocked
-                  ? <button data-testid="no-answer-btn" disabled title="Днес вече има „Не вдига“" style={{ ...outlineBtn("rgba(255,255,255,0.2)", "rgba(255,255,255,0.45)"), cursor: "not-allowed" }}>Следващ опит утре</button>
-                  : <button data-testid="no-answer-btn" disabled={pending || noAnsBusy} onClick={pressNoAnswer} style={{ ...outlineBtn("#854F0B", "#FAC775"), opacity: noAnsBusy ? 0.6 : 1 }}>{noAnsBusy ? "Записвам…" : `✆ Не вдига (${plan?.attempts ?? attemptsN}/${CALL_MAX_ATTEMPTS})`}</button>}
-                {/* 3/3 (owner 08.12.2026): "Отказана" is highlighted - the refusal itself is unchanged and only by hand */}
-                <button data-testid="refuse-btn" onClick={() => setCancelStep("refused")} style={plan?.refuse ? { ...outlineBtn("#E24B4A", "#fff"), background: "#A32D2D", fontWeight: 700, boxShadow: "0 0 0 2px rgba(240,149,149,0.45)" } : outlineBtn("#A32D2D", "#F09595")}>✕ Отказана</button>
+                {/* owner 09.12.2026: always on, any time, as often as needed - every press +1 and the time */}
+                <button data-testid="no-answer-btn" disabled={pending || noAnsBusy} onClick={pressNoAnswer} style={{ ...outlineBtn("#854F0B", "#FAC775"), opacity: noAnsBusy ? 0.6 : 1 }}>{noAnsBusy ? "Записвам…" : `✆ Не вдига (${attemptsN})`}</button>
+                <button data-testid="refuse-btn" onClick={() => setCancelStep("refused")} style={outlineBtn("#A32D2D", "#F09595")}>✕ Отказана</button>
                 {/* the existing "Грешен / невалиден номер" cancel; a card-paid order goes through the ДА / НЕ question so the refund warning is seen */}
                 {dial.dialedAt && <button disabled={pending} onClick={() => (paidCard ? setCancelStep("wrong_number") : doCancel("wrong_number", ""))} style={outlineBtn("rgba(255,255,255,0.3)", "rgba(255,255,255,0.75)")}>⌀ Грешен номер</button>}
               </div>

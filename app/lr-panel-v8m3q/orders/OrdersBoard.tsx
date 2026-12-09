@@ -26,7 +26,7 @@ import { isRoOrder, marketOf, type Market } from "@/lib/market";
 import { buildDuplicateGroups, countsForDuplicates } from "@/lib/duplicate-orders";
 import { riskLevel, normPhone, type CustomerRisk } from "@/lib/customer-risk-shared";
 import { isAutoPending, DEFAULT_AUTO_CONFIRM_START, AUTO_CONFIRM_ON } from "@/lib/auto-confirm-rules";
-import { callPlan, compareCalls, type CallColor } from "@/lib/call-plan";
+import { callPlan, compareCalls, attemptsOf, type CallColor } from "@/lib/call-plan";
 import { isFakeMarkRow } from "@/lib/fake-reason";
 
 const TABS: { key: Tab; label: string; accent: string; fg: string; bg: string }[] = [
@@ -157,20 +157,22 @@ export function OrdersBoard({
   const [showDead, setShowDead] = useState(false);
   const riskOf = (o: AdminOrder) => (o.phone ? risk[o.phone] : undefined);
   const isBad = (o: AdminOrder) => riskLevel(riskOf(o)) === "bad";
-  // "Не вдига" pressed (owner 09.12.2026: "поръчката изчезва"): 4 s "Преместена в „Звъннато днес · утре“ (N)" + a jump to that section
-  const [movedRefs, setMovedRefs] = useState<string[] | null>(null);
+  // "Не вдига" (owner 09.12.2026, "опрости"): the card STAYS where it is. Its place in the list uses its last call from BEFORE the
+  // press, kept here until the page is reloaded (the press itself shows on the card: "Не вдига (N) · последно 14:32").
+  const keptLast = useRef<Map<number, { ms: number; fresh: boolean }>>(new Map());
+  const lastCallMs = (o: AdminOrder) => Math.max(0, ...[...(o.call_attempt_times ?? []), o.last_attempt_at].filter(Boolean).map((t) => Date.parse(String(t)) || 0));
+  const ordersForKeep = useRef<AdminOrder[]>([]);
   useEffect(() => {
-    let t: ReturnType<typeof setTimeout> | undefined;
     const on = (e: Event) => {
-      const refs = ((e as CustomEvent<{ refs?: string[] }>).detail?.refs ?? []).filter(Boolean);
-      setMovedRefs(refs);
-      if (t) clearTimeout(t);
-      t = setTimeout(() => setMovedRefs(null), 4000);
+      for (const id of (e as CustomEvent<{ ids?: number[] }>).detail?.ids ?? []) {
+        if (keptLast.current.has(id)) continue;
+        const o = ordersForKeep.current.find((x) => x.id === id);
+        keptLast.current.set(id, { ms: o ? lastCallMs(o) : 0, fresh: !!o && attemptsOf(o.call_attempts, (o.call_attempt_times ?? []).filter(Boolean)) === 0 });
+      }
     };
     window.addEventListener("lr-noanswer", on);
-    return () => { window.removeEventListener("lr-noanswer", on); if (t) clearTimeout(t); };
+    return () => window.removeEventListener("lr-noanswer", on);
   }, []);
-  const toCalledToday = () => document.getElementById("called-today")?.scrollIntoView({ behavior: "smooth", block: "start" });
   const [notice, setNotice] = useState(""); // an action's warning (e.g. the Romanian e-mail did not go out) must outlive the card that raised it
   const [showCreate, setShowCreate] = useState(false);
   const [query, setQuery] = useState(initialQuery);
@@ -289,10 +291,17 @@ export function OrdersBoard({
   const tabOrders = real.filter((o) => inTab(o, tab));
   // "За обаждане" (owner 08.12.2026, lib/call-plan.ts): one call a day, 3 in all. FINAL order (owner, for everybody): new (NEWEST on
   // top), 🔴 missed (+ ⚠ 3/3 decide right after), 🟡 call today, ⏳ called today (next one another day). "3+ дни" stay red in place.
-  const planOf = (o: AdminOrder) => callPlan(o.call_attempts ?? 0, o.created_at, (o.call_attempt_times ?? []).filter(Boolean), now, o.last_attempt_at);
-  const bySchedule = (a: AdminOrder, b: AdminOrder) => compareCalls({ plan: planOf(a), createdMs: Date.parse(a.created_at) }, { plan: planOf(b), createdMs: Date.parse(b.created_at) });
-  const callSection = (c: CallColor) => tabOrders.filter((o) => planOf(o).color === c).sort(bySchedule);
-  const callRed = callSection("red"), callYellow = callSection("yellow"), callDecide = callSection("decide"), fresh = callSection("new"), callGrey = callSection("grey");
+  // "За обаждане" (owner 09.12.2026, "опрости"): two lists, nothing moves between sections any more -
+  //   Нови (never called), the newest on top; then "Не вдига", the longest-ago call first.
+  ordersForKeep.current = tabOrders;
+  const pressesOf = (o: AdminOrder) => attemptsOf(o.call_attempts, (o.call_attempt_times ?? []).filter(Boolean));
+  const placeMs = (o: AdminOrder) => keptLast.current.get(o.id)?.ms ?? lastCallMs(o);
+  // a new order pressed on this screen stays among the new ones too (until the page is reloaded)
+  const isFresh = (o: AdminOrder) => keptLast.current.get(o.id)?.fresh ?? pressesOf(o) === 0;
+  const byNewest = (a: AdminOrder, b: AdminOrder) => Date.parse(b.created_at) - Date.parse(a.created_at);
+  const byOldestCall = (a: AdminOrder, b: AdminOrder) => placeMs(a) - placeMs(b) || Date.parse(a.created_at) - Date.parse(b.created_at);
+  const fresh = tabOrders.filter(isFresh).sort(byNewest);
+  const noAnswered = tabOrders.filter((o) => !isFresh(o)).sort(byOldestCall);
 
   // Search overrides the tab view — a flat, all-status result list over EVERY loaded order (lib/orders.ts getOrders, up to 1000),
   // never the already-filtered `real`: a search must never be silently narrowed by whatever market / payment / "С отметка от
@@ -403,7 +412,7 @@ export function OrdersBoard({
       {/* Call-window timer — always visible; guidance only, no penalty */}
       <div className="max-w-5xl mx-auto px-4 sm:px-6 pt-4">
         {role === "fulfillment" && <div style={{ marginBottom: 10 }}><StaffTasks line={{ name: staffGroup === "womens_jewelry" ? "Деивид" : "Коко", dupCount: dupCustomers, pickupUrgent, onOpenTab: (v) => { setQuery(""); setView(v as View); } }} /></div>}
-        <CallInstructions open={role !== "fulfillment"} lateCount={salesOrders.filter((o) => inTab(o, "new") && !o.staff_part?.viewOnly && planOf(o).red).length} />
+        <CallInstructions open={role !== "fulfillment"} lateCount={salesOrders.filter((o) => inTab(o, "new") && !o.staff_part?.viewOnly && now - Date.parse(o.created_at) > 3 * 86_400_000).length} />
         <div style={{ marginTop: 6, textAlign: "right" }}><LiveRefresh /></div>
       </div>
 
@@ -533,42 +542,14 @@ export function OrdersBoard({
                     Стари за обаждане (преди авто-потвърждението): <b style={{ color: "#fff" }}>{oldToCall}</b>
                   </div>
                 )}
-                {callGrey.length > 0 && (
-                  <button type="button" data-testid="called-today-link" onClick={toCalledToday}
-                    style={{ alignSelf: "flex-start", background: "rgba(255,255,255,0.06)", border: "0.5px solid rgba(255,255,255,0.25)", color: "rgba(255,255,255,0.85)", borderRadius: 20, padding: "5px 12px", fontSize: 12.5, cursor: "pointer" }}>
-                    ⏳ Звъннато днес · следващо утре: <b style={{ color: "#fff" }}>{callGrey.length}</b> ↓ най-долу
-                  </button>
-                )}
                 <SectionHeader label={`Нови · за първо обаждане (${fresh.length})`} />
                 {fresh.length === 0
                   ? <Empty text="Няма нови поръчки за първо обаждане." />
-                  : groupByCustomer(fresh, bySchedule).map(renderGroup)}
-                {callRed.length > 0 && (
+                  : groupByCustomer(fresh, byNewest).map(renderGroup)}
+                {noAnswered.length > 0 && (
                   <>
-                    <SectionHeader label={`🔴 Пропуснати обаждания (${callRed.length})`} color="#F09595" />
-                    {groupByCustomer(callRed, bySchedule).map(renderGroup)}
-                  </>
-                )}
-                {callDecide.length > 0 && (
-                  <>
-                    <SectionHeader label={`⚠ 3/3 опита · реши: Отказва или звънни пак (${callDecide.length})`} color="#F5C27A" />
-                    {groupByCustomer(callDecide, bySchedule).map(renderGroup)}
-                  </>
-                )}
-                {callYellow.length > 0 && (
-                  <>
-                    <SectionHeader label={`🟡 Звънни днес (${callYellow.length})`} color="#FAC775" />
-                    {groupByCustomer(callYellow, bySchedule).map(renderGroup)}
-                  </>
-                )}
-                {callGrey.length > 0 && (
-                  <>
-                    {/* a clear title (owner 09.12.2026): the cards land here after „Не вдига“; open, never folded */}
-                    <div id="called-today" data-testid="called-today" style={{ scrollMarginTop: 80, marginTop: 10, padding: "9px 14px", borderRadius: 10, background: "rgba(255,255,255,0.06)", border: "0.5px solid rgba(255,255,255,0.22)", color: "#fff", fontSize: 14, fontWeight: 600 }}>
-                      ⏳ Звъннато днес · следващо обаждане утре <span style={{ marginLeft: 6, background: "rgba(255,255,255,0.14)", borderRadius: 20, padding: "1px 9px", fontSize: 12.5 }}>{callGrey.length}</span>
-                      <span style={{ display: "block", fontWeight: 400, fontSize: 12, color: "rgba(255,255,255,0.55)", marginTop: 2 }}>Тук отиват поръчките след „Не вдига“. Утре се връщат горе в „Звънни днес“.</span>
-                    </div>
-                    {groupByCustomer(callGrey, bySchedule).map(renderGroup)}
+                    <SectionHeader label={`Не вдига · най-отдавна звънените първи (${noAnswered.length})`} color="#FAC775" />
+                    {groupByCustomer(noAnswered, byOldestCall).map(renderGroup)}
                   </>
                 )}
                 {/* abandoned carts to call, at the very bottom (owner 02.12.2026; also under "Още ▾ → Изоставени колички") */}
@@ -625,16 +606,6 @@ export function OrdersBoard({
         )}
       </main>
 
-      {movedRefs && (() => {
-        const inGrey = callGrey.filter((o) => movedRefs.includes(String(o.order_ref ?? o.id))).length;
-        const n = callGrey.length + Math.max(0, movedRefs.length - inGrey);   // the page refresh may not have moved it yet
-        return (
-          <div role="status" data-testid="noanswer-toast" style={{ position: "fixed", left: "50%", transform: "translateX(-50%)", bottom: 22, zIndex: 60, display: "flex", alignItems: "center", gap: 12, background: "#1d2440", border: "1px solid rgba(255,255,255,0.3)", color: "#fff", borderRadius: 999, padding: "10px 16px", fontSize: 14, boxShadow: "0 10px 30px rgba(0,0,0,0.5)", maxWidth: "calc(100vw - 24px)" }}>
-            <span>✓ {movedRefs.length === 1 ? movedRefs[0] : `${movedRefs.length} поръчки`}: преместена в „Звъннато днес · утре“ ({n})</span>
-            <button type="button" onClick={() => { toCalledToday(); setMovedRefs(null); }} style={{ background: "#fff", color: "#0a0e1f", border: "none", borderRadius: 999, padding: "4px 12px", fontSize: 13, fontWeight: 700, cursor: "pointer", whiteSpace: "nowrap" }}>Виж ↓</button>
-          </div>
-        );
-      })()}
       {showCreate && <CreateOrderForm onClose={() => setShowCreate(false)} onlyNewCollection={staffGroup === "womens_jewelry"} staff={role === "fulfillment"} />}
     </>
     </BoardMovesContext.Provider>
@@ -686,17 +657,16 @@ function CallInstructions({ lateCount, open = true }: { lateCount: number; open?
     <details open={open} data-testid="call-instructions" style={{ background: "rgba(250,199,117,0.07)", border: "1px solid rgba(250,199,117,0.45)", borderRadius: 12, padding: "10px 16px" }}>
       <summary style={{ cursor: "pointer", color: "#FAC775", fontSize: 13, fontWeight: 700, letterSpacing: "0.06em" }}>
         КАК ПОТВЪРЖДАВАМЕ ПОРЪЧКИ
-        {lateCount > 0 && <span style={{ marginLeft: 10, background: "#A32D2D", color: "#fff", borderRadius: 20, padding: "2px 9px", fontSize: 11.5, letterSpacing: 0 }}>🔴 {lateCount} {lateCount === 1 ? "закъсняла" : "закъснели"}</span>}
+        {lateCount > 0 && <span style={{ marginLeft: 10, background: "#A32D2D", color: "#fff", borderRadius: 20, padding: "2px 9px", fontSize: 11.5, letterSpacing: 0 }}>{lateCount} × 3+ дни</span>}
       </summary>
       <ol style={{ margin: "8px 0 2px", paddingLeft: 20, fontSize: 13, lineHeight: 1.5 }}>
-        <li style={step}>Звъниш още в деня, в който е дошла поръчката (09:00–19:00; поръчка след 19:00 или в неделя → на следващия работен ден).</li>
-        <li style={step}>Не вдига → ЗАДЪЛЖИТЕЛНО натискаш „Не вдига“. Това е опит 1/3.</li>
-        <li style={step}>На следващия ден звъниш пак (опит 2/3), на по-следващия — последен опит (3/3). По един опит на ден; в неделя не се звъни.</li>
-        <li style={step}>След 3/3: решаваш — „Отказана“ (само на ръка) или звъниш пак.</li>
+        <li style={step}>Звъниш на новите поръчки още в деня, в който са дошли.</li>
+        <li style={step}>Вдигне и потвърди → „Потвърди“.</li>
+        <li style={step}>Не вдига → натискаш „Не вдига“. Всеки път, по всяко време: броят се увеличава и се записва часът. Поръчката си остава тук.</li>
+        <li style={step}>Откаже → „Отказана“.</li>
       </ol>
-      <div style={{ fontSize: 13, color: "#C0DD97", margin: "4px 0 2px" }}>Вдигне и потвърди → натискаш „Потвърди“.</div>
       <div style={{ fontSize: 11.5, color: "rgba(255,255,255,0.45)", marginTop: 6 }}>
-        🔴 червено = пропуснато обаждане · 🟡 жълто = звънни днес · ⏳ сиво = звъннато днес, следващото е утре. „Не вдига“ се брои само веднъж на ден.
+        Горе са новите (най-новите първи), под тях тези с „Не вдига“: най-отдавна звънените първи. Червено „3+ дни“ = чака потвърждение повече от 3 дни.
       </div>
     </details>
   );
