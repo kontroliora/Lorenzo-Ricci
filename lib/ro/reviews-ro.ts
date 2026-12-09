@@ -37,7 +37,6 @@ export const RO_REVIEWS: Record<string, RoReviewText> = {
   "r-161": { author: "Plamen Y.", body: "Trei luni zilnic. Complimente chiar și de la oameni cărora nu le plac ceasurile." },
   "r-162": { author: "Svetoslav V.", body: "Exact ca în poze, poate puțin mai greu. O surpriză plăcută." },
   // polar-frost
-  "r-25": { author: "Atila S.", title: "Rezistă la apă", body: "Este rezistent la apă. Am fost toată vara la mare cu el și nu am avut probleme. Este făcut din materiale de înaltă calitate, nu ca gunoaiele chinezești din aliaj." },
   "r-26": { author: "Boris N.", body: "Albastrul este culoarea mea preferată, de aceea l-am cumpărat pe cel albastru. Nu-l scot de la mână. Deocamdată sunt mulțumit." },
   "r-29": { author: "Gerhard Ts.", body: "Ceas foarte frumos, sticla este excelentă. L-am purtat la plajă și în piscină fără nicio problemă." },
   "r-31": { author: "Kiril D.", body: "L-am cumpărat după ce am văzut poze și nu regret. Pe viu arată mult mai frumos decât în poze." },

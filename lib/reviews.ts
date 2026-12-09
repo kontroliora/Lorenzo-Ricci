@@ -234,16 +234,6 @@ export const reviews: Review[] = [
 
   // ─── POLAR FROST ────────────────────────────────────────────────────────────
   {
-    id: "r-25",
-    productSlug: "polar-frost",
-    author: "Атила С.",
-    rating: 5,
-    title: "Издържа на вода",
-    body: "Воден е. Цяло лято бях на море с него и нямах проблеми. Изработен е от висококачествени материали, а не като китайските боклуци от сплав.",
-    imageUrl: "/reviews/polar-frost-АтилаСемн.webp",
-    date: "2026-05-17",
-  },
-  {
     id: "r-26",
     productSlug: "polar-frost",
     author: "Борис Н.",

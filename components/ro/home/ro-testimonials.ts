@@ -13,7 +13,7 @@ export type RoTestimonial = { review: Review; productLabel?: string };
 const LIMIT = 7; // same number of cards as the Bulgarian carousel
 
 // Shown first, in this order, when they have a Romanian text: the real counterparts of the Bulgarian home carousel.
-const CURATED_IDS = ["r-15", "r-25", "r-26", "r-110", "r-151", "r-2"];
+const CURATED_IDS = ["r-15", "r-26", "r-110", "r-151", "r-2"];
 
 // Jewellery names stay Bulgarian in the catalogue (names are not part of the Romanian overlay), so the label is written here.
 const JEWELLERY_LABEL: Record<string, string> = {
