@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 
 export const metadata: Metadata = {
   title: "Политика за Връщане и Замяна",
-  description: "14 дни законно право на отказ за всички продукти · Удължена 30-дневна замяна за продукти на редовна цена.",
+  description: "Връщане или замяна до 30 дни за продукти, закупени на редовна цена. Промоционалните продукти не подлежат на връщане или замяна.",
 };
 
 export default function ReturnsPage() {
@@ -15,25 +15,14 @@ export default function ReturnsPage() {
       </div>
 
       <div className="max-w-3xl mx-auto px-5 sm:px-8 mt-12">
-        <PolicySection title="Законно право на отказ - 14 дни">
+        <PolicySection title="Връщане и замяна - 30 дни">
           <p>
-            Съгласно европейското законодателство (Директива 2011/83/ЕС) имате право да се откажете от поръчката си{" "}
-            <strong className="text-charcoal font-normal">в рамките на 14 дни</strong> от получаването, без да посочвате причина.
+            Право на връщане или замяна в срок{" "}
+            <strong className="text-charcoal font-normal">до 30 дни от получаване на пратката</strong> важи единствено за продукти, които не са били на промоционална/намалена цена към момента на поръчката.
           </p>
           <p className="mt-3">
-            Това право важи за <strong className="text-charcoal font-normal">всички продукти</strong> - включително закупените на намаление или промоция. Достатъчно е да ни уведомите на{" "}
-            <a href="mailto:info@lorenzo-ricci.com" className="text-navy hover:underline">info@lorenzo-ricci.com</a>. Възстановяваме заплатената сума, включително стандартната доставка, до 14 дни след като получим върнатия продукт.
-          </p>
-        </PolicySection>
-
-        <PolicySection title="Удължена замяна - 30 дни (за продукти на редовна цена)">
-          <p>
-            Освен законното ви право, предлагаме доброволна{" "}
-            <strong className="text-charcoal font-normal">удължена 30-дневна политика за замяна</strong> на продукти, закупени на редовна цена - за да имате повече време за спокоен избор.
-          </p>
-          <p className="mt-3">
-            За продукти на намаление или промоция се прилага стандартното{" "}
-            <strong className="text-charcoal font-normal">14-дневно законно право на отказ</strong> (описано по-горе).
+            Продукти, закупени на промоция (вкл. оферти тип 1+1, Black Friday и други намаления),{" "}
+            <strong className="text-charcoal font-normal">не подлежат на връщане или замяна</strong>.
           </p>
         </PolicySection>
 
@@ -48,12 +37,16 @@ export default function ReturnsPage() {
         </PolicySection>
 
         <PolicySection title="Условия">
-          <p className="mb-3">Условията важат за всички връщания и замени:</p>
-          <ul className="list-disc list-inside flex flex-col gap-2">
-            <li>Продуктът трябва да е неносен и неизползван</li>
-            <li>С оригиналните етикети и опаковка</li>
-            <li>При бижута и часовници - без следи от носене</li>
-          </ul>
+          <p>
+            Артикулите за връщане трябва да са в ново, неизползвано състояние, с оригиналната опаковка, всички придружаващи аксесоари и касова бележка/фактура.
+          </p>
+        </PolicySection>
+
+        <PolicySection title="Възстановяване на суми">
+          <p>
+            Възстановяването на суми се извършва{" "}
+            <strong className="text-charcoal font-normal">единствено по банков път</strong>.
+          </p>
         </PolicySection>
 
         <PolicySection title="Повреден при транспорт">

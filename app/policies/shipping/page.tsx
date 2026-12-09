@@ -42,11 +42,9 @@ export default function ShippingPage() {
 
         <PolicySection title="Връщане и замяна">
           <p>
-            Имате законно право на отказ в рамките на <strong className="text-charcoal font-normal">14 дни</strong> от получаването - за <strong className="text-charcoal font-normal">всички продукти</strong>, включително закупените на намаление или промоция.
+            Право на връщане или замяна в срок <strong className="text-charcoal font-normal">до 30 дни от получаване на пратката</strong> важи единствено за продукти, които не са били на промоционална/намалена цена към момента на поръчката. Продукти, закупени на промоция (вкл. оферти тип 1+1, Black Friday и други намаления), <strong className="text-charcoal font-normal">не подлежат на връщане или замяна</strong>.
             <br /><br />
-            Доброволната ни <strong className="text-charcoal font-normal">удължена 30-дневна замяна</strong> важи само за продукти, закупени на <strong className="text-charcoal font-normal">редовна цена</strong>. Продуктите на намаление или промоция <strong className="text-charcoal font-normal">не подлежат на 30-дневната замяна</strong> - за тях остава 14-дневното законно право на отказ, описано по-горе.
-            <br /><br />
-            Върнатият продукт трябва да е в <strong className="text-charcoal font-normal">състоянието, в което е получен</strong> - неизползван, с пълната оригинална опаковка, всички аксесоари и <strong className="text-charcoal font-normal">сертификата за автентичност</strong>. При законния 14-дневен отказ имате право да разгледате продукта, но ако е използван извън необходимото за проверка или върнат непълен, стойността на възстановяването може да бъде намалена съответно.
+            Артикулите за връщане трябва да са в ново, неизползвано състояние, с оригиналната опаковка, всички придружаващи аксесоари и касова бележка/фактура. Възстановяването на суми се извършва <strong className="text-charcoal font-normal">единствено по банков път</strong>.
             <br /><br />
             Пълни условия:{" "}
             <a href="/policies/returns" className="text-navy hover:underline">Политика за връщане и замяна</a>.
