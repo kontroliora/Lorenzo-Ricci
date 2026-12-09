@@ -140,6 +140,7 @@ export function GroupedOrderCard({
       try {
         const e = await markNoAnswerOrders(ids);
         if (e === NO_ANSWER_TODAY_TEXT || e === null) setGroupPressed(true);
+        if (e === null) window.dispatchEvent(new CustomEvent("lr-noanswer", { detail: { refs: orders.map((o) => String(o.order_ref ?? o.id)) } })); /* the board: 4 s "Преместена в „Звъннато днес · утре“" (owner 09.12.2026) */
         else if (typeof e === "string" && e) { setError(e); onNotice?.(e); }
         else setError("Не се записа (панелът е стара версия). Презареди страницата и натисни пак.");
       } catch (err) { setError(err instanceof Error ? `Не се записа: ${err.message}` : "Не се записа. Опитай пак."); }
