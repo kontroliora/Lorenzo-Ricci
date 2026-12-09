@@ -141,6 +141,9 @@ t("search (owner 07.12.2026): numbers / codes / e-mail EXACT, names similar in b
   assert.deepEqual(hits("105123"), []);
   assert.deepEqual(hits("+359 899 123 977"), ["LR-9TZRX77T"]);
   assert.deepEqual(hits("977"), []);                                // 3 digits are not a phone
+  // owner 09.12.2026: a phone narrows while it is typed (from 4 digits), and a number copied with invisible marks still works
+  for (const q of ["0899", "089912", "0899123", "0899 123 9", "+359899", "‪+359 899 123 977‬", "0899\u00a0123\u00a0977"]) assert.deepEqual(hits(q), ["LR-9TZRX77T"], q);
+  assert.deepEqual(hits("0877"), ["LR-9TZRX77Q"]); assert.deepEqual(hits("088"), []);
   assert.deepEqual(hits("vasil@abv.bg"), ["LR-9TZRX77T"]);
   assert.deepEqual(hits("vasil@abv"), []);
   for (const q of ["Васил", "Vasil", "Wasil", "Vassil", "васил"]) assert.deepEqual(hits(q), ["LR-9TZRX77T", "LR-9TZRX77Q"], q);

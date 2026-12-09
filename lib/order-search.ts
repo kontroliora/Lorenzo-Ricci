@@ -46,8 +46,11 @@ export function nameSkeleton(s: string): string {
 }
 
 export type SearchKind = "exact" | "email" | "text";
+/** Invisible marks a number copied from WhatsApp / the phone's contacts carries (‪+359 87…‬, zero-width, no-break space) - removed. */
+export const cleanQuery = (raw: string): string => String(raw ?? "").replace(/[\u200B-\u200F\u202A-\u202E\u2060-\u2069\uFEFF]/g, "").replace(/\u00A0/g, " ").trim();
+
 export function searchKind(rawQuery: string): SearchKind {
-  const q = rawQuery.trim();
+  const q = cleanQuery(rawQuery);
   if (q.includes("@")) return "email";
   if (/\d/.test(q) || /^lr(ro)?[-\s]/i.test(q)) return "exact";   // a digit, or starts like an order number ("LR-J", "LRRO-")
   return "text";
@@ -64,7 +67,7 @@ function sameRef(ref: string, qa: string): boolean {
 }
 
 export function orderMatches(o: AdminOrder, rawQuery: string): boolean {
-  const q = rawQuery.trim().toLowerCase();
+  const q = cleanQuery(rawQuery).toLowerCase();
   if (!q) return false;
   const kind = searchKind(q);
 
@@ -76,10 +79,13 @@ export function orderMatches(o: AdminOrder, rawQuery: string): boolean {
     const waybills = [o.tracking_number, ...(o.shipments ?? []).flatMap((p) => [p.tracking_number, p.econt_shipment_number])];
     // tracking: the whole number, or its start once 8+ characters are typed (Econt numbers are 13 digits)
     if (qa && waybills.some((w) => { const a = w ? alnum(String(w)) : ""; return !!a && (a === qa || (qa.length >= 8 && a.startsWith(qa))); })) return true;
-    // phone: only a query made of digits (+ spaces, +, -, brackets, dots) - never the digits picked out of an order number
-    if (/^[\d\s+()./-]+$/.test(q)) {
+    // phone: only a query without letters (digits, spaces, + - ( ) . /) - never the digits picked out of an order number.
+    // owner 09.12.2026 ("0877763235 не излиза"): from its START while typing (4+ digits: 0877 -> 0877763 -> the whole number),
+    // the whole number in any format, or its last 6+ digits.
+    if (!/[a-zа-я]/i.test(q)) {
       const pc = phoneCore(o.phone ?? ""), qc = phoneCore(q);
-      if (pc && qc && (pc === qc || (qc.length >= 6 && pc.endsWith(qc)))) return true;
+      const typed = q.replace(/\D/g, "").length;
+      if (pc && qc && (pc === qc || (typed >= 4 && pc.startsWith(qc)) || (qc.length >= 6 && pc.endsWith(qc)))) return true;
     }
     return false;
   }
