@@ -12,7 +12,7 @@ import { SendersPanel } from "./SendersPanel";
 import { AbandonedCartsView } from "./AbandonedCarts";
 import { cartSection, type AbandonedCart } from "@/lib/abandoned-carts";
 import type { StuckSummary } from "@/lib/checkout-events";
-import { ShipBlock, CartsBlock, type ShipBlockData } from "./ShipBlock";
+import { ShipBlock, type ShipBlockData } from "./ShipBlock";
 import { StaffTasks } from "@/components/admin/StaffTasks";
 import { PickupPanel, pickupRowsOf, pickupCount } from "./PickupPanel";
 import { FiltersButton, StatusBar, ActiveChips, FilteredEmpty, activeChips, NO_FILTERS, parseBoardQuery, writeBoardQuery, type BoardFilters, type Tab, type View, type StatusItem } from "./FiltersButton";
@@ -553,7 +553,7 @@ export function OrdersBoard({
                   </>
                 )}
                 {/* abandoned carts to call, at the very bottom (owner 02.12.2026; also under "Още ▾ → Изоставени колички") */}
-                {market !== "ro" && ship.length > 0 && role !== "fulfillment" && <CartsBlock blocks={ship} />}
+                {/* abandoned carts: only in their own tab „Изоставени колички“, for everybody (owner 09.12.2026, was still here for the owner) */}
               </>
             ) : tab === "confirmed" ? (
               <>
