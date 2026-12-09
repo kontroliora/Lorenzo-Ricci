@@ -371,7 +371,7 @@ export function OrdersBoard({
 
   const card = (o: AdminOrder) => o.light ? (
     <div key={o.id} style={{ border: "0.5px solid rgba(255,255,255,0.12)", borderRadius: 12, padding: "14px 18px", color: "rgba(255,255,255,0.55)", fontSize: 13 }}>
-      {o.name ?? "—"} · {o.order_ref ?? `#${o.id}`} · {loadingFull ? "зарежда се…" : "не се зареди – обнови страницата"}
+      {o.name ?? "—"} · {o.order_ref ?? `#${o.id}`} · {loadingFull || !asked.current.has(o.id) ? "зарежда се…" : "не се зареди – обнови страницата"}
     </div>
   ) : (
     <OrderCard key={o.id} order={o} history={o.phone ? histories[o.phone] : undefined} log={log[o.id]} now={now} onNotice={setNotice} stripeKey={stripeKey} dup={dup.byId.get(o.id)} onFocusOrder={setQuery} labelsMode={labelsMode} risk={riskOf(o)} role={role} staffGroup={staffGroup} extConfigured={extConfigured} siblings={siblingsOf(o)} autoStartMs={autoStartMs} />
