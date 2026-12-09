@@ -3,6 +3,8 @@
 //     Ден 0: опит 1 · Ден 1: опит 2 · Ден 2: опит 3 (последен).
 //   Работни часове 09:00–19:00, неделя без обаждания (графикът се мести с ден). Поръчка след 19:00 (или в неделя) → ден 0 е
 //   следващият работен ден.
+// 09.12.2026 (owner, "опрости"): the BOARD no longer uses these colours / sections or the daily limit (lib/no-answer.ts): За обаждане =
+// Нови (newest first) + "Не вдига" (oldest call first), every press counts, no "/3". The plan below still feeds the task list / notifications.
 //   След 3-тия опит: НЯМА автоматичен отказ - етикет "3/3 опита · реши: Отказва или звънни пак"; отказът е само на ръка.
 // Цветът на картата:
 //   grey   - звъннато днес („Не вдига“ днес), следващото е утре (или в понеделник)
@@ -105,7 +107,7 @@ export function callPlan(attempts: number, createdAt: string, times: string[], n
   const base = { attempts: n, calledToday };
 
   if (n >= CALL_MAX_ATTEMPTS) {
-    return { ...base, color: "decide", nextAttempt: null, dueDay: null, label: `${n}/${CALL_MAX_ATTEMPTS} опита · реши: Отказва или звънни пак`, red: false, refuse: true };
+    return { ...base, color: "decide", nextAttempt: null, dueDay: null, label: `Не вдига (${n}) · реши: Отказва или звънни пак`, red: false, refuse: true };
   }
   const next = n + 1;
   let due: string;
@@ -117,7 +119,7 @@ export function callPlan(attempts: number, createdAt: string, times: string[], n
   }
   // ONE counter everywhere (owner 08.12.2026): "(n/3)" = the attempts MADE (from the history), the same number as "Не вдига (n/3)".
   // The number of the next attempt is never shown; the last one is called "последен опит".
-  const done = `(${n}/${CALL_MAX_ATTEMPTS})`;
+  const done = `(${n})`;   // owner 09.12.2026: no "/3" anywhere
   const lastOne = next === CALL_MAX_ATTEMPTS;
   if (due < today) return { ...base, color: "red", nextAttempt: next, dueDay: due, label: `Пропуснато обаждане ${sinceText(due, today)} ${done}${lastOne ? " · последен опит" : ""}`, red: true, refuse: false };
   if (n === 0) {

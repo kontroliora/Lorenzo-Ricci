@@ -53,20 +53,19 @@ function db(row) {
   assert.equal([a, b].filter((x) => x.counted).length, 1, "double click with the same shown count: one attempt");
   assert.equal(row.call_attempts, 1); assert.equal(row.call_attempt_times.length, 1); assert.equal(row.call_state, "no_answer");
   assert.equal(a.attempts ?? b.attempts, 1, "the first press reports attempt 1 (the confirm e-mail goes only then)");
-  // owner 08.12.2026: ONE "Не вдига" a Sofia day, checked on the server whatever the screen showed
+  // owner 09.12.2026: no daily limit - every press counts, the same day too (only a double click is one press)
   const again = await noAnswerOnce(sb, 2, 1, t0 + 3 * 3_600_000);
-  assert.deepEqual([again.counted, again.reason], [false, "today"], "a second press the same day is refused");
-  assert.equal(row.call_attempts, 1, "and not counted");
-  assert.equal((await noAnswerOnce(sb, 2, null, t0 + 5 * 3_600_000)).reason, "today", "an old screen (no count) too");
-  const t1 = Date.parse("2026-12-07T22:00:00Z");   // 00:00 Sofia, the next day
-  const next = await noAnswerOnce(sb, 2, 1, t1);
-  assert.deepEqual([next.counted, next.attempts], [true, 2], "the next Sofia day counts");
-  assert.equal(row.call_attempt_times.length, 2);
+  assert.deepEqual([again.counted, again.attempts], [true, 2], "a second press the same day counts");
+  assert.equal(row.call_attempts, 2);
+  const third = await noAnswerOnce(sb, 2, 2, t0 + 3 * 3_600_000 + 60_000);
+  assert.deepEqual([third.counted, third.attempts], [true, 3], "a minute later: counts again");
+  assert.equal(row.call_attempt_times.length, 3);
   // an old screen (no count): a press within NO_ANSWER_DOUBLE_MS is the same press
-  assert.equal((await noAnswerOnce(sb, 2, null, t1 + NO_ANSWER_DOUBLE_MS - 1)).counted, false);
-  assert.equal((await noAnswerOnce(sb, 2, null, t1 + 2 * 86_400_000)).counted, true, "two days later: attempt 3");
-  assert.equal(row.call_attempts, 3);
-  console.log("  Не вдига ×2 → един опит; второ натискане същия ден → отказано и не се брои; на другия ден → брои се");
+  const t1 = t0 + 4 * 3_600_000;
+  assert.equal((await noAnswerOnce(sb, 2, null, t1)).counted, true);
+  assert.equal((await noAnswerOnce(sb, 2, null, t1 + NO_ANSWER_DOUBLE_MS - 1)).counted, false, "double click of an old screen");
+  assert.equal(row.call_attempts, 4); assert.equal(row.status, "new", "the status never changes");
+  console.log("  Не вдига ×2 (двоен клик) → един опит; всяко следващо натискане, и същия ден → +1; статусът остава „нова“");
 }
 
 // ── one counter (owner 08.12.2026): the history of presses wins over a stale call_attempts; the answer is never silent ──
@@ -76,9 +75,9 @@ function db(row) {
   const r = await noAnswerOnce(sb, 3, 1, Date.parse("2026-12-08T09:40:00Z"));
   assert.deepEqual([r.counted, r.attempts], [true, 2], "counted from the history: attempt 2, not 1");
   assert.equal(row.call_attempts, 2); assert.equal(row.call_attempt_times.length, 2);
-  const again = await noAnswerOnce(sb, 3, 1, Date.parse("2026-12-08T09:41:00Z"));
-  assert.deepEqual([again.counted, again.reason, again.attempts], [false, "today", 2], "a stale screen the same day: 'today', with the real count");
-  console.log("  един брояч: от историята на натисканията; стар екран същия ден → „Следващ опит утре“, не мълчи");
+  const stale = await noAnswerOnce(sb, 3, 1, Date.parse("2026-12-08T09:41:00Z"));
+  assert.deepEqual([stale.counted, stale.reason, stale.attempts], [false, "same-press", 2], "a stale screen (shows 1, it is 2): the same press, real count back");
+  console.log("  един брояч: от историята на натисканията; стар екран → същото натискане, връща истинския брой");
 }
 
 // ── the self-confirm link: signed, not guessable, expires, test flag ──

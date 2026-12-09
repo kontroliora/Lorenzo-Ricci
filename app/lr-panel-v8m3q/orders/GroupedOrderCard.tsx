@@ -3,7 +3,7 @@ import { EmailLink, NoObf } from "./EmailLink";
 import { useState, useTransition } from "react";
 import { RiskBadge, RiskPanel, riskCardStyle } from "./RiskUi";
 import { AutoConfirmBadge } from "./AutoConfirmUi";
-import { callPlan, compareCalls, type CallPlan } from "@/lib/call-plan";
+import { callPlan, compareCalls, attemptsOf, type CallPlan } from "@/lib/call-plan";
 import { NO_ANSWER_TODAY_TEXT } from "@/lib/no-answer";
 import { CALL_TONE } from "./call-tone";
 import { DEFAULT_AUTO_CONFIRM_START } from "@/lib/auto-confirm-rules";
@@ -126,21 +126,30 @@ export function GroupedOrderCard({
     .map((o) => ({ plan: callPlan(o.call_attempts ?? 0, o.created_at, (o.call_attempt_times ?? []).filter(Boolean), nowMs, o.last_attempt_at), createdMs: Date.parse(o.created_at) }))
     .sort(compareCalls);
   const top = plans[0]?.plan ?? null;
-  const late = top?.color === "red";
-  const tone = top && top.color !== "grey" ? CALL_TONE[top.color] : null;   // card: "звъннато днес" = a normal card (owner 08.12.2026)
-  const labelTone = top ? CALL_TONE[top.color] : null;
+  // owner 09.12.2026: "Не вдига (N) · последно 14:32" for the group (the highest count of its orders), no "/3", no schedule colours;
+  // "3+ дни" red, never called = green frame, else a normal card
+  const [localPresses, setLocalPresses] = useState<string[]>([]);
+  const newOnes = orders.filter((o) => o.status === "new");
+  const groupN = Math.max(0, ...newOnes.map((o) => attemptsOf(o.call_attempts, (o.call_attempt_times ?? []).filter(Boolean)))) + localPresses.length;
+  const lastMs = Math.max(0, ...newOnes.flatMap((o) => [...(o.call_attempt_times ?? []), o.last_attempt_at].filter(Boolean).map((t) => Date.parse(String(t)) || 0)), ...localPresses.map((t) => Date.parse(t)));
+  const lastText = lastMs ? new Date(lastMs).toLocaleString("bg-BG", { timeZone: "Europe/Sofia", ...(new Date(lastMs).toDateString() === new Date(nowMs).toDateString() ? {} : { day: "2-digit", month: "2-digit" }), hour: "2-digit", minute: "2-digit" }) : "";
+  const old3 = newOnes.some((o) => nowMs - Date.parse(o.created_at) > 3 * 86_400_000);
+  const late = old3;
+  const tone = top ? (old3 ? CALL_TONE.red : groupN === 0 ? CALL_TONE.new : null) : null;
   const [riskOpen, setRiskOpen] = useState(false);
   // one "Не вдига" a day: the group button waits when every order of it got one today (the server checks each order too)
-  const allCalledToday = groupPressed || (plans.length > 0 && plans.every((p) => p.plan.calledToday));
+  void groupPressed;   // no daily limit since 09.12.2026
   // "Записвам…" at once, then "Следващ опит утре" (owner 08.12.2026) - never silent; an error stays in red under the buttons
   const pressNoAnswer = () => {
     if (noAnsBusy) return;
     setNoAnsBusy(true); setError("");
+    window.dispatchEvent(new CustomEvent("lr-noanswer", { detail: { ids } }));   // before the answer: the board keeps the card where it is
     start(async () => {
       try {
         const e = await markNoAnswerOrders(ids);
-        if (e === NO_ANSWER_TODAY_TEXT || e === null) setGroupPressed(true);
-        if (e === null) window.dispatchEvent(new CustomEvent("lr-noanswer", { detail: { refs: orders.map((o) => String(o.order_ref ?? o.id)) } })); /* the board: 4 s "Преместена в „Звъннато днес · утре“" (owner 09.12.2026) */
+        if (e === NO_ANSWER_TODAY_TEXT || e === null) {
+          setGroupPressed(true); setLocalPresses((l) => [...l, new Date().toISOString()]);
+        }
         else if (typeof e === "string" && e) { setError(e); onNotice?.(e); }
         else setError("Не се записа (панелът е стара версия). Презареди страницата и натисни пак.");
       } catch (err) { setError(err instanceof Error ? `Не се записа: ${err.message}` : "Не се записа. Опитай пак."); }
@@ -156,7 +165,8 @@ export function GroupedOrderCard({
             {last.name || "—"}
             {ro && <span title="Поръчки от Румъния" style={{ background: "rgba(0,43,127,0.35)", border: "0.5px solid rgba(255,206,0,0.55)", color: "#FFCE00", fontSize: 10, letterSpacing: "0.12em", padding: "2px 8px", borderRadius: 20, whiteSpace: "nowrap" }}>🇷🇴 RO</span>}
             <span style={{ background: "rgba(93,202,165,0.15)", color: "#5DCAA5", fontSize: 10, letterSpacing: "0.1em", textTransform: "uppercase", padding: "3px 9px", borderRadius: 20, border: "0.5px solid rgba(93,202,165,0.4)" }}>◈ {n} поръчки</span>
-            {top && labelTone && <span data-testid="call-label" data-color={top.color} style={{ background: labelTone.pillBg, border: `0.5px solid ${labelTone.border}`, color: labelTone.text, fontSize: 11.5, fontWeight: 700, padding: "2px 9px", borderRadius: 20 }}>{labelTone.icon} {top.label}</span>}
+            {top && groupN > 0 && <span data-testid="no-answer-badge" style={{ background: "rgba(250,199,117,0.16)", border: "0.5px solid #FAC775", color: "#FAC775", fontSize: 11.5, fontWeight: 600, padding: "2px 9px", borderRadius: 20 }}>Не вдига ({groupN}){lastText ? ` · последно ${lastText}` : ""}</span>}
+            {top && old3 && <span data-testid="old-3-days" style={{ background: "#A32D2D", color: "#fff", fontSize: 11, fontWeight: 800, padding: "2px 8px", borderRadius: 20 }}>3+ дни</span>}
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginTop: 6 }}>
             <span style={{ display: "inline-block", background: histBadge.bg, color: histBadge.fg, fontSize: 11, padding: "3px 9px", borderRadius: 20 }}>{histBadge.text}</span>
@@ -237,9 +247,7 @@ export function GroupedOrderCard({
             </div>
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
               <button disabled={pending} onClick={() => run(() => confirmOrders(ids), "confirmed")} style={primaryBtn}>✓ Потвърждава {n}-те</button>
-              {allCalledToday
-                ? <button disabled title="Днес вече има „Не вдига“" style={{ ...outlineBtn("rgba(255,255,255,0.2)", "rgba(255,255,255,0.45)"), cursor: "not-allowed" }}>Следващ опит утре</button>
-                : <button disabled={pending || noAnsBusy} onClick={pressNoAnswer} style={{ ...outlineBtn("#854F0B", "#FAC775"), opacity: noAnsBusy ? 0.6 : 1 }}>{noAnsBusy ? "Записвам…" : `✆ Не вдига${top ? ` (${top.attempts}/3)` : ""}`}</button>}
+              <button disabled={pending || noAnsBusy} onClick={pressNoAnswer} style={{ ...outlineBtn("#854F0B", "#FAC775"), opacity: noAnsBusy ? 0.6 : 1 }}>{noAnsBusy ? "Записвам…" : `✆ Не вдига (${groupN})`}</button>
               <button onClick={() => setCancelStep("refused")} style={outlineBtn("#A32D2D", "#F09595")}>✕ Отказва</button>
               {/* the existing "Грешен / невалиден номер" cancel (grouped orders are cash on delivery only) */}
               {dial.dialedAt && <button disabled={pending} onClick={() => doCancel("wrong_number", "")} style={outlineBtn("rgba(255,255,255,0.3)", "rgba(255,255,255,0.75)")}>⌀ Грешен номер</button>}
