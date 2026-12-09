@@ -209,7 +209,7 @@ export function OrderCard({
         const err = await markNoAnswer(order.id, seen, plan?.attempts ?? attemptsN);
         if (err === NO_ANSWER_TODAY_TEXT) setTodayLocked(true);
         else if (typeof err === "string" && err) { setError(err); onNotice?.(`${order.order_ref ?? order.id}: ${err}`); }
-        else if (err === null) setPressedAt(at);
+        else if (err === null) { setPressedAt(at); window.dispatchEvent(new CustomEvent("lr-noanswer", { detail: { refs: [String(order.order_ref ?? order.id)] } })); /* the board: 4 s "Преместена в „Звъннато днес · утре“" (owner 09.12.2026) */ }
         else setError("Не се записа (панелът е стара версия). Презареди страницата и натисни пак.");
       } catch (e) {
         setError(e instanceof Error ? `Не се записа: ${e.message}` : "Не се записа. Опитай пак.");

@@ -157,6 +157,20 @@ export function OrdersBoard({
   const [showDead, setShowDead] = useState(false);
   const riskOf = (o: AdminOrder) => (o.phone ? risk[o.phone] : undefined);
   const isBad = (o: AdminOrder) => riskLevel(riskOf(o)) === "bad";
+  // "Не вдига" pressed (owner 09.12.2026: "поръчката изчезва"): 4 s "Преместена в „Звъннато днес · утре“ (N)" + a jump to that section
+  const [movedRefs, setMovedRefs] = useState<string[] | null>(null);
+  useEffect(() => {
+    let t: ReturnType<typeof setTimeout> | undefined;
+    const on = (e: Event) => {
+      const refs = ((e as CustomEvent<{ refs?: string[] }>).detail?.refs ?? []).filter(Boolean);
+      setMovedRefs(refs);
+      if (t) clearTimeout(t);
+      t = setTimeout(() => setMovedRefs(null), 4000);
+    };
+    window.addEventListener("lr-noanswer", on);
+    return () => { window.removeEventListener("lr-noanswer", on); if (t) clearTimeout(t); };
+  }, []);
+  const toCalledToday = () => document.getElementById("called-today")?.scrollIntoView({ behavior: "smooth", block: "start" });
   const [notice, setNotice] = useState(""); // an action's warning (e.g. the Romanian e-mail did not go out) must outlive the card that raised it
   const [showCreate, setShowCreate] = useState(false);
   const [query, setQuery] = useState(initialQuery);
@@ -519,6 +533,12 @@ export function OrdersBoard({
                     Стари за обаждане (преди авто-потвърждението): <b style={{ color: "#fff" }}>{oldToCall}</b>
                   </div>
                 )}
+                {callGrey.length > 0 && (
+                  <button type="button" data-testid="called-today-link" onClick={toCalledToday}
+                    style={{ alignSelf: "flex-start", background: "rgba(255,255,255,0.06)", border: "0.5px solid rgba(255,255,255,0.25)", color: "rgba(255,255,255,0.85)", borderRadius: 20, padding: "5px 12px", fontSize: 12.5, cursor: "pointer" }}>
+                    ⏳ Звъннато днес · следващо утре: <b style={{ color: "#fff" }}>{callGrey.length}</b> ↓ най-долу
+                  </button>
+                )}
                 <SectionHeader label={`Нови · за първо обаждане (${fresh.length})`} />
                 {fresh.length === 0
                   ? <Empty text="Няма нови поръчки за първо обаждане." />
@@ -543,7 +563,11 @@ export function OrdersBoard({
                 )}
                 {callGrey.length > 0 && (
                   <>
-                    <SectionHeader label={`⏳ Звъннато днес · следващо обаждане утре (${callGrey.length})`} />
+                    {/* a clear title (owner 09.12.2026): the cards land here after „Не вдига“; open, never folded */}
+                    <div id="called-today" data-testid="called-today" style={{ scrollMarginTop: 80, marginTop: 10, padding: "9px 14px", borderRadius: 10, background: "rgba(255,255,255,0.06)", border: "0.5px solid rgba(255,255,255,0.22)", color: "#fff", fontSize: 14, fontWeight: 600 }}>
+                      ⏳ Звъннато днес · следващо обаждане утре <span style={{ marginLeft: 6, background: "rgba(255,255,255,0.14)", borderRadius: 20, padding: "1px 9px", fontSize: 12.5 }}>{callGrey.length}</span>
+                      <span style={{ display: "block", fontWeight: 400, fontSize: 12, color: "rgba(255,255,255,0.55)", marginTop: 2 }}>Тук отиват поръчките след „Не вдига“. Утре се връщат горе в „Звънни днес“.</span>
+                    </div>
                     {groupByCustomer(callGrey, bySchedule).map(renderGroup)}
                   </>
                 )}
@@ -601,6 +625,16 @@ export function OrdersBoard({
         )}
       </main>
 
+      {movedRefs && (() => {
+        const inGrey = callGrey.filter((o) => movedRefs.includes(String(o.order_ref ?? o.id))).length;
+        const n = callGrey.length + Math.max(0, movedRefs.length - inGrey);   // the page refresh may not have moved it yet
+        return (
+          <div role="status" data-testid="noanswer-toast" style={{ position: "fixed", left: "50%", transform: "translateX(-50%)", bottom: 22, zIndex: 60, display: "flex", alignItems: "center", gap: 12, background: "#1d2440", border: "1px solid rgba(255,255,255,0.3)", color: "#fff", borderRadius: 999, padding: "10px 16px", fontSize: 14, boxShadow: "0 10px 30px rgba(0,0,0,0.5)", maxWidth: "calc(100vw - 24px)" }}>
+            <span>✓ {movedRefs.length === 1 ? movedRefs[0] : `${movedRefs.length} поръчки`}: преместена в „Звъннато днес · утре“ ({n})</span>
+            <button type="button" onClick={() => { toCalledToday(); setMovedRefs(null); }} style={{ background: "#fff", color: "#0a0e1f", border: "none", borderRadius: 999, padding: "4px 12px", fontSize: 13, fontWeight: 700, cursor: "pointer", whiteSpace: "nowrap" }}>Виж ↓</button>
+          </div>
+        );
+      })()}
       {showCreate && <CreateOrderForm onClose={() => setShowCreate(false)} onlyNewCollection={staffGroup === "womens_jewelry"} staff={role === "fulfillment"} />}
     </>
     </BoardMovesContext.Provider>
