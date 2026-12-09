@@ -91,6 +91,14 @@ export function CreateOrderForm({ onClose, from, fromCart, onlyNewCollection = f
   // (За обаждане / За изпълнение) and not paid by card; a sent / delivered / returned / cancelled one stays as it is.
   const srcOpen = !!from && (from.status === "new" || from.status === "confirmed") && !isPaidCard(from);
   const [cancelSource, setCancelSource] = useState(false);
+  // Изчерпани (owner 09.12.2026): the picker offers pieces at stock 0 too (e.g. a returned piece not yet entered), labelled "изчерпан",
+  // with a yellow warning but no block. The server reserves only what is in stock (the count never goes below 0) and writes
+  // "Добавен изчерпан продукт" to the order's history. A slug with no inventory row is sold without a cap (as on the site).
+  const [stock, setStock] = useState<Record<string, number>>({});
+  useEffect(() => {
+    fetch("/api/leather-stock", { cache: "no-store" }).then((r) => r.json()).then((m) => { if (m && typeof m === "object") setStock(m); }).catch(() => {});
+  }, []);
+  const left = (slug: string): number | null => (slug in stock ? Math.max(0, Number(stock[slug]) || 0) : null);
 
   // The same prices the website shows: the catalogue already carries the 1+1 fixed
   // prices (lib/products.ts), and this hook layers today's sale overrides on top
@@ -219,7 +227,7 @@ export function CreateOrderForm({ onClose, from, fromCart, onlyNewCollection = f
             <option value="">+ добави продукт…</option>
             {picker.map((p) => withSale(p)).map((p) => (
               <option key={p.slug} value={p.slug} style={{ color: "#000" }}>
-                {p.name} — {eurText(p.price, p.currency)}{isOnSale(p) ? ` (промо, беше ${eurText(p.originalPrice!, p.currency)})` : ""}{opoGroupOf(p.slug) ? " · 1+1" : ""}
+                {p.name} — {eurText(p.price, p.currency)}{isOnSale(p) ? ` (промо, беше ${eurText(p.originalPrice!, p.currency)})` : ""}{opoGroupOf(p.slug) ? " · 1+1" : ""}{left(p.slug) === 0 ? " · изчерпан" : ""}
               </option>
             ))}
           </select>
@@ -253,6 +261,11 @@ export function CreateOrderForm({ onClose, from, fromCart, onlyNewCollection = f
                   <button onClick={() => setQty(p.slug, quantity + 1)} style={qtyBtn}>+</button>
                   <span style={{ color: "rgba(255,255,255,0.55)", fontSize: 12, minWidth: 52, textAlign: "right" }}>{(p.price * quantity).toFixed(2)} {p.currency}</span>
                 </div>
+              ))}
+              {lines.filter(({ product: p, quantity }) => { const n = left(p.slug); return n !== null && quantity > n; }).map(({ product: p, quantity }) => (
+                <p key={`so-${p.slug}`} data-testid="soldout-warning" style={{ color: "#FAC775", fontSize: 11, margin: 0, lineHeight: 1.45, background: "rgba(250,199,117,0.08)", border: "0.5px solid rgba(250,199,117,0.3)", borderRadius: 8, padding: "6px 10px" }}>
+                  ⚠ {p.name}: {left(p.slug) === 0 ? "Наличност 0" : `Наличност ${left(p.slug)}, а добавяш ${quantity}`} — сигурен ли си, че е налично физически? Наличността остава 0, а в историята се записва „добавен изчерпан продукт".
+                </p>
               ))}
               {active.length > 0 && (
                 <div style={{ background: "rgba(151,196,89,0.08)", border: "0.5px solid rgba(151,196,89,0.25)", borderRadius: 8, padding: "6px 10px", display: "flex", flexDirection: "column", gap: 3 }}>

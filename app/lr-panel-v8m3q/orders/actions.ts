@@ -946,21 +946,43 @@ export async function createManualOrder(input: ManualOrderInput): Promise<{ ok: 
   const codTotal = Math.round((codGoods + shippingCost) * 100) / 100;
 
   // Unified model: a manual order decrements stock too. Reserve atomically BEFORE
-  // insert (fail-closed — no overselling); if the insert then fails, restock to
-  // undo, so a retry doesn't double-decrement.
-  const reserveItems = input.items
-    .filter((i) => i.slug)
-    .map((i) => ({ slug: String(i.slug), qty: Math.max(1, Number(i.quantity ?? 1)) }));
-  if (reserveItems.length) {
+  // insert; if the insert then fails, restock what was reserved, so a retry doesn't double-decrement.
+  // Изчерпани продукти (owner 09.12.2026): a hand-made order MAY carry a piece the inventory shows at 0 (e.g. a returned piece not yet
+  // entered). Only what is really in stock is reserved; the rest goes into the order WITHOUT touching the count (it never goes below 0)
+  // and each such line gets a history row "Добавен изчерпан продукт: …" with who added it. The website is untouched: there stock 0 stays
+  // unavailable (reserve_wallet_stock is all-or-nothing for the shop routes).
+  const wanted = new Map<string, number>();
+  for (const i of input.items) {
+    const slug = String(i.slug ?? "");
+    if (slug) wanted.set(slug, (wanted.get(slug) ?? 0) + Math.max(1, Number(i.quantity ?? 1)));
+  }
+  const avail = new Map<string, number>();   // only tracked slugs; an untracked one is sold without a cap (the RPC skips it)
+  if (wanted.size) {
+    const { data: inv, error: invErr } = await supabase.from("wallet_inventory").select("slug, stock").in("slug", [...wanted.keys()]);
+    if (invErr) { console.error("[orders] manual stock read error:", invErr.message); return { ok: false, message: "Проблем с проверката на наличността, опитай пак." }; }
+    for (const r of (inv ?? []) as { slug: string; stock: number }[]) avail.set(r.slug, Math.max(0, Number(r.stock) || 0));
+  }
+  let reserveItems: { slug: string; qty: number }[] = [];
+  for (let attempt = 0; attempt < 3; attempt++) {
+    reserveItems = [...wanted].map(([slug, qty]) => ({ slug, qty: avail.has(slug) ? Math.min(qty, avail.get(slug)!) : qty })).filter((x) => x.qty > 0);
+    if (!reserveItems.length) break;
     const { data: res, error: resErr } = await supabase.rpc("reserve_wallet_stock", { p_items: reserveItems });
     if (resErr) { console.error("[orders] manual reserve error:", resErr.message); return { ok: false, message: "Проблем с проверката на наличността, опитай пак." }; }
     if (res && (res as { ok?: boolean }).ok === false) {
-      const sf = (res as { shortfall?: { slug: string; available: number }[] }).shortfall ?? [];
-      const names = sf.map((s) => `${input.items.find((i) => i.slug === s.slug)?.name ?? s.slug} (налични ${s.available})`).join(", ");
-      return { ok: false, message: `Няма достатъчно наличност: ${names}` };
+      // someone bought one in between: take the fresh counts and reserve again (all-or-nothing, so nothing was taken this time)
+      for (const s of (res as { shortfall?: { slug: string; available: number }[] }).shortfall ?? []) avail.set(s.slug, Math.max(0, Number(s.available) || 0));
+      reserveItems = [];
+      if (attempt === 2) return { ok: false, message: "Наличността се промени точно сега, опитай пак." };
+      continue;
     }
-    await refreshStockPages(reserveItems, "reserved");
+    break;
   }
+  if (reserveItems.length) await refreshStockPages(reserveItems, "reserved");
+  const soldOut = [...wanted].map(([slug, qty]) => {
+    const short = qty - (reserveItems.find((x) => x.slug === slug)?.qty ?? 0);
+    const nm = lines.find((l) => l.slug === slug)?.name ?? slug;
+    return short > 0 ? (short > 1 ? `${nm} ×${short}` : nm) : "";
+  }).filter(Boolean);
 
   const { error } = await supabase.from("orders").insert({
     order_ref:       ref,
@@ -986,8 +1008,21 @@ export async function createManualOrder(input: ManualOrderInput): Promise<{ ok: 
   });
   if (error) {
     console.error("[orders] manual create error:", error.message);
-    if (reserveItems.length) await restockOrderItems(supabase, lines); // undo the reserve
+    if (reserveItems.length) await restockOrderItems(supabase, reserveItems.map((x) => ({ slug: x.slug, quantity: x.qty }) as OrderItem)); // undo only what was reserved
     return { ok: false, message: error.message };
+  }
+  if (soldOut.length) {
+    const me = await getAdminSession().catch(() => null);
+    const { data: made } = await supabase.from("orders").select("id").eq("order_ref", ref).maybeSingle();
+    const oid = (made as { id?: number } | null)?.id;
+    if (oid) {
+      const n = (await supabase.from("order_status_log").select("order_id", { count: "exact", head: true }).eq("order_id", oid)).count ?? 0;
+      const { error: logErr } = await supabase.from("order_status_log").insert(soldOut.map((t, k) => ({
+        order_id: oid, old_status: "изчерпан", new_status: t,
+        changed_by: me?.userId ?? null, changed_by_email: me?.email ?? null, change_number: n + 1 + k,
+      })));
+      if (logErr) console.error("[orders] sold-out log error:", logErr.message);
+    }
   }
   revalidatePath(ORDERS_PATH);
   // Hand-made orders (and "Създай подобна", which comes through here) tell Деивид / Коко about THEIR part too, once each
