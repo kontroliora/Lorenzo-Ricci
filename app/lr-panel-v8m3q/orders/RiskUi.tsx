@@ -1,14 +1,14 @@
 "use client";
 // Некоректни клиенти (27.11.2026): the red row, the НЕКОРЕКТЕН / ВНИМАНИЕ badge, the "НЕКОРЕКТЕН КЛИЕНТ" band with the full history,
 // the manual mark, "Провери отново" and "Докладвай в Nekorekten" (with a confirm dialog that shows exactly what is sent).
-import { useState, useTransition, type CSSProperties } from "react";
+import { useEffect, useState, useTransition, type CSSProperties } from "react";
 import type { AdminOrder } from "@/lib/orders";
 import { isReturn } from "@/lib/order-status";
 import { whoName } from "@/lib/admin-names";
 import {
   riskLevel, riskReason, externalLine, internalReason, incidentWord, bgDate, externalVerdict, type CustomerRisk, type RiskLevel,
 } from "@/lib/customer-risk-shared";
-import { recheckExternal, setCustomerFlag, previewNekorektenReport, sendNekorektenReport, type ReportPreview } from "./risk-actions";
+import { recheckExternal, setCustomerFlag, previewNekorektenReport, sendNekorektenReport, nekorektenReports, type ReportPreview, type NekReport } from "./risk-actions";
 
 export const RISK_RED = "#E24B4A";
 
@@ -67,6 +67,7 @@ export function RiskPanel({
   const [flagOpen, setFlagOpen] = useState(false);
   const [flagNote, setFlagNote] = useState("");
   const [report, setReport] = useState<ReportPreview | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);   // "Провери отново" -> the list is read again
   const level = riskLevel(risk);
   if (!order.phone || (level !== "bad" && !open)) return null;
   const ext = externalLine(risk, extConfigured);
@@ -81,6 +82,7 @@ export function RiskPanel({
     setMsg("");
     const r = await recheckExternal(order.id);
     setMsg(r.message);
+    setReloadKey((k) => k + 1);
   });
   const saveFlag = () => start(async () => {
     const err = await setCustomerFlag(order.id, !flagged, flagNote);
@@ -128,6 +130,7 @@ export function RiskPanel({
           {controls}
         </div>
       )}
+      {(externalVerdict(risk)?.n ?? 0) > 0 && extShown && <NekReportsList orderId={order.id} reloadKey={reloadKey} />}
       {flagOpen && (
         <div style={{ display: "flex", gap: 8, marginTop: 8, flexWrap: "wrap" }}>
           <input value={flagNote} onChange={(e) => setFlagNote(e.target.value)} placeholder={flagged ? "Защо премахвате маркировката?" : "Бележка: защо е некоректен?"} maxLength={500}
@@ -226,5 +229,53 @@ export function NekorektenHealthButton() {
         </span>
       )}
     </span>
+  );
+}
+
+// ── The reports themselves (owner 09.12.2026): read from the cached answer of the last check (risk-actions.ts nekorektenReports), never
+// a new request to Nekorekten; "Провери отново" refreshes the cache and this list. Their API gives no reason / type (categories
+// always empty) and rarely the shop: what it gives is shown - date, the reporter's text, city, who reported (masked by them), photos.
+export function NekReportsList({ orderId, reloadKey }: { orderId: number; reloadKey: number }) {
+  const [state, setState] = useState<{ loading: boolean; message?: string; checkedAt?: string | null; reports: NekReport[] }>({ loading: true, reports: [] });
+  useEffect(() => {
+    let live = true;
+    setState((s) => ({ ...s, loading: true }));
+    nekorektenReports(orderId)
+      .then((r) => { if (live) setState({ loading: false, message: r.ok ? undefined : r.message, checkedAt: r.checkedAt, reports: r.reports }); })
+      .catch(() => { if (live) setState({ loading: false, message: "Сигналите не се заредиха.", reports: [] }); });
+    return () => { live = false; };
+  }, [orderId, reloadKey]);
+  const small: CSSProperties = { color: "rgba(255,255,255,0.5)", fontSize: 11 };
+  return (
+    <div data-testid="nekorekten-reports" style={{ marginTop: 10, border: "0.5px solid rgba(245,197,66,0.45)", borderRadius: 10, padding: "10px 12px", background: "rgba(245,197,66,0.06)" }}>
+      <div style={{ color: "#F5C542", fontWeight: 700, fontSize: 12, letterSpacing: "0.04em" }}>
+        Сигнали в Nekorekten.com{state.reports.length ? ` (${state.reports.length})` : ""}
+        {state.checkedAt ? <span style={{ ...small, fontWeight: 400 }}> · проверено {bgDate(state.checkedAt)}</span> : null}
+      </div>
+      {state.loading && <div style={{ ...small, marginTop: 6 }}>зарежда се…</div>}
+      {!state.loading && state.message && <div style={{ color: "#FAC775", fontSize: 12, marginTop: 6 }}>{state.message}</div>}
+      {!state.loading && !state.message && !state.reports.length && <div style={{ ...small, marginTop: 6 }}>Няма записани подробности за сигналите — натисни „Провери отново“.</div>}
+      {state.reports.map((r) => (
+        <div key={r.id || r.at || r.text} style={{ marginTop: 10, paddingTop: 8, borderTop: "0.5px solid rgba(255,255,255,0.08)" }}>
+          <div style={{ color: "#fff", fontSize: 12, fontWeight: 600 }}>
+            {r.at ? bgDate(r.at) : "без дата"}
+            {r.categories.length ? <span style={{ color: "#F5C542" }}> · {r.categories.join(", ")}</span> : null}
+            {r.city ? <span style={{ fontWeight: 400, color: "rgba(255,255,255,0.65)" }}> · {r.city}</span> : null}
+          </div>
+          <div style={{ color: "rgba(255,255,255,0.9)", fontSize: 13, lineHeight: 1.5, marginTop: 4, whiteSpace: "pre-wrap" }}>{r.text ? `„${r.text}“` : "(без текст)"}</div>
+          <div style={{ ...small, marginTop: 4, lineHeight: 1.6 }}>
+            {r.by || r.byEmail ? <>Подал: {[r.by, r.byEmail].filter(Boolean).join(" · ")}</> : "Подал: —"}
+            {r.shop ? <> · Магазин/профил: {r.shop}</> : null}
+            {r.photos ? <> · снимки: {r.photos}</> : null}
+            {r.views != null ? <> · прегледи: {r.views}</> : null}
+            {r.matchedBy ? <> · съвпадение по {r.matchedBy}</> : null}
+          </div>
+          {(r.reportedName || r.reportedPhone || r.reportedEmail) && (
+            <div style={small}>За: {[r.reportedName, r.reportedPhone, r.reportedEmail].filter(Boolean).join(" · ")}</div>
+          )}
+          {r.replies.map((t, i) => <div key={i} style={{ ...small, marginTop: 4, paddingLeft: 10, borderLeft: "2px solid rgba(255,255,255,0.15)" }}>Отговор: „{t}“</div>)}
+        </div>
+      ))}
+    </div>
   );
 }

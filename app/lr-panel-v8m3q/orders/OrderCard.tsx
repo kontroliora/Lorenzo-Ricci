@@ -3,7 +3,7 @@ import { EmailLink, NoObf } from "./EmailLink";
 import { useState, useEffect, useTransition } from "react";
 import { createPortal } from "react-dom";
 import { useBoardMoves } from "./board-moves";
-import { RiskBadge, RiskPanel, riskCardStyle } from "./RiskUi";
+import { RiskBadge, RiskPanel, riskCardStyle, NekReportsList } from "./RiskUi";
 import { riskLevel, type CustomerRisk } from "@/lib/customer-risk-shared";
 import { isRoOfficeMethod } from "@/lib/ro/config";
 import type { AdminOrder, CustomerHistory, StatusLogRow } from "@/lib/orders";
@@ -422,6 +422,8 @@ export function OrderCard({
 
       {/* Некоректен клиент: the red band with the full history + external reports, manual mark, re-check, report */}
       {!excluded && !readOnly && <RiskPanel order={order} risk={risk} role={role} extConfigured={extConfigured} onFocusOrder={onFocusOrder} onNotice={onNotice} open={riskOpen} />}
+      {/* read-only card (Коко on a mixed order): no buttons, but the reports themselves still open (owner 09.12.2026) */}
+      {!excluded && readOnly && riskOpen && <NekReportsList orderId={order.id} reloadKey={0} />}
 
       {/* Econt label: number, print, status, error + retry (every role that sees the order) */}
       {/* parcels (01.12.2026): a mixed order always shows its two parcels; a one-parcel order its label box while labels are on */}

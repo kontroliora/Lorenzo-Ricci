@@ -153,3 +153,57 @@ export async function sendNekorektenReport(orderId: number, text: string, includ
   revalidatePath(ORDERS_PATH);
   return { ok: true, message: `Докладът е изпратен в Nekorekten.com.${warn ? ` ${warn}` : ""}` };
 }
+
+// ── "N сигнала" (owner 09.12.2026): the reports themselves, from the answer Nekorekten gave at the last check (external_risk_checks
+// .raw_json - the cache; nothing is asked from Nekorekten here, "Провери отново" refreshes it). Owner, Коко, Деивид (his orders only).
+// What their API gives per report (checked 09.12.2026 on 46 cached reports): date, the reporter's text, the city, the reporter
+// (name / e-mail masked by them), photos (files), views, replies (children). "categories" was empty on all of them and the shop
+// (siteUrl) almost always null - shown when present.
+export type NekReport = {
+  id: string; at: string | null; text: string; city: string | null; by: string | null; byEmail: string | null;
+  shop: string | null; categories: string[]; photos: number; views: number | null; replies: string[];
+  matchedBy: "телефон" | "имейл" | null; reportedName: string | null; reportedPhone: string | null; reportedEmail: string | null;
+};
+
+const str = (v: unknown): string | null => (typeof v === "string" && v.trim() ? v.trim() : null);
+
+export async function nekorektenReports(orderId: number): Promise<{ ok: boolean; message?: string; checkedAt?: string | null; count?: number; reports: NekReport[] }> {
+  const o = await loadOrder(orderId);
+  if ("error" in o) return { ok: false, message: o.error, reports: [] };
+  const norm = normPhone(o.row.phone);
+  if (!norm) return { ok: false, message: "Няма телефон.", reports: [] };
+  const { data, error } = await (await adminDb()).from("external_risk_checks").select("raw_json, checked_at, reports_count").eq("phone", norm).eq("source", SOURCE).maybeSingle();
+  if (error) return { ok: false, message: error.message, reports: [] };
+  const row = data as { raw_json: { items?: unknown[] } | null; checked_at: string | null; reports_count: number | null } | null;
+  const items = Array.isArray(row?.raw_json?.items) ? (row!.raw_json!.items as Record<string, unknown>[]) : [];
+  const myDigits = norm.replace(/\D/g, "");
+  const myMail = String(o.row.email ?? "").trim().toLowerCase();
+  const reports = items.map((it): NekReport => {
+    const user = (it.user ?? {}) as Record<string, unknown>;
+    const city = (it.city ?? {}) as Record<string, unknown>;
+    const phone = str(it.phone);
+    const visible = (phone ?? "").replace(/\*.*$/, "").replace(/\D/g, "");   // "+3598796*****" -> "3598796"
+    const mail = str(it.email);
+    const matchedBy = visible.length >= 6 && myDigits.startsWith(visible) ? "телефон" : mail && myMail && mail.toLowerCase() === myMail ? "имейл" : visible.length >= 6 ? "имейл" : null;
+    const kids = Array.isArray(it.children) ? (it.children as Record<string, unknown>[]) : [];
+    return {
+      id: String(it.id ?? ""),
+      at: str(it.createDate),
+      text: str(it.text) ?? "",
+      city: [str(city.name), str(city.region)].filter(Boolean).join(", ") || null,
+      by: [str(user.firstName), str(user.lastName)].filter(Boolean).join(" ") || null,
+      byEmail: str(user.email),
+      shop: str(it.siteUrlMapped) ?? str(it.siteUrl) ?? str(it.facebookUrl),
+      categories: Array.isArray(it.categories) ? (it.categories as unknown[]).map((c) => (typeof c === "string" ? c : str((c as Record<string, unknown>)?.name) ?? str((c as Record<string, unknown>)?.title) ?? JSON.stringify(c))).filter(Boolean) as string[] : [],
+      photos: Array.isArray(it.files) ? it.files.length : 0,
+      views: Number.isFinite(Number(it.views)) ? Number(it.views) : null,
+      replies: kids.map((k) => str(k.text) ?? "").filter(Boolean),
+      matchedBy,
+      reportedName: [str(it.firstName), str(it.lastName)].filter(Boolean).join(" ") || null,
+      reportedPhone: phone,
+      reportedEmail: mail,
+    };
+  });
+  reports.sort((a, b) => Date.parse(b.at ?? "") - Date.parse(a.at ?? ""));
+  return { ok: true, checkedAt: row?.checked_at ?? null, count: row?.reports_count ?? reports.length, reports };
+}
