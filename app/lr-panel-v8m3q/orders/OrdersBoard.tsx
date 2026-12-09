@@ -186,26 +186,37 @@ export function OrdersBoard({
     return () => { live = false; clearTimeout(t); };
   }, [query, loadedSince]);
   const [splitGroups, setSplitGroups] = useState<Set<string>>(new Set());
-  // the tabs / views that list closed orders, and any search: load the light ones in full (once each)
-  const needFull = ["all", "completed", "returned", "cancelled", "complaints", "fake", "pending"].includes(view) || query.trim().length > 0;
+  // Light orders in full (owner 09.12.2026: "седи 10 сек зарежда"): a SEARCH loads only the orders it found (a light order already
+  // has the name / phone / e-mail / number / tracking the search reads), a few at most - fast. The tabs that list closed orders load
+  // all of them, 200 at a time. An answer is never thrown away: the board refreshes itself every few seconds, and before this fix a
+  // refresh during the load dropped the answer while the ids stayed "asked" -> "зарежда се…" until the page was reloaded.
+  const closedView = ["all", "completed", "returned", "cancelled", "complaints", "fake", "pending"].includes(view);
+  const searchQ = query.trim();
   const [loadingFull, setLoadingFull] = useState(false);
   useEffect(() => {
-    if (!needFull) return;
-    const ids = ordersPage.filter((o) => o.light && !asked.current.has(o.id)).map((o) => o.id);
-    if (!ids.length) return;
-    for (const id of ids) asked.current.add(id);
-    let live = true;
-    setLoadingFull(true);
-    loadFullOrders(ids)
-      .then((r) => {
-        if (!live) return;
-        setFullOf((m) => { const n = new Map(m); for (const o of r.orders) n.set(o.id, o); return n; });
-        setExtraLog((l) => ({ ...l, ...r.log }));
-      })
-      .catch(() => { for (const id of ids) asked.current.delete(id); })   // try again on the next change
-      .finally(() => { if (live) setLoadingFull(false); });
-    return () => { live = false; };
-  }, [needFull, ordersPage]);
+    if (!closedView && !searchQ) return;
+    const t = setTimeout(() => {
+      const light = ordersPage.filter((o) => o.light && !asked.current.has(o.id));
+      const want = closedView ? light : light.filter((o) => orderMatches(o, searchQ));
+      const ids = want.map((o) => o.id);
+      if (!ids.length) return;
+      for (const id of ids) asked.current.add(id);
+      const batches: number[][] = [];
+      for (let i = 0; i < ids.length; i += 200) batches.push(ids.slice(i, i + 200));
+      setLoadingFull(true);
+      (async () => {
+        for (const b of batches) {
+          try {
+            const r = await loadFullOrders(b);
+            setFullOf((m) => { const n = new Map(m); for (const o of r.orders) n.set(o.id, o); return n; });
+            setExtraLog((l) => ({ ...l, ...r.log }));
+          } catch { for (const id of b) asked.current.delete(id); }   // asked again on the next change
+        }
+        setLoadingFull(false);
+      })();
+    }, searchQ && !closedView ? 150 : 0);   // a search: wait for a short pause in the typing
+    return () => clearTimeout(t);
+  }, [closedView, searchQ, ordersPage]);
 
   // Live clock — ticks so the call-window banner + per-order timers update
   // without a manual refresh. Seeds from the server value (no hydration
