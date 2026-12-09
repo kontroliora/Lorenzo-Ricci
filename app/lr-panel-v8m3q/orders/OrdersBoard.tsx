@@ -13,6 +13,7 @@ import { AbandonedCartsView } from "./AbandonedCarts";
 import { cartSection, type AbandonedCart } from "@/lib/abandoned-carts";
 import type { StuckSummary } from "@/lib/checkout-events";
 import { ShipBlock, type ShipBlockData } from "./ShipBlock";
+import { whoName } from "@/lib/admin-names";
 import { StaffTasks } from "@/components/admin/StaffTasks";
 import { PickupPanel, pickupRowsOf, pickupCount } from "./PickupPanel";
 import { FiltersButton, StatusBar, ActiveChips, FilteredEmpty, activeChips, NO_FILTERS, parseBoardQuery, writeBoardQuery, type BoardFilters, type Tab, type View, type StatusItem } from "./FiltersButton";
@@ -404,6 +405,7 @@ export function OrdersBoard({
       <GroupedOrderCard
         key={key}
         orders={g}
+        noAnsWho={(() => { const r = g.flatMap((o) => log[o.id] ?? []).filter((l) => l.old_status === "не вдига").sort((x, y) => Date.parse(y.changed_at) - Date.parse(x.changed_at))[0]; return r ? { who: whoName(r.changed_by_email), at: r.changed_at } : null; })()}
         history={last.phone ? histories[last.phone] : undefined}
         onNotice={setNotice}
         dup={g.map((o) => dup.byId.get(o.id)).find(Boolean)}

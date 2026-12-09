@@ -47,9 +47,11 @@ const backLink: React.CSSProperties = {
 // Merged view of 2+ NEW orders from the same customer with an IDENTICAL address.
 // Actions apply to every order in the group at once. Nothing is merged in the DB.
 export function GroupedOrderCard({
-  orders, history, onSplit, onNotice, dup, onFocusOrder, risk, role, extConfigured = false, autoStartMs = Date.parse(DEFAULT_AUTO_CONFIRM_START),
+  orders, history, onSplit, onNotice, dup, onFocusOrder, risk, role, extConfigured = false, autoStartMs = Date.parse(DEFAULT_AUTO_CONFIRM_START), noAnsWho = null,
 }: {
   orders: AdminOrder[];
+  /** who pressed "Не вдига" last on these orders (the board reads it from their history), owner 09.12.2026 */
+  noAnsWho?: { who: string; at: string } | null;
   history?: CustomerHistory;
   onSplit: () => void;
   onNotice?: (msg: string) => void;
@@ -165,7 +167,7 @@ export function GroupedOrderCard({
             {last.name || "—"}
             {ro && <span title="Поръчки от Румъния" style={{ background: "rgba(0,43,127,0.35)", border: "0.5px solid rgba(255,206,0,0.55)", color: "#FFCE00", fontSize: 10, letterSpacing: "0.12em", padding: "2px 8px", borderRadius: 20, whiteSpace: "nowrap" }}>🇷🇴 RO</span>}
             <span style={{ background: "rgba(93,202,165,0.15)", color: "#5DCAA5", fontSize: 10, letterSpacing: "0.1em", textTransform: "uppercase", padding: "3px 9px", borderRadius: 20, border: "0.5px solid rgba(93,202,165,0.4)" }}>◈ {n} поръчки</span>
-            {top && groupN > 0 && <span data-testid="no-answer-badge" style={{ background: "rgba(250,199,117,0.16)", border: "0.5px solid #FAC775", color: "#FAC775", fontSize: 11.5, fontWeight: 600, padding: "2px 9px", borderRadius: 20 }}>Не вдига ({groupN}){lastText ? ` · последно ${lastText}` : ""}</span>}
+            {top && groupN > 0 && <span data-testid="no-answer-badge" style={{ background: "rgba(250,199,117,0.16)", border: "0.5px solid #FAC775", color: "#FAC775", fontSize: 11.5, fontWeight: 600, padding: "2px 9px", borderRadius: 20 }}>Не вдига ({groupN}){lastText ? ` · последно ${lastText}` : ""}{noAnsWho && Math.abs(Date.parse(noAnsWho.at) - lastMs) < 60_000 ? ` · ${noAnsWho.who}` : ""}</span>}
             {top && old3 && <span data-testid="old-3-days" style={{ background: "#A32D2D", color: "#fff", fontSize: 11, fontWeight: 800, padding: "2px 8px", borderRadius: 20 }}>3+ дни</span>}
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginTop: 6 }}>

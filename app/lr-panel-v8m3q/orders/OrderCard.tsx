@@ -174,7 +174,11 @@ export function OrderCard({
     const hm = d.toLocaleTimeString("bg-BG", { timeZone: "Europe/Sofia", hour: "2-digit", minute: "2-digit" });
     return day(d) === day(new Date(now)) ? hm : `${day(d)} ${hm}`;
   })() : "";
-  const noAnsText = `Не вдига (${attemptsN})${lastPressText ? ` · последно ${lastPressText}` : ""}`;
+  // who pressed last (owner 09.12.2026: "ако са натискали не вдига, искам и аз да го виждам" - and they see the owner's): from the
+  // order's history, only when that row IS the last press (a press of this screen not yet in the history shows no name)
+  const lastNoAnsRow = (log ?? []).filter((l) => l.old_status === "не вдига").sort((x, y) => Date.parse(y.changed_at) - Date.parse(x.changed_at))[0];
+  const lastNoAnsWho = lastNoAnsRow && Math.abs(Date.parse(lastNoAnsRow.changed_at) - lastPressMs) < 60_000 ? whoName(lastNoAnsRow.changed_by_email) : "";
+  const noAnsText = `Не вдига (${attemptsN})${lastPressText ? ` · последно ${lastPressText}` : ""}${lastNoAnsWho ? ` · ${lastNoAnsWho}` : ""}`;
   // The call schedule of the instruction on top (owner 07.12.2026, lib/call-plan.ts): "Опит n/3", "Следващо обаждане", red when late.
   const plan = order.status === "new" && !order.excluded_from_stock && !order.staff_part?.viewOnly && !hasCardMoney(order)   // Коко on a mixed order: Деивид calls
     ? callPlan(attemptsN, order.created_at, attemptTimes, now, order.last_attempt_at)
