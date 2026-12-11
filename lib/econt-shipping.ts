@@ -1362,6 +1362,44 @@ export async function smsDiag(sb: SupabaseClient): Promise<void> {
   await sb.from("health_status").upsert({ key: "_sms_diag", ok: true, title: "SMS: проверка след добавянето (само четене)", detail: JSON.stringify({ at: new Date().toISOString(), out }), checked_at: new Date().toISOString() }, { onConflict: "key" });
 }
 
+// ONE-OFF, READ-ONLY (owner 11.12.2026 "НП не е по банка, няма SMS"): what Econt itself holds, with OUR login. (1) the profile's
+// cash-on-delivery payout templates (cdPayOptions: num, method, IBAN, holder) and (2) every LR panel label since 04.12: its services
+// (SMS / CD) and every field whose name speaks of cd / pay / bank / iban, plus 3 labels in full. Stored in health_status "_np_diag".
+// Changes nothing in Econt or in our data.
+export async function npPayoutDiag(sb: SupabaseClient): Promise<void> {
+  if (labelMode() !== "live") return;
+  const { data: done } = await sb.from("health_status").select("key").eq("key", "_np_diag").maybeSingle();
+  if (done) return;
+  const out: Record<string, unknown> = { at: new Date().toISOString(), envAgreement: (process.env.ECONT_LR_CD_AGREEMENT ?? "").trim() || null, envUserSet: !!(process.env.ECONT_USER ?? "").trim() };
+  try {
+    const prof = await econtCall<{ profiles?: Record<string, unknown>[] }>("lorenzo-ricci", "Profile/ProfileService.getClientProfiles", {});
+    out.profiles = (prof.profiles ?? []).map((p) => ({ client: (p.client as { name?: string; number?: string } | undefined)?.name ?? null, clientNumber: (p.client as { clientNumber?: string } | undefined)?.clientNumber ?? null, cdPayOptions: p.cdPayOptions ?? null, keys: Object.keys(p) }));
+  } catch (e) { out.profileError = e instanceof Error ? e.message : String(e); }
+  const { data: rows } = await sb.from("order_shipments").select("econt_shipment_number, econt_label_created_at, cod_amount").eq("econt_label_account", "lr").not("econt_shipment_number", "is", null).not("econt_label_created_at", "is", null).gte("econt_label_created_at", "2026-12-04T00:00:00Z").limit(1000);
+  const list = ((rows ?? []) as { econt_shipment_number: string; econt_label_created_at: string; cod_amount: number | null }[]);
+  const meta = new Map(list.map((r) => [r.econt_shipment_number, r]));
+  const labels: Record<string, unknown> = {};
+  const full: Record<string, unknown>[] = [];
+  const nums = list.map((r) => r.econt_shipment_number);
+  for (let i = 0; i < nums.length; i += 50) {
+    try {
+      const r = await econtCall<{ shipmentStatuses?: { status?: Record<string, unknown> | null; error?: unknown }[] }>("lorenzo-ricci", "Shipments/ShipmentService.getShipmentStatuses", { shipmentNumbers: nums.slice(i, i + 50) });
+      for (const x of r.shipmentStatuses ?? []) {
+        const st = x.status ?? {};
+        const n = String(st.shipmentNumber ?? "?");
+        const m = meta.get(n);
+        const svc = ((st.services ?? []) as { type?: string; price?: number; paymentSide?: string }[]).map((v) => `${v.type}:${v.price}:${v.paymentSide ?? ""}`);
+        const pay: Record<string, unknown> = {};
+        for (const [k, v] of Object.entries(st)) if (/cd|pay|bank|iban|agree/i.test(k) && v !== null && v !== "" && v !== 0) pay[k] = v;
+        labels[n] = { made: m?.econt_label_created_at ?? null, cod: m?.cod_amount ?? null, svc, pay, status: st.shortDeliveryStatus ?? null, err: x.error ? JSON.stringify(x.error).slice(0, 200) : null };
+        if (full.length < 3 && Number(m?.cod_amount ?? 0) > 0) { const { trackingEvents: _t, ...rest } = st; full.push(rest); }
+      }
+    } catch (e) { labels[`error@${i}`] = e instanceof Error ? e.message : String(e); }
+  }
+  out.labels = labels; out.full = full;
+  await sb.from("health_status").upsert({ key: "_np_diag", ok: true, title: "НП по банка + SMS: какво има в Еконт (само четене)", detail: JSON.stringify(out), checked_at: new Date().toISOString() }, { onConflict: "key" });
+}
+
 // ── Owner 07.12.2026 evening: the orders the automatic confirmation released on 07.12 go back to "За обаждане" BEFORE they leave ──
 // Only those Econt has NOT taken yet (asked from Econt itself; no answer = not touched). Their label STAYS (not annulled): "Потвърди"
 // after the call uses it (createShipmentLabel answers "already"), "Отказана" annuls it (cancelParcelsOf). Runs ONCE from the retry
