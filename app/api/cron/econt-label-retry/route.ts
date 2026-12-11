@@ -27,11 +27,16 @@ export async function GET(req: NextRequest) {
     if (!(id > 0)) await smsDiag(supabaseAdmin()).catch((e) => console.error("[econt-label-retry] sms diag", e));
     // once, read-only (11.12.2026): bank payout templates + what Econt holds on every panel label since 04.12 (_np_diag)
     if (!(id > 0)) await npPayoutDiag(supabaseAdmin()).catch((e) => console.error("[econt-label-retry] np diag", e));
-    // once (04.12.2026): the morning label check as a DRY run (no e-mail), so its answer can be checked before the first 07:00 run
+    // the morning label check (owner rule 3, 04.12; back 11.12.2026 - its own cron was dropped for Vercel's cron limit): the first run
+    // after 07:00 Sofia each day reads every label of the last 24 h back from Econt (payer, COD, SMS, sender) and e-mails the owner
+    // ONLY when something is wrong.
     if (!(id > 0)) {
       const sb = supabaseAdmin();
-      const { data: dry } = await sb.from("health_status").select("key").eq("key", "_label_check").maybeSingle();
-      if (!dry) await runLabelCheck(sb, { send: false }).catch((e) => console.error("[econt-label-retry] label-check dry run", e));
+      const sofia = (t: number) => new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Sofia", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", hour12: false }).formatToParts(new Date(t)).reduce((m, x) => ({ ...m, [x.type]: x.value }), {} as Record<string, string>);
+      const n = sofia(Date.now());
+      const { data: last } = await sb.from("health_status").select("checked_at").eq("key", "_label_check").maybeSingle();
+      const lastDay = last ? (({ year, month, day }) => `${year}-${month}-${day}`)(sofia(Date.parse(String((last as { checked_at: string }).checked_at)))) : "";
+      if (Number(n.hour) >= 7 && lastDay !== `${n.year}-${n.month}-${n.day}`) await runLabelCheck(sb).catch((e) => console.error("[econt-label-retry] label-check", e));
     }
     console.log("[econt-label-retry]", JSON.stringify(r));
     return NextResponse.json({ ok: true, ...r }, { headers: { "Cache-Control": "no-store" } });

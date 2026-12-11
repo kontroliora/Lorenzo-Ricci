@@ -30,7 +30,7 @@ export function checkLabel(p: CheckParcel, o: CheckOrder, st: CheckStatus | null
   if (o.source_site === "chronobg") return [];
   const out: string[] = [];
   const made = Date.parse(p.econt_label_created_at ?? "");
-  if (!p.econt_label_pdf_url) out.push("въведена на ръка (направена в Еконт): провери „Преглед“ и „Тест“");
+  if (!p.econt_label_pdf_url) out.push(Number(p.cod_amount) > 0 ? "въведена на ръка (направена в Еконт): провери „Преглед“, „Тест“, SMS и че НП е по банка (CD204258)" : "въведена на ръка (направена в Еконт): провери „Преглед“ и „Тест“");
   else if (!(made >= TEST_ALL_SINCE)) out.push("направена преди задължителните „Преглед“ и „Тест“");
   if (!st) { out.push("Еконт не върна данни за нея: провери я в Еконт"); return out; }
   if (p.econt_label_account !== "partner" && String(st.senderClient?.name ?? "").trim() !== OUR_COMPANY) out.push(`подател „${st.senderClient?.name ?? "—"}“, а трябва „${OUR_COMPANY}“`);
@@ -38,6 +38,9 @@ export function checkLabel(p: CheckParcel, o: CheckOrder, st: CheckStatus | null
   if (!o.paidOnline && st.receiverOfficeCode && apsOffices.has(String(st.receiverOfficeCode))) out.push(`до Еконтомат (${st.receiverOfficeCode}): там няма „Преглед“ и „Тест“`);
   // a refused / returning parcel: Econt puts its COD to 0 and moves the fees: its money is not checked
   if (/връща|върната|отказ/i.test(String(st.shortDeliveryStatus ?? ""))) return out;
+  // (after the returning check: Econt rewrites a returning parcel's fees and its SMS line goes)
+  // SMS от Еконт до клиента (owner 07.12 + 11.12.2026): Econt lists it among the label's services as SMS_NOTIFICATION
+  if (st.services?.length && !st.services.some((x) => /^SMS/i.test(String(x.type ?? "")))) out.push("Еконт няма SMS до клиента на тази товарителница");
   const svc = st.services ?? [];
   const cdSvc = svc.find((x) => String(x.type).toUpperCase() === "CD");
   const cod = Math.round((Number(cdSvc?.count ?? 0) || 0) * 100) / 100;

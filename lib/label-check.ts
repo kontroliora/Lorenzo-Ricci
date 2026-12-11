@@ -23,6 +23,16 @@ async function ownerEmail(sb: SupabaseClient): Promise<string | null> {
   return u?.data?.user?.email ?? null;
 }
 
+/** One internal e-mail to the owner (Bulgarian). false = no key / no address / Resend refused. */
+export async function emailOwner(sb: SupabaseClient, subject: string, html: string): Promise<boolean> {
+  const key = process.env.RESEND_API_KEY;
+  const to = await ownerEmail(sb);
+  if (!key || !to) return false;
+  const { error } = await new Resend(key).emails.send({ from: "Lorenzo Ricci <orders@lorenzo-ricci.com>", to: [to], subject, html: `<div style="font-family:Arial,sans-serif;font-size:14px;color:#0a0e1f">${html}</div>` });
+  if (error) console.error("[label-check] owner e-mail:", error.message);
+  return !error;
+}
+
 export type LabelCheckResult = { checked: number; issues: LabelIssue[]; outside: { awb: string; cod: number; phone: string }[]; mailed: boolean; to?: string | null; error?: string };
 
 export async function runLabelCheck(sb: SupabaseClient, opts: { now?: number; send?: boolean } = {}): Promise<LabelCheckResult> {

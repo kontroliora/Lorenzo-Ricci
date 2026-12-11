@@ -435,6 +435,9 @@ export type PayloadContext = {
   foreignAgreements?: string[];
 };
 
+/** owner 11.12.2026: the words of a stop because the COD would not be paid out by bank */
+export const NP_NOT_BANK = "НП не е по банка — товарителницата е спряна";
+
 export function validateEcontPayload(label: Record<string, unknown>, ctx: PayloadContext): string[] {
   if (ctx.sourceSite === "chronobg") return [];   // CHRONOBG: its own rules (chronobgSenderLeak)
   const bad: string[] = [];
@@ -458,8 +461,8 @@ export function validateEcontPayload(label: Record<string, unknown>, ctx: Payloa
     if (cod !== c(ctx.expectedCod)) bad.push(`наложеният платеж е €${(cod / 100).toFixed(2)}, а трябва €${(c(ctx.expectedCod) / 100).toFixed(2)} (стоката)`);
     // owner 04.12.2026: the money is paid out BY BANK under our agreement, never in cash
     const tpl = String((sv as { cdPayOptionsTemplate?: string } | null)?.cdPayOptionsTemplate ?? "").trim();
-    if (!String(ctx.cdAgreement ?? "").trim()) bad.push("няма споразумение за изплащане на наложения платеж по банков път (ECONT_LR_CD_AGREEMENT)");
-    else if (tpl !== String(ctx.cdAgreement).trim()) bad.push(tpl ? `споразумението за НП е ${tpl}, а трябва ${ctx.cdAgreement}` : "наложеният платеж е без споразумение: Еконт би го изплатил в брой");
+    if (!String(ctx.cdAgreement ?? "").trim()) bad.push(`${NP_NOT_BANK}: няма банков шаблон за НП (Еконт профилът / ECONT_LR_CD_AGREEMENT)`);
+    else if (tpl !== String(ctx.cdAgreement).trim()) bad.push(tpl ? `${NP_NOT_BANK}: шаблонът за НП е ${tpl}, а трябва ${ctx.cdAgreement}` : `${NP_NOT_BANK}: без банковия шаблон Еконт би изплатил парите в брой`);
     if (tpl && (ctx.foreignAgreements ?? []).map((x) => x.trim()).includes(tpl)) bad.push(`споразумението ${tpl} е на друг акаунт (CHRONOBG)`);
     const pl = Array.isArray(label.packingList) ? (label.packingList as PackingEntry[]) : [];
     const plSum = pl.reduce((t, e) => t + c(e.price) * (Number(e.count) || 0), 0);

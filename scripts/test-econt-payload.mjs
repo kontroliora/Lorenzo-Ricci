@@ -107,7 +107,7 @@ for (const pay of [...Object.keys(PAY), "€0 рекламация"]) for (const
       refuse((l) => { l.packingList[0].price += 1; }, "опис ≠ НП");
       refuse((l) => { l.services.cdPayOptionsTemplate = "CD00001"; }, "чуждо споразумение");
       refuse((l) => { l.services.cdPayOptionsTemplate = CHRONOBG_AGREEMENT; }, "споразумението на CHRONOBG");
-      { const bad = validateEcontPayload(label, { ...ctx, cdAgreement: null }); ok(bad.some((x) => /споразумение/.test(x)), `${tag}: без зададено споразумение -> отказ`); }
+      { const bad = validateEcontPayload(label, { ...ctx, cdAgreement: null }); ok(bad.some((x) => /^НП не е по банка — товарителницата е спряна/.test(x)), `${tag}: без зададено споразумение -> отказ`); }
     } else {
       refuse((l) => { l.services = { cdAmount: 10, cdType: "get", cdCurrency: "EUR" }; }, "НП при платена / €0");
       refuse((l) => { l.paymentReceiverMethod = RECEIVER_PAYS_COD; }, "клиентът плаща доставката при платена / €0");

@@ -37,11 +37,12 @@ import { allProducts } from "./products";
 import { sofiaDay, sofiaMidnight, shiftDay } from "./sofia-time";
 import { ensureShipments, readShipment, readShipments, syncOrderFromShipments, type ShipmentRow } from "./shipments";
 import { claimLabel } from "./label-claim";
+import { emailOwner } from "./label-check";
 import { customerPaysDelivery, customerPaysFor, freeShippingOf, receiverGroupOf, splitOrder, SHIP_GROUP_LABEL, type ShipGroupKey, type SplitOrder } from "./shipment-split";
 import { hasCardMoney } from "./payments";
 import {
   type ResolvedAddress, BANK_SINCE, validateEcontPayload, payloadProblemText, type PayloadContext, pregledProblem, pregledIgnored, PREGLED_SINCE, TEST_ALL_SINCE, payerProblem, labelCodOf, codAmountOf, buildLabel, chronobgSenderLeak, codMismatch, econtErrorText, isOfficeDelivery, notForEcont, otherCourierIn, OTHER_COURIER_ERROR, labelBlockReason, matchOffice, officeCodeOf, senderGroupOf, senderGroupOfShipment, senderProblem,
-  accountOfDb, dbOfAccount, NO_SENDER, RECEIVER_PAYS_COD, ACCOUNT_LABEL, OUR_COMPANY, type EcontAccount, type LabelOrder, type Sender, type SenderGroup, type SenderRow,
+  accountOfDb, dbOfAccount, NO_SENDER, NP_NOT_BANK, RECEIVER_PAYS_COD, ACCOUNT_LABEL, OUR_COMPANY, type EcontAccount, type LabelOrder, type Sender, type SenderGroup, type SenderRow,
 } from "./econt-shipping-core";
 
 export type LabelMode = "off" | "demo" | "live";
@@ -299,7 +300,16 @@ async function alertLabelProblem(sb: SupabaseClient, shipmentId: number, title: 
     if (!now) { await queueDigest(sb, `label:${shipmentId}`, text); return; }
     const r = await sendTelegram(text);
     if (!r.ok) console.warn("[econt-shipping] telegram:", r.error);
-  } catch (e) { console.warn("[econt-shipping] telegram failed:", e instanceof Error ? e.message : e); }
+    // owner 11.12.2026: a COD label stopped because the money would not be paid out by bank -> also an e-mail (once per parcel per 6 h)
+    if (reason.includes(NP_NOT_BANK) || title === NP_NOT_BANK) {
+      const key = `_npstop:${shipmentId}`;
+      const { data: seen } = await sb.from("health_status").select("checked_at").eq("key", key).maybeSingle();
+      if (!seen || Date.now() - Date.parse(String((seen as { checked_at: string }).checked_at)) > 6 * 3_600_000) {
+        await sb.from("health_status").upsert({ key, ok: false, title: NP_NOT_BANK, detail: reason.slice(0, 1000), checked_at: new Date().toISOString() }, { onConflict: "key" });
+        await emailOwner(sb, `⚠ ${NP_NOT_BANK} · ${ref}${part}`, `<p><b>${escHtml(NP_NOT_BANK)}</b> · ${escHtml(ref)}${escHtml(part)}</p><p>${escHtml(reason)}</p><p>Пратката чака. Нищо не е тръгнало с изплащане в брой.</p>`);
+      }
+    }
+  } catch (e) { console.warn("[econt-shipping] alert failed:", e instanceof Error ? e.message : e); }
 }
 
 async function createShipmentLabelInner(sb: SupabaseClient, shipmentId: number, opts: { retryStale?: boolean } = {}): Promise<LabelResult> {
@@ -343,6 +353,7 @@ async function createShipmentLabelInner(sb: SupabaseClient, shipmentId: number, 
       receiverPays = d.receiver === s0.ship_group;
     }
     const prep = await prepareLabel(sb, ord, s1, receiverPays);
+    if (!prep.ok && prep.error.startsWith(NP_NOT_BANK) && labelMode() === "live") await alertLabelProblem(sb, shipmentId, NP_NOT_BANK, prep.error, true).catch(() => null);
     if (!prep.ok) { await setShipError(sb, shipmentId, prep.error); return { ok: false, error: prep.error, ...(prep.skipped ? { skipped: true } : {}) }; }
     const { built, account, parcel } = prep;
     // THE central check (rule 3): its facts are recomputed here from the order as it is now, never read off the label
@@ -560,7 +571,7 @@ async function prepareLabel(sb: SupabaseClient, ord: LabelRow, s: ShipmentRow, r
   // owner 04.12.2026: no Lorenzo Ricci COD label without our bank-payout agreement (else Econt pays the money out in cash)
   if (ord.source_site !== "chronobg" && codAmountOf(parcel) > 0 && !String(sender.cdAgreement ?? "").trim()) {
     const why = (sender as Sender & { cdAgreementWhy?: string | null }).cdAgreementWhy;
-    return { ok: false, error: `СТОП: няма споразумение за изплащане на наложения платеж по банков път${why ? ` (${why})` : ""}. Товарителница не е създадена: Еконт би изплатил парите в брой. Кажи на Давид.` };
+    return { ok: false, error: `${NP_NOT_BANK}: няма банков шаблон за изплащане на наложения платеж${why ? ` (${why})` : ""}. Товарителница не е създадена: Еконт би изплатил парите в брой. Кажи на Давид.` };
   }
   const door = await resolveDoorAddress(parcel);
   const built = buildLabel(parcel, sender, categoryOf, office.code, door?.options[0] ?? null);
