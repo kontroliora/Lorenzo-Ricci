@@ -13,6 +13,7 @@ import { checkCheckoutDuplicate, notifyDuplicateOrder } from "@/lib/duplicate-se
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import { CARD_PAYMENTS_ENABLED, PENDING_PAYMENT } from "@/lib/payments";
 import { refreshStockPages } from "@/lib/stock-pages";
+import { reserveStock as reserveLedger } from "@/lib/stock-ledger";
 import { claimPromo, releaseOpenCardAttempts, releasePromo, restockLines, returnOrigin, startCardPayment } from "@/lib/payment-orders";
 import { BG_ORDER_REF_RE } from "@/lib/order-ref";
 import { SITE_URL } from "@/lib/site";
@@ -268,13 +269,10 @@ export async function POST(req: NextRequest) {
       if (reserveItems.length) {
         // Server key, not the public one: once supabase/close_public_functions.sql
         // runs, the public key can no longer call the stock functions.
+        // inventory_movements: every unit taken here is written with this order's reference (lib/stock-ledger.ts)
         const reserveStock: ReserveFn = async (items) => {
-          const { data: res, error: resErr } = await supabaseAdmin().rpc("reserve_wallet_stock", { p_items: items });
-          if (resErr) throw new Error(resErr.message);
-          if (res && (res as { ok?: boolean }).ok === false) {
-            return { ok: false, shortfall: (res as { shortfall?: Shortfall[] }).shortfall ?? [] };
-          }
-          return { ok: true };
+          const res = await reserveLedger(supabaseAdmin(), items, { reason: "order", ref: orderRefIn, actor: "клиент (сайт)" });
+          return res.ok ? { ok: true } : { ok: false, shortfall: res.shortfall as Shortfall[] };
         };
         // Watches (lib/watch-gift.ts, while it runs): the free cardholder the customer chose for each unit. If it is short, another
         // one goes instead (Bianco first, then the others) - the success screen and the e-mail say so.
@@ -363,7 +361,7 @@ export async function POST(req: NextRequest) {
       if (promoCodeCard && promoRate !== null && Number(order.promoDiscount ?? 0) > 0) {
         try { promoClaimed = await claimPromo(sbAdmin, promoCodeCard); } catch (e) { console.error("[Order] promo claim failed:", e); }
         if (!promoClaimed) {
-          await restockLines(sbAdmin, savedOrder.items);
+          await restockLines(sbAdmin, savedOrder.items, undefined, { reason: "order_failed", ref: orderRef, actor: "система" });
           return NextResponse.json({ success: false, code: "promo_used", error: "Промо кодът вече е използван. Премахнете го и опитайте отново." }, { status: 409 });
         }
       }
@@ -398,7 +396,7 @@ export async function POST(req: NextRequest) {
       });
       if (insErr) {
         console.error("[Order] card order insert failed (stripe_payments.sql run?):", insErr.message);
-        await restockLines(sbAdmin, savedOrder.items);
+        await restockLines(sbAdmin, savedOrder.items, undefined, { reason: "order_failed", ref: orderRef, actor: "система" });
         if (promoClaimed) await releasePromo(sbAdmin, promoCodeCard);
         return cardUnavailable();
       }
@@ -493,14 +491,14 @@ export async function POST(req: NextRequest) {
       if (/duplicate key|23505|order_ref/i.test(dbError.message)) {
         const existing = await existingOrderReply(String(order.orderRef ?? ""));
         if (existing) {
-          await restockLines(supabaseAdmin(), savedOrder.items, "повторен опит на поръчка").catch((e) => console.error("[Order] restock after same-ref race failed:", e));
+          await restockLines(supabaseAdmin(), savedOrder.items, "повторен опит на поръчка", { reason: "order_failed", ref: String(order.orderRef ?? ""), actor: "система", note: "повторно изпращане" }).catch((e) => console.error("[Order] restock after same-ref race failed:", e));
           return existing;
         }
       }
       const reason = dbError.message;
       console.error("[Supabase] Failed to save order:", reason);
       // Nothing was actually sold — give the reserved stock back so a retry (or the next customer) can have it.
-      await restockLines(supabaseAdmin(), savedOrder.items, "поръчка в брой").catch((e) => console.error("[Order] restock after failed save also failed:", e));
+      await restockLines(supabaseAdmin(), savedOrder.items, "поръчка в брой", { reason: "order_failed", ref: String(order.orderRef ?? ""), actor: "система" }).catch((e) => console.error("[Order] restock after failed save also failed:", e));
       // The order exists nowhere but this e-mail now — send it with every detail so it can be entered manually if the customer doesn't retry.
       await sendAdminEmail(
         `🚨 [ПОРЪЧКАТА НЕ СЕ ЗАПИСА] ${customerName} - ${String(order.orderRef ?? "")}`,

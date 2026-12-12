@@ -59,7 +59,8 @@ export type AdminOrder = {
   return_dwell_days?: number | null;   // calendar days at the final office before returning
   returning_at?: string | null;        // when the parcel started coming back (set by cron/manual, going forward)
   restocked_at?: string | null;        // when we received it back — leather +1 done; idempotency key
-  restocked_source?: string | null;    // 'cron' | 'button'
+  restocked_source?: string | null;    // 'cron' | 'button' (before 12.12.2026) | 'shelf' | 'scrap'
+  return_received_at?: string | null;  // Econt has the return back - "Върната - чака проверка" until На рафта / Брак
   // Рекламация — a delivered parcel the customer sent back and got the money for
   // (supabase/orders_complaints.sql). The order itself stays `completed`; these
   // fields carry the claim. Undefined until that migration runs.
@@ -290,4 +291,5 @@ export type ParcelView = {
   status: string; return_kind?: string | null; tracking_number?: string | null;
   econt_shipment_number?: string | null; econt_label_status?: string | null; econt_label_error?: string | null; econt_label_account?: string | null;
   paid: boolean;
+  return_received_at?: string | null; return_decision?: string | null;   // a returned parcel: back at our office / На рафта | Брак
 };

@@ -36,6 +36,8 @@ export type ShipmentRow = {
   ship_email_sent_at?: string | null;
   uncollected_email_sent_at?: string | null;
   restocked_at?: string | null;
+  return_received_at?: string | null;   // Econt has the return back: "чака проверка" (supabase/inventory_movements.sql)
+  return_decision?: string | null;      // shelf | scrap
   updated_at?: string | null;
 };
 type OrderLike = SplitOrder & { id: number; status?: string | null; order_ref?: string | null; tracking_number?: string | null; return_kind?: string | null };

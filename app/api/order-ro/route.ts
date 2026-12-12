@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { reserveStock, restockStock } from "@/lib/stock-ledger";
 import { RO_STORE_ENABLED } from "@/lib/ro-store";
 import { isValidFullName, FULL_NAME_ERROR_RO } from "@/lib/full-name";
 import { refreshStockPages } from "@/lib/stock-pages";
@@ -139,10 +140,11 @@ export async function POST(req: NextRequest) {
 
     // ── 4. STOCK GUARD - atomic, all-or-nothing, fail-closed (same function as the Bulgarian order) ──
     const reserveItems = lines.map((l) => ({ slug: l.slug, qty: l.quantity }));
-    const { data: res, error: resErr } = await sb.rpc("reserve_wallet_stock", { p_items: reserveItems });
-    if (resErr) { console.error("[order-ro] reserve_wallet_stock error:", resErr.message); return fail(503, "unavailable", "A apărut o problemă la verificarea stocului. Vă rugăm să reîncercați."); }
-    if (res && (res as { ok?: boolean }).ok === false) {
-      const shortfall = ((res as { shortfall?: { slug: string; available: number }[] }).shortfall ?? []).map((s) => ({ name: lines.find((l) => l.slug === s.slug)?.name ?? s.slug, available: s.available }));
+    let res: Awaited<ReturnType<typeof reserveStock>>;
+    try { res = await reserveStock(sb, reserveItems, { reason: "order", ref, actor: "клиент (сайт RO)" }); }   // + history rows
+    catch (e) { console.error("[order-ro] reserve_wallet_stock error:", e instanceof Error ? e.message : e); return fail(503, "unavailable", "A apărut o problemă la verificarea stocului. Vă rugăm să reîncercați."); }
+    if (!res.ok) {
+      const shortfall = res.shortfall.map((s) => ({ name: lines.find((l) => l.slug === s.slug)?.name ?? s.slug, available: s.available }));
       return fail(409, "stock", stockMessage(shortfall));
     }
     await refreshStockPages(reserveItems, "reserved");
@@ -180,8 +182,8 @@ export async function POST(req: NextRequest) {
     const insErr = ins.error;
     if (insErr) {
       console.error("[order-ro] insert failed:", insErr.message);
-      const { error: restockErr } = await sb.rpc("restock_wallet_stock", { p_items: reserveItems });
-      if (restockErr) console.error("[order-ro] restock after failed insert ALSO failed:", restockErr.message, ref);
+      const restockErr = await restockStock(sb, reserveItems, { reason: "order_failed", ref, actor: "система" });
+      if (restockErr) console.error("[order-ro] restock after failed insert ALSO failed:", restockErr, ref);
       else await refreshStockPages(reserveItems, "restocked");
       return fail(503, "unavailable", "Nu am putut înregistra comanda. Vă rugăm să reîncercați în câteva momente.");
     }

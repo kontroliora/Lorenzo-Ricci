@@ -3,6 +3,7 @@ import { createCardSession, createOrderCoupon, getStripe, type CardLine } from "
 import { PENDING_PAYMENT } from "./payments";
 import { cancelToken } from "./payment-token";
 import { refreshStockPages } from "./stock-pages";
+import { heldLines, reserveStock, restockStock, type StockCtx } from "./stock-ledger";
 import { SITE_URL } from "./site";
 import { alertTeam, notifyPaidOnce } from "./payment-notify";
 import { normEmail, normPhone } from "./duplicate-orders";
@@ -35,20 +36,21 @@ function reserveItems(lines: Line[]): Reserve {
 }
 
 /** Put units back. Never throws (the caller already moved the order), but a failure is loud: the stock would leak for good. */
-async function restock(sb: SupabaseClient, items: Reserve, what: string): Promise<void> {
+async function restock(sb: SupabaseClient, items: Reserve, what: string, ctx: StockCtx): Promise<void> {
   if (!items.length) return;
-  const { error } = await sb.rpc("restock_wallet_stock", { p_items: items });
+  const error = await restockStock(sb, items, ctx);   // + its inventory_movements rows (lib/stock-ledger.ts)
   if (error) {
-    console.error("[payment] restock failed:", error.message);
-    await alertTeam(`Наличността НЕ се върна - ${what}`, `restock_wallet_stock даде грешка: ${error.message}\nБройки: ${JSON.stringify(items)}\nВърни ги ръчно.`);
+    console.error("[payment] restock failed:", error);
+    await alertTeam(`Наличността НЕ се върна - ${what}`, `restock_wallet_stock даде грешка: ${error}\nБройки: ${JSON.stringify(items)}\nВърни ги ръчно.`);
     return;
   }
   await refreshStockPages(items, "restocked");
 }
 
 /** Put reserved units back (all lines of the order, gifts included). Never throws: the caller already moved the order. */
-export async function restockLines(sb: SupabaseClient, items: unknown, what = "поръчка с карта"): Promise<void> {
-  await restock(sb, reserveItems((Array.isArray(items) ? items : []) as Line[]), what);
+export async function restockLines(sb: SupabaseClient, items: unknown, what = "поръчка с карта", ctx: StockCtx = { reason: "cancel", actor: "система" }): Promise<void> {
+  // only what the lines really took (a hand-made line saved at 0 gives nothing back - lib/stock-ledger.ts heldLines)
+  await restock(sb, heldLines(items), what, ctx);
 }
 
 /** Single-use promo code of an open card order: true only for the ONE caller that flips it (atomic in the database). */
@@ -163,10 +165,11 @@ export async function markOrderPaid(sb: SupabaseClient, ref: string, info: { pay
     // The customer paid after we gave the stock back. Take the PAID lines again if they are still there, else return the money.
     const lines = (Array.isArray(row.items) ? row.items : []) as Line[];
     const paidItems = reserveItems(lines.filter((l) => !isGift(l)));
-    const { data: res, error } = await sb.rpc("reserve_wallet_stock", { p_items: paidItems });
-    if (error) throw new Error(`late payment ${ref}: stock check failed: ${error.message}`);
+    let res: Awaited<ReturnType<typeof reserveStock>>;
+    try { res = await reserveStock(sb, paidItems, { reason: "card_late", ref, actor: "система", note: "платено след изтичане" }); }
+    catch (e) { throw new Error(`late payment ${ref}: stock check failed: ${e instanceof Error ? e.message : e}`); }
 
-    if (res && (res as { ok?: boolean }).ok === false) {
+    if (!res.ok) {
       const now = (await readOrder(sb, ref)) ?? row;
       if (now.payment_status === "paid") return { kind: "already", order: now };          // another delivery has just paid it
       const pi = info.paymentIntent ?? now.stripe_payment_intent ?? null;
@@ -181,7 +184,7 @@ export async function markOrderPaid(sb: SupabaseClient, ref: string, info: { pay
     const back = await sb.from("orders").update({ ...patch, cancel_category: null, cancel_reason: null })
       .eq("order_ref", ref).eq("status", "cancelled").in("payment_status", ["expired", "failed"]).select("*");
     if (!back.data?.length) {
-      await restock(sb, paidItems, `късно плащане ${ref}`); // somebody else moved it meanwhile: do not hold the units twice
+      await restock(sb, paidItems, `късно плащане ${ref}`, { reason: "order_failed", ref, actor: "система", note: "късно плащане: поръчката вече е променена" }); // somebody else moved it meanwhile: do not hold the units twice
       return { kind: "already", order: (await readOrder(sb, ref)) ?? row };
     }
     let order = back.data[0] as OrderRow;
@@ -189,8 +192,8 @@ export async function markOrderPaid(sb: SupabaseClient, ref: string, info: { pay
     // The gift is best effort: it never blocks (or refunds) paid goods. If it is gone, the line is dropped from the order.
     const gifts = reserveItems(lines.filter(isGift));
     if (gifts.length) {
-      const g = await sb.rpc("reserve_wallet_stock", { p_items: gifts });
-      if (g.error || (g.data && (g.data as { ok?: boolean }).ok === false)) {
+      const g = await reserveStock(sb, gifts, { reason: "card_late", ref, actor: "система", note: "подарък" }).catch(() => ({ ok: false as const, shortfall: [] }));
+      if (!g.ok) {
         const kept = lines.filter((l) => !isGift(l));
         const upd = await sb.from("orders").update({ items: kept }).eq("order_ref", ref).select("*");
         if (upd.data?.length) order = upd.data[0] as OrderRow;
@@ -218,7 +221,7 @@ export async function expireOrder(sb: SupabaseClient, ref: string, status: "expi
   if (moved.error) { console.error("[payment] expire failed:", moved.error.message); return null; }
   const row = (moved.data?.[0] ?? null) as OrderRow | null;
   if (row) {
-    await restockLines(sb, row.items);
+    await restockLines(sb, row.items, undefined, { reason: "card_expired", ref, actor: "система", note: status === "failed" ? "плащането е неуспешно" : null });
     if (row.promo_code && row.payment_method === "card") await releasePromo(sb, String(row.promo_code));
   }
   return row;
@@ -236,7 +239,7 @@ export async function markOrderRefunded(sb: SupabaseClient, paymentIntent: strin
   if (row.status === "new" || row.status === "confirmed") {
     const c = await sb.from("orders").update({ status: "cancelled", cancel_category: "other", cancel_reason: "Плащането е върнато в Stripe" })
       .eq("id", row.id).in("status", ["new", "confirmed"]).select("*");
-    if (c.data?.length) { await restockLines(sb, row.items); return { order: c.data[0] as OrderRow, cancelled: true }; }
+    if (c.data?.length) { await restockLines(sb, row.items, undefined, { reason: "cancel", ref: row.order_ref ?? null, actor: "система", note: "върнато плащане в Stripe" }); return { order: c.data[0] as OrderRow, cancelled: true }; }
   }
   return { order: row, cancelled: false };
 }

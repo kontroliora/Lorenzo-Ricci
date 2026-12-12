@@ -10,9 +10,13 @@ export type InventoryRow = {
   category: ProductCategory;
   coverSrc: string;
   coverAlt: string;
-  stock: number;      // free-to-sell count (wallet_inventory.stock)
-  reserved: number;   // units in open orders — information only, already out of `stock`
+  stock: number;      // free-to-sell count (wallet_inventory.stock) = Налично за продажба
+  reserved: number;   // units of open orders still on the shelf (new / confirmed / card pending, parcels not shipped) = Запазено
   available: number;  // = stock (unified decrement model)
+  counted: number | null;     // the last shelf count (owner 12.12.2026) = Преброено
+  countedAt: string | null;
+  countedBy: string | null;
+  draft: { id: number; counted: number; by: string; at: string } | null;   // Деивид's counting sheet, not applied yet
   tracked: boolean;   // false → no wallet_inventory row → checkout sells it with no cap
   forSale: boolean;   // lib/products.ts inStock — false = owner's off switch
   price: number;
@@ -63,10 +67,24 @@ function StockDot({ qty }: { qty: number }) {
   return <span className={`inline-block w-2 h-2 rounded-full flex-shrink-0 ${color}`} />;
 }
 
-export function InventoryTable({ rows, costEnabled = false }: { rows: InventoryRow[]; costEnabled?: boolean }) {
+const shortWhen = (iso: string | null) => {
+  if (!iso) return "";
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? "" : d.toLocaleString("bg-BG", { timeZone: "Europe/Sofia", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+};
+
+export function InventoryTable({ rows, costEnabled = false, canCount = false }: { rows: InventoryRow[]; costEnabled?: boolean; canCount?: boolean }) {
+  // Owner 12.12.2026: the field takes what is COUNTED on the shelf (empty until typed); the database answers with the free-to-sell number.
   const [stocks, setStocks] = useState<Record<string, number>>(
     Object.fromEntries(rows.map((r) => [r.slug, r.stock]))
   );
+  const [countIn, setCountIn] = useState<Record<string, string>>({});
+  const [counts, setCounts] = useState<Record<string, { counted: number | null; at: string | null; by: string | null }>>(
+    Object.fromEntries(rows.map((r) => [r.slug, { counted: r.counted, at: r.countedAt, by: r.countedBy }]))
+  );
+  const [reservedNow, setReservedNow] = useState<Record<string, number>>(Object.fromEntries(rows.map((r) => [r.slug, r.reserved])));
+  const [drafts, setDrafts] = useState<Record<string, InventoryRow["draft"]>>(Object.fromEntries(rows.map((r) => [r.slug, r.draft])));
+  const [countMsg, setCountMsg] = useState<Record<string, string>>({});
   const [unitCosts, setUnitCosts] = useState<Record<string, string>>(
     Object.fromEntries(rows.map((r) => [r.slug, r.unit_cost != null ? String(r.unit_cost) : ""]))
   );
@@ -90,26 +108,44 @@ export function InventoryTable({ rows, costEnabled = false }: { rows: InventoryR
   );
   const reqSeq = useRef<Record<string, number>>({});
 
-  const handleSave = async (slug: string) => {
+  // The shelf count -> the database sets free-to-sell = counted − Запазено (atomic) and writes the history row.
+  const handleCount = async (slug: string, fromDraft?: { id: number; counted: number }) => {
+    const raw = fromDraft ? String(fromDraft.counted) : (countIn[slug] ?? "").trim();
+    const counted = Number(raw);
+    if (raw === "" || !Number.isInteger(counted) || counted < 0) { setErrors((e) => ({ ...e, [slug]: "Въведи преброеното (0 или повече)" })); return; }
     setSaving((s) => ({ ...s, [slug]: true }));
     setErrors((e) => ({ ...e, [slug]: "" }));
     try {
-      const rawCost = unitCosts[slug] ?? "";
-      const unit_cost = rawCost === "" ? null : (parseFloat(rawCost) || null);
       const res = await fetch("/api/admin/inventory", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        // no cost price column yet (finance_settings.sql not run): the stock alone, exactly as before
-        body: JSON.stringify(costEnabled ? { slug, quantity: stocks[slug] ?? 0, unit_cost } : { slug, quantity: stocks[slug] ?? 0 }),
+        body: JSON.stringify({ slug, counted, ...(fromDraft ? { draftId: fromDraft.id } : {}) }),
       });
-      if (!res.ok) throw new Error("Failed");
-      setSaved((s) => ({ ...s, [slug]: true }));
+      const data = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string; reserved?: number; after?: number; short?: number };
+      if (!res.ok || !data.ok) throw new Error(data.error ?? "Грешка при запис");
+      setStocks((s) => ({ ...s, [slug]: Number(data.after ?? 0) }));
+      setReservedNow((r) => ({ ...r, [slug]: Number(data.reserved ?? 0) }));
+      setCounts((c) => ({ ...c, [slug]: { counted, at: new Date().toISOString(), by: "Давид" } }));
+      setCountIn((c) => ({ ...c, [slug]: "" }));
+      if (fromDraft) setDrafts((d) => ({ ...d, [slug]: null }));
       setTracked((t) => ({ ...t, [slug]: true }));
+      setCountMsg((m) => ({ ...m, [slug]: data.short
+        ? `⚠ Преброени ${counted}, а чакащите поръчки искат ${data.reserved}: не стигат ${data.short} бр. Налично за продажба: 0.`
+        : `✓ Преброени ${counted} − запазени ${data.reserved} = налично ${data.after}` }));
+      setSaved((s) => ({ ...s, [slug]: true }));
       setTimeout(() => setSaved((s) => ({ ...s, [slug]: false })), 2500);
-    } catch {
-      setErrors((e) => ({ ...e, [slug]: "Грешка при запис" }));
+    } catch (e) {
+      setErrors((er) => ({ ...er, [slug]: e instanceof Error ? e.message : "Грешка при запис" }));
     }
     setSaving((s) => ({ ...s, [slug]: false }));
+  };
+
+  // the cost price alone (the stock is not touched)
+  const handleCost = async (slug: string) => {
+    const rawCost = unitCosts[slug] ?? "";
+    const unit_cost = rawCost === "" ? null : (parseFloat(rawCost) || null);
+    const res = await fetch("/api/admin/inventory", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ slug, unit_cost }) }).catch(() => null);
+    setCountMsg((m) => ({ ...m, [slug]: res?.ok ? "✓ Себестойността е записана" : "Себестойността не се записа" }));
   };
 
   const handleReset = async (slug: string) => {
@@ -228,7 +264,6 @@ export function InventoryTable({ rows, costEnabled = false }: { rows: InventoryR
           <div className="flex flex-col gap-1">
             {items.map((row) => {
               const qty = stocks[row.slug] ?? 0;
-              const reserved = row.reserved ?? 0;
               const available = qty;
               const rowPrice = prices[row.slug];
               const mode = discountMode[row.slug] ?? "percent";
@@ -283,33 +318,38 @@ export function InventoryTable({ rows, costEnabled = false }: { rows: InventoryR
                     )}
                   </div>
 
-                  {/* Reserved + Available */}
-                  <div className="flex flex-col items-end flex-shrink-0 leading-tight w-16">
-                    <span className="font-sans text-[10px] text-white/30">Резерв. <span className="text-amber-300/80">{reserved}</span></span>
-                    <span className="font-sans text-[10px] text-white/30">Нал. <span className={available === 0 ? "text-red-400" : available <= 5 ? "text-amber-400" : "text-emerald-400"}>{available}</span></span>
+                  {/* Преброено / Запазено / Налично за продажба (owner 12.12.2026) */}
+                  <div className="flex flex-col items-end flex-shrink-0 leading-tight w-28">
+                    <span className="font-sans text-[10px] text-white/30" title={counts[row.slug]?.at ? `${shortWhen(counts[row.slug]!.at)}${counts[row.slug]?.by ? " · " + counts[row.slug]!.by : ""}` : "още не е преброено"}>
+                      Преброено <span className="text-white/80">{counts[row.slug]?.counted ?? "—"}</span>
+                    </span>
+                    <span className="font-sans text-[10px] text-white/30">Запазено <span className="text-amber-300/80">{reservedNow[row.slug] ?? 0}</span></span>
+                    <span className="font-sans text-[10px] text-white/30">За продажба <span className={available === 0 ? "text-red-400" : available <= 5 ? "text-amber-400" : "text-emerald-400"}>{available}</span></span>
+                    {counts[row.slug]?.at && <span className="font-sans text-[9px] text-white/20">{shortWhen(counts[row.slug]!.at)}</span>}
                   </div>
 
                   {/* Stock dot */}
                   <StockDot qty={available} />
 
-                  {/* Stock input */}
-                  <input
-                    type="number"
-                    min={0}
-                    max={9999}
-                    value={qty}
-                    onChange={(e) =>
-                      setStocks((s) => ({
-                        ...s,
-                        [row.slug]: Math.max(0, parseInt(e.target.value) || 0),
-                      }))
-                    }
-                    title="Налични за продажба"
-                    className="w-16 sm:w-20 bg-white/5 border border-white/15 px-2 py-2 text-white text-sm text-center focus:outline-none focus:border-white/40 transition-colors font-sans"
-                  />
+                  {canCount && (
+                    <div className="flex flex-col items-center gap-0.5 flex-shrink-0">
+                      <span className="text-[9px] text-white/30 font-sans">на рафта</span>
+                      <input
+                        type="number"
+                        inputMode="numeric"
+                        min={0}
+                        max={99999}
+                        placeholder="бр."
+                        value={countIn[row.slug] ?? ""}
+                        onChange={(e) => setCountIn((c) => ({ ...c, [row.slug]: e.target.value }))}
+                        title="Преброено на рафта: наличното за продажба = преброено − запазено"
+                        className="w-16 sm:w-20 bg-white/5 border border-white/15 px-2 py-2 text-white text-sm text-center focus:outline-none focus:border-white/40 transition-colors font-sans"
+                      />
+                    </div>
+                  )}
 
                   {/* Unit cost input (only once wallet_inventory.unit_cost exists) */}
-                  {costEnabled && <div className="flex flex-col items-center gap-0.5 flex-shrink-0">
+                  {canCount && costEnabled && <div className="flex flex-col items-center gap-0.5 flex-shrink-0">
                     <span className="text-[9px] text-white/30 font-sans">€себест.</span>
                     <input
                       type="text"
@@ -317,28 +357,40 @@ export function InventoryTable({ rows, costEnabled = false }: { rows: InventoryR
                       placeholder="—"
                       value={unitCosts[row.slug] ?? ""}
                       onChange={(e) => setUnitCosts((u) => ({ ...u, [row.slug]: e.target.value }))}
-                      title="Доставна цена (себестойност) в EUR"
+                      onBlur={() => { if ((unitCosts[row.slug] ?? "") !== (row.unit_cost != null ? String(row.unit_cost) : "")) handleCost(row.slug); }}
+                      title="Доставна цена (себестойност) в EUR - записва се при излизане от полето"
                       className="w-14 bg-amber-500/5 border border-amber-500/20 px-2 py-2 text-amber-200/80 text-sm text-center focus:outline-none focus:border-amber-400/50 transition-colors font-sans"
                     />
                   </div>}
 
-                  {/* Save button */}
-                  <button
-                    onClick={() => handleSave(row.slug)}
-                    disabled={saving[row.slug]}
-                    className={`flex-shrink-0 px-3 sm:px-4 py-2 text-[10px] font-sans tracking-[0.15em] uppercase transition-colors ${
-                      saved[row.slug]
-                        ? "bg-emerald-500/15 text-emerald-400 border border-emerald-500/25"
-                        : "bg-white text-[#0a0e1f] hover:bg-white/85"
-                    } disabled:opacity-40`}
-                  >
-                    {saving[row.slug] ? "..." : saved[row.slug] ? "✓ Запазено" : "Запази"}
-                  </button>
+                  {canCount && (
+                    <button
+                      onClick={() => handleCount(row.slug)}
+                      disabled={saving[row.slug] || (countIn[row.slug] ?? "") === ""}
+                      className={`flex-shrink-0 px-3 sm:px-4 py-2 text-[10px] font-sans tracking-[0.15em] uppercase transition-colors ${
+                        saved[row.slug]
+                          ? "bg-emerald-500/15 text-emerald-400 border border-emerald-500/25"
+                          : "bg-white text-[#0a0e1f] hover:bg-white/85"
+                      } disabled:opacity-40`}
+                    >
+                      {saving[row.slug] ? "..." : saved[row.slug] ? "✓ Записано" : "Преброено"}
+                    </button>
+                  )}
 
-                  {errors[row.slug] && (
-                    <p className="text-red-400 text-[10px] font-sans flex-shrink-0">
-                      {errors[row.slug]}
-                    </p>
+                  {(errors[row.slug] || countMsg[row.slug] || drafts[row.slug]) && (
+                    <div className="flex flex-col gap-1 flex-shrink-0 max-w-[260px]">
+                      {errors[row.slug] && <p className="text-red-400 text-[10px] font-sans">{errors[row.slug]}</p>}
+                      {countMsg[row.slug] && <p className={`text-[10px] font-sans ${countMsg[row.slug].startsWith("✓") ? "text-emerald-400" : "text-amber-300"}`}>{countMsg[row.slug]}</p>}
+                      {drafts[row.slug] && (
+                        <p className="text-[10px] font-sans text-sky-300">
+                          {drafts[row.slug]!.by} преброи {drafts[row.slug]!.counted} бр. ({shortWhen(drafts[row.slug]!.at)})
+                          {canCount && (
+                            <button onClick={() => handleCount(row.slug, { id: drafts[row.slug]!.id, counted: drafts[row.slug]!.counted })} disabled={saving[row.slug]}
+                              className="ml-2 px-2 py-0.5 border border-sky-300/40 text-sky-200 hover:bg-sky-300/10 disabled:opacity-40">Приложи</button>
+                          )}
+                        </p>
+                      )}
+                    </div>
                   )}
 
                   {/* Discount controls */}

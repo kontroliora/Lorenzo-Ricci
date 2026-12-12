@@ -1,5 +1,6 @@
 import { orderGroups, isMixedOrder, type ShipGroupKey, type SplitOrder } from "./shipment-split";
 import { restockOrderOnce } from "./shipments";
+import { heldLines, noteStock, restockStock } from "./stock-ledger";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { hasCardMoney, cardMoneyMissing } from "./payments";
 import { refreshStockPages } from "./stock-pages";
@@ -298,20 +299,15 @@ async function markReturnedWithKind(sb: SupabaseClient, id: number, kind: Return
   if (error) console.error("[econt] mark returning error:", error.message);
 }
 
-// Unified model: EVERY item is decremented from wallet_inventory at order time,
-// so a physically-received return adds it back. restock_wallet_stock skips any
-// slug not present in wallet_inventory.
-async function restockReceivedItems(sb: SupabaseClient, items: unknown): Promise<void> {
-  const restock = (Array.isArray(items) ? items : [])
-    .map((it) => {
-      const o = (it ?? {}) as { slug?: unknown; quantity?: unknown; qty?: unknown };
-      return { slug: String(o.slug ?? ""), qty: Math.max(1, Number(o.quantity ?? o.qty ?? 1)) };
-    })
-    .filter((x) => x.slug);
-  if (!restock.length) return;
-  const { error } = await sb.rpc("restock_wallet_stock", { p_items: restock });
-  if (error) console.error("[econt] restock_wallet_stock error:", error.message);
-  else await refreshStockPages(restock, "restocked");
+// A returned piece goes back to stock ONLY when someone has checked it (owner 12.12.2026): "На рафта" puts back what the lines
+// really took (heldLines), "Брак" puts nothing back; both are written to inventory_movements (lib/stock-ledger.ts).
+async function returnDecisionItems(sb: SupabaseClient, items: unknown, decision: ReturnDecision, ref: string | null, actor: string): Promise<void> {
+  const lines = heldLines(items);
+  if (!lines.length) return;
+  if (decision === "scrap") { await noteStock(sb, lines, { reason: "return_scrap", ref, actor }); return; }
+  const error = await restockStock(sb, lines, { reason: "return_shelf", ref, actor });
+  if (error) console.error("[econt] restock_wallet_stock error:", error);
+  else await refreshStockPages(lines, "restocked");
 }
 
 // A returning parcel is "received back by us" once Econt sets a delivery time on
@@ -329,18 +325,47 @@ function returnReceivedMs(raw: RawStatus): number | null {
 // (button). The status change is audited by the DB trigger (changed_by = null
 // for the cron/service role, = the admin's uid for the button); restocked_source
 // records cron/button explicitly.
-export async function markRestocked(
-  sb: SupabaseClient, orderId: number, source: "cron" | "button", tsISO: string,
-): Promise<"done" | "already"> {
+export type ReturnDecision = "shelf" | "scrap";
+
+/** Econt has the returned parcel back at our office: "Върната - чака проверка". Once (the claim on return_received_at). */
+export async function markReturnReceived(sb: SupabaseClient, orderId: number, tsISO: string): Promise<boolean> {
+  const { data, error } = await sb.from("orders").update({ return_received_at: tsISO })
+    .eq("id", orderId).eq("status", "returning").is("restocked_at", null).is("return_received_at", null).select("id");
+  if (error) { console.error("[econt] return received mark error:", error.message); return false; }
+  return !!data?.length;
+}
+
+/**
+ * "На рафта" / "Брак" on a returned order (owner 12.12.2026). ONE conditional UPDATE claims it (status returning, not decided yet),
+ * so two presses / two people can never count it twice; then each parcel is claimed once (lib/shipments.ts) and its lines are put
+ * back ("На рафта") or only written to the history ("Брак"). restocked_source = shelf | scrap.
+ */
+export async function decideReturn(sb: SupabaseClient, orderId: number, decision: ReturnDecision, actor: string): Promise<"done" | "already"> {
+  const nowIso = new Date().toISOString();
   const { data, error } = await sb
     .from("orders")
-    .update({ status: "restocked", restocked_at: tsISO, restocked_source: source })
+    .update({ status: "restocked", restocked_at: nowIso, restocked_source: decision })
     .eq("id", orderId).eq("status", "returning").is("restocked_at", null)
-    .select("id, items");
-  if (error) { console.error("[econt] restock claim error:", error.message); return "already"; }
-  if (!data?.length) return "already"; // already restocked, or no longer returning
-  // once per parcel: a parcel already put back on its own is not counted again (lib/shipments.ts)
-  await restockOrderOnce(sb, orderId, (data[0] as { items?: unknown }).items, (items) => restockReceivedItems(sb, items));
+    .select("id, items, order_ref");
+  if (error) { console.error("[econt] return decision claim error:", error.message); return "already"; }
+  if (!data?.length) return "already"; // already decided, or no longer returning
+  const row = data[0] as { items?: unknown; order_ref?: string | null };
+  await restockOrderOnce(sb, orderId, row.items, (items) => returnDecisionItems(sb, items, decision, row.order_ref ?? null, actor));
+  return "done";
+}
+
+/** The same for ONE parcel of a mixed order. */
+export async function decideParcelReturn(sb: SupabaseClient, shipmentId: number, decision: ReturnDecision, actor: string): Promise<"done" | "already"> {
+  const nowIso = new Date().toISOString();
+  const { data, error } = await sb.from("order_shipments")
+    .update({ status: "restocked", restocked_at: nowIso, return_decision: decision })
+    .eq("id", shipmentId).eq("status", "returning").is("restocked_at", null).select("id, items, order_id");
+  if (error) { console.error("[econt] parcel return decision error:", error.message); return "already"; }
+  if (!data?.length) return "already";
+  const row = data[0] as { items?: unknown; order_id: number };
+  const { data: o } = await sb.from("orders").select("order_ref").eq("id", row.order_id).maybeSingle();
+  const ref = (o as { order_ref?: string | null } | null)?.order_ref ?? null;
+  await returnDecisionItems(sb, row.items, decision, ref, actor);
   return "done";
 }
 
@@ -506,6 +531,7 @@ export async function reconcileShippedOrders(sb: SupabaseClient): Promise<Reconc
     .eq("is_international", false)
     .not("returning_at", "is", null)
     .is("restocked_at", null)
+    .is("return_received_at", null)
     .not("tracking_number", "is", null);
   if (!ret.error && ret.data?.length) {
     const retList = (ret.data as Array<{ id: number; tracking_number: string; source_site?: string | null }>).filter((o) => !multi.has(o.id));
@@ -515,9 +541,11 @@ export async function reconcileShippedOrders(sb: SupabaseClient): Promise<Reconc
       if (!raw) continue;
       const receivedMs = returnReceivedMs(raw);
       if (receivedMs == null) continue; // still travelling back
-      if ((await markRestocked(sb, o.id, "cron", new Date(receivedMs).toISOString())) === "done") {
+      // Owner 12.12.2026: NOT back in stock automatically any more. Econt has it back -> "Върната - чака проверка"; the stock
+      // moves only when someone checks the piece: "На рафта" (+units) or "Брак" (nothing back) - decideReturn() below.
+      if (await markReturnReceived(sb, o.id, new Date(receivedMs).toISOString())) {
         restocked++;
-        await mirrorOnlyParcel(sb, o.id, { status: "restocked", restocked_at: new Date(receivedMs).toISOString() });
+        await mirrorOnlyParcel(sb, o.id, { return_received_at: new Date(receivedMs).toISOString() });
       }
     }
   }
@@ -764,9 +792,10 @@ export async function reconcileParcels(sb: SupabaseClient): Promise<ReconcileRes
     } else {
       const receivedMs = returnReceivedMs(st);
       if (receivedMs == null) continue;
-      const { data: claimed } = await sb.from("order_shipments").update({ status: "restocked", restocked_at: new Date(receivedMs).toISOString() })
-        .eq("id", r.id).eq("status", "returning").is("restocked_at", null).select("id, items");
-      if (claimed?.length) { await restockReceivedItems(sb, (claimed[0] as { items?: unknown }).items); restocked++; touched.add(r.order_id); }
+      // back at our office: "чака проверка" (owner 12.12.2026) - the stock moves on "На рафта" / "Брак" (decideParcelReturn)
+      const { data: claimed } = await sb.from("order_shipments").update({ return_received_at: new Date(receivedMs).toISOString() })
+        .eq("id", r.id).eq("status", "returning").is("restocked_at", null).is("return_received_at", null).select("id");
+      if (claimed?.length) { restocked++; touched.add(r.order_id); }
     }
   }
   for (const id of touched) await orderFromParcels(sb, id);

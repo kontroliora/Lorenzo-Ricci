@@ -6,7 +6,7 @@ import { BUILD_ID } from "@/lib/build-version";
 import { useState, useTransition } from "react";
 import type { AdminOrder, ParcelView } from "@/lib/orders";
 import { createParcelLabel, cancelParcelLabel, parcelPdf, setParcelOffice, officeChoices } from "./label-actions";
-import { shipParcel, cancelParcel, markParcelReturned, markParcelRestocked } from "./actions";
+import { shipParcel, cancelParcel, markParcelReturned, decideParcelReturn } from "./actions";
 import { mixedInfo } from "@/lib/mixed-view";
 import { MixedBlock } from "@/components/ship/MixedBlock";
 
@@ -94,7 +94,14 @@ function Parcel({ p, order, mode, onNotice, owner, showWho }: { p: ParcelView; o
             </>
           )}
           {(p.status === "shipped" || p.status === "delivered") && <button disabled={pending} onClick={() => run(() => markParcelReturned(p.id))} style={btn("#F0997B")}>Върната</button>}
-          {p.status === "returning" && <button disabled={pending} onClick={() => run(() => markParcelRestocked(p.id))} style={btn("#F0997B")}>Взех пратката (в склада)</button>}
+          {p.status === "returning" && (
+            <>
+              {p.return_received_at && <span style={{ fontSize: 12, color: "#FAC775" }}>📦 Върната — чака проверка</span>}
+              <button disabled={pending} onClick={() => { if (confirm("Стоката е проверена и цяла: връщам я в наличност?")) run(() => decideParcelReturn(p.id, "shelf")); }} style={btn("#97C459")}>На рафта</button>
+              <button disabled={pending} onClick={() => { if (confirm("Брак: стоката НЕ се връща в наличност. Сигурен ли си?")) run(() => decideParcelReturn(p.id, "scrap")); }} style={btn("#F09595")}>Брак</button>
+            </>
+          )}
+          {p.status === "restocked" && p.return_decision && <span style={{ fontSize: 12, color: p.return_decision === "scrap" ? "#F09595" : "#97C459" }}>{p.return_decision === "scrap" ? "Брак" : "На рафта"}</span>}
         </div>
       )}
       {msg && <div style={{ fontSize: 12, color: "rgba(255,255,255,0.7)" }}>{msg}</div>}

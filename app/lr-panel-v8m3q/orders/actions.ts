@@ -10,7 +10,7 @@ import { notifyCancelledMany, notifyOrderCancelled } from "@/lib/partner/cancel-
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { adminDb, getAdminSession } from "@/lib/supabase/admin-db";
 import { applyOfMark } from "@/lib/partner/marks";
-import { reconcileShippedOrders, matchTrackingNumbers, classifyExistingReturns, markRestocked as markRestockedTx, econtCodAmount, type MatchResult } from "@/lib/econt";
+import { reconcileShippedOrders, matchTrackingNumbers, classifyExistingReturns, decideReturn as decideReturnTx, decideParcelReturn as decideParcelReturnTx, econtCodAmount, type MatchResult } from "@/lib/econt";
 import { sendShipConfirmations } from "@/lib/shipment-notify";
 import { RESERVING_STATUSES, isReturn, type OrderItem } from "@/lib/orders";
 import { isRoOrder } from "@/lib/market";
@@ -20,6 +20,7 @@ import { isPaidCard, hasCardMoney, cardMoneyMissing } from "@/lib/payments";
 import { refundPlan, isMissingStripeObject } from "@/lib/stripe-mode";
 import { fmtRON, roTrackUrl } from "@/lib/ro/config";
 import { refreshStockPages } from "@/lib/stock-pages";
+import { heldLines, reserveStock, restockStock, noteStock, type StockCtx } from "@/lib/stock-ledger";
 import { CONFIRM_REQUEST_AUTO, NOT_CLAIMED, sendConfirmRequest } from "@/lib/confirm-request";
 import { allProducts } from "@/lib/products";
 import { getPriceOverrides, applyOverrides } from "@/lib/price-overrides";
@@ -121,17 +122,25 @@ const joinMsgs = (...m: (string | null | undefined)[]): string | null => m.filte
 // Called only when the order was actually holding stock (HOLDS_STOCK guard →
 // prevents a double-restock on re-cancel). restock_wallet_stock skips any slug
 // not present in wallet_inventory.
+// Owner 12.12.2026: only what the lines really took goes back (a hand-made line saved at 0 has stock_reserved false), and every
+// change is written to inventory_movements with the reason, the order and who pressed it (lib/stock-ledger.ts).
 async function restockOrderItems(
   supabase: SupabaseClient,
   items: OrderItem[] | null | undefined,
+  ctx: Omit<StockCtx, "actor">,
 ): Promise<void> {
-  const restock = (items ?? [])
-    .map((it) => ({ slug: String(it.slug ?? ""), qty: Math.max(1, Number(it.quantity ?? it.qty ?? 1)) }))
-    .filter((x) => x.slug);
+  const restock = heldLines(items);
   if (!restock.length) return;
-  const { error } = await supabase.rpc("restock_wallet_stock", { p_items: restock });
-  if (error) console.error("[orders] restock_wallet_stock error:", error.message);
+  const error = await restockStock(supabase, restock, { ...ctx, actor: await actorEmail() });
+  if (error) console.error("[orders] restock_wallet_stock error:", error);
   else await refreshStockPages(restock, "restocked");
+}
+async function actorEmail(): Promise<string> {
+  return (await getAdminSession().catch(() => null))?.email ?? "панел";
+}
+async function orderRefOf(sb: SupabaseClient, orderId: number): Promise<string | null> {
+  const { data } = await sb.from("orders").select("order_ref").eq("id", orderId).maybeSingle();
+  return (data as { order_ref?: string | null } | null)?.order_ref ?? null;
 }
 
 const HOLDS_STOCK = (status: string) => (RESERVING_STATUSES as readonly string[]).includes(status);
@@ -181,7 +190,7 @@ export async function cancelOrder(id: number, category: string, reason: string, 
   const { data: hit, error } = await q.select("id");
   if (error) { console.error("[orders] cancel error:", error.message); return error.message; }
   if (lock.token && !hit?.length) return CHANGED_JUST_NOW;
-  if (b && HOLDS_STOCK(b.status)) await restockOrderOnce(supabase, id, b.items, (it) => restockOrderItems(supabase, it as OrderItem[]));
+  if (b && HOLDS_STOCK(b.status)) await restockOrderOnce(supabase, id, b.items, (it) => restockOrderItems(supabase, it as OrderItem[], { reason: "cancel", ref: b.order_ref, note: category }));
   await cancelParcelsOf(supabase, [id]);
   revalidatePath(ORDERS_PATH);
   const labelMsg = await cancelLabels(supabase, [id]);
@@ -229,7 +238,7 @@ async function cancelPaidCardOrder(
   if (testPayment) patch = { ...patch, cancel_reason: [patch.cancel_reason, "тестово плащане: без връщане на пари, без имейл"].filter(Boolean).join(" · ") };
   const done = await supabase.from("orders").update(patch).eq("id", b.id).in("status", ["new", "confirmed"]).select("id, items");
   if (done.error) { console.error("[orders] cancel after refund failed:", done.error.message); return `Сумата е върната, но отказът не се записа (${done.error.message}). Натисни Откажи отново.`; }
-  if (done.data?.length) { await restockOrderOnce(supabase, b.id, (done.data[0] as { items: OrderItem[] }).items, (it) => restockOrderItems(supabase, it as OrderItem[])); await cancelParcelsOf(supabase, [b.id]); }
+  if (done.data?.length) { await restockOrderOnce(supabase, b.id, (done.data[0] as { items: OrderItem[] }).items, (it) => restockOrderItems(supabase, it as OrderItem[], { reason: "cancel", ref: b.order_ref, note: `${category}, платена с карта` })); await cancelParcelsOf(supabase, [b.id]); }
   revalidatePath(ORDERS_PATH);
   const labelMsg = await cancelLabels(supabase, [b.id]);
   if (done.data?.length) await tellPartner([b.id]);
@@ -317,7 +326,7 @@ export async function cancelOrders(ids: number[], category: string, reason: stri
   const { error } = await supabase.from("orders").update(patch).in("id", ids);
   if (error) { console.error("[orders] bulk cancel error:", error.message); return error.message; }
   for (const o of before) {
-    if (HOLDS_STOCK(o.status)) await restockOrderOnce(supabase, o.id, o.items, (it) => restockOrderItems(supabase, it as OrderItem[]));
+    if (HOLDS_STOCK(o.status)) await restockOrderOnce(supabase, o.id, o.items, (it) => restockOrderItems(supabase, it as OrderItem[], { reason: "cancel", ref: o.order_ref, note: category }));
   }
   await cancelParcelsOf(supabase, ids);
   revalidatePath(ORDERS_PATH);
@@ -343,7 +352,7 @@ export async function cancelAsDuplicate(id: number, reason = "duplicate"): Promi
     .update({ status: "cancelled", cancel_category: "duplicate", cancel_reason: reason })
     .eq("id", id).in("status", ["new", "confirmed"]).select("id, items");
   if (done.error) { console.error("[orders] cancel-as-duplicate error:", done.error.message); return done.error.message; }
-  if (done.data?.length) { await restockOrderOnce(supabase, id, (done.data[0] as { items: OrderItem[] }).items, (it) => restockOrderItems(supabase, it as OrderItem[])); await cancelParcelsOf(supabase, [id]); }
+  if (done.data?.length) { await restockOrderOnce(supabase, id, (done.data[0] as { items: OrderItem[] }).items, (it) => restockOrderItems(supabase, it as OrderItem[], { reason: "cancel", ref: b.order_ref, note: "дубликат" })); await cancelParcelsOf(supabase, [id]); }
   revalidatePath(ORDERS_PATH);
   const labelMsg = await cancelLabels(supabase, [id]);
   if (done.data?.length) await tellPartner([id]);
@@ -462,7 +471,8 @@ export async function cancelParcel(shipmentId: number): Promise<string | null> {
   if (!data?.length) return "Пратката е променена междувременно. Презареди.";
   const { cancelShipmentLabel } = await import("@/lib/econt-shipping");
   const lab = await cancelShipmentLabel(p.sb, shipmentId);
-  await restockParcelOnce(p.sb, shipmentId, (it) => restockOrderItems(p.sb, it as OrderItem[]));
+  const pref = await orderRefOf(p.sb, p.s.order_id);
+  await restockParcelOnce(p.sb, shipmentId, (it) => restockOrderItems(p.sb, it as OrderItem[], { reason: "cancel", ref: pref, note: "отказана пратка" }));
   await syncOrderFromShipments(p.sb, p.s.order_id);
   revalidatePath(ORDERS_PATH);
   if (p.s.ship_group === "partner") {   // HIS parcel alone was cancelled (Коко's part still goes): tell him; Коко's parcel: nothing to him
@@ -481,15 +491,14 @@ export async function markParcelReturned(shipmentId: number): Promise<string | n
   return null;
 }
 
-/** "Взех пратката" for ONE parcel: its lines (only) go back to stock, once. */
-export async function markParcelRestocked(shipmentId: number): Promise<string | null> {
+/** "На рафта" / "Брак" for ONE returned parcel of a mixed order (owner 12.12.2026): only HIS parcel (Деивид the women's jewellery,
+ *  Коко his own). "На рафта" puts its lines back in stock, "Брак" does not; both are written to the stock history. Once. */
+export async function decideParcelReturn(shipmentId: number, decision: "shelf" | "scrap"): Promise<string | null> {
   const p = await parcelForAdmin(shipmentId);
   if ("err" in p) return p.err ?? null;
-  const { data } = await p.sb.from("order_shipments").update({ status: "restocked" }).eq("id", shipmentId).eq("status", "returning").select("id");
-  if (!data?.length) return "Пратката не е в „връща се“.";
-  const done = await restockParcelOnce(p.sb, shipmentId, (it) => restockOrderItems(p.sb, it as OrderItem[]));
+  const res = await decideParcelReturnTx(p.sb, shipmentId, decision === "scrap" ? "scrap" : "shelf", await actorEmail());
   revalidatePath(ORDERS_PATH);
-  return done ? null : "Вече е получена — наличността не се вдига втори път.";
+  return res === "done" ? null : "Тази пратка вече е проверена (или не е върната).";
 }
 
 // Ship a Romanian order: AWB of the Romanian courier (typed in by hand) + optional tracking link, then the customer's Romanian
@@ -598,11 +607,11 @@ export async function markReturned(id: number, expected?: string | null): Promis
 // status 'restocked' + leather +1. Idempotent (blocked if already restocked, so
 // a later cron pass can't double-count). Uses the admin's own session so the
 // audit trigger records WHO pressed it (restocked_source also records 'button').
-export async function markRestocked(id: number): Promise<string | null> {
+export async function decideReturn(id: number, decision: "shelf" | "scrap"): Promise<string | null> {
   { const denied = await fulfillmentBlock([id]); if (denied) return denied; }
   const supabase = await adminDb();
-  const res = await markRestockedTx(supabase, id, "button", new Date().toISOString());
-  if (res === "already") return "Вече е получена — наличността не се вдига втори път.";
+  const res = await decideReturnTx(supabase, id, decision === "scrap" ? "scrap" : "shelf", await actorEmail());
+  if (res === "already") return "Тази пратка вече е проверена — наличността не се променя втори път.";
   revalidatePath(ORDERS_PATH);
   return null;
 }
@@ -672,7 +681,7 @@ export async function openComplaint(
   }
   // wallet_inventory +1 — only on the transition that just set complaint_restocked_at,
   // so a repeated press (or a later edit of the claim) can never double-count.
-  if (patch.complaint_restocked_at) await restockOrderItems(supabase, before.items);
+  if (patch.complaint_restocked_at) await restockOrderItems(supabase, before.items, { reason: "complaint", ref: before.order_ref });
   revalidatePath(ORDERS_PATH);
 
   // A card order is refunded by hand in Stripe, exactly like a returned parcel.
@@ -966,11 +975,12 @@ export async function createManualOrder(input: ManualOrderInput): Promise<{ ok: 
   for (let attempt = 0; attempt < 3; attempt++) {
     reserveItems = [...wanted].map(([slug, qty]) => ({ slug, qty: avail.has(slug) ? Math.min(qty, avail.get(slug)!) : qty })).filter((x) => x.qty > 0);
     if (!reserveItems.length) break;
-    const { data: res, error: resErr } = await supabase.rpc("reserve_wallet_stock", { p_items: reserveItems });
-    if (resErr) { console.error("[orders] manual reserve error:", resErr.message); return { ok: false, message: "Проблем с проверката на наличността, опитай пак." }; }
-    if (res && (res as { ok?: boolean }).ok === false) {
+    let res: Awaited<ReturnType<typeof reserveStock>>;
+    try { res = await reserveStock(supabase, reserveItems, { reason: "manual_order", ref, actor: await actorEmail() }); }   // + history rows
+    catch (e) { console.error("[orders] manual reserve error:", e instanceof Error ? e.message : e); return { ok: false, message: "Проблем с проверката на наличността, опитай пак." }; }
+    if (!res.ok) {
       // someone bought one in between: take the fresh counts and reserve again (all-or-nothing, so nothing was taken this time)
-      for (const s of (res as { shortfall?: { slug: string; available: number }[] }).shortfall ?? []) avail.set(s.slug, Math.max(0, Number(s.available) || 0));
+      for (const s of res.shortfall) avail.set(s.slug, Math.max(0, Number(s.available) || 0));
       reserveItems = [];
       if (attempt === 2) return { ok: false, message: "Наличността се промени точно сега, опитай пак." };
       continue;
@@ -978,6 +988,16 @@ export async function createManualOrder(input: ManualOrderInput): Promise<{ ok: 
     break;
   }
   if (reserveItems.length) await refreshStockPages(reserveItems, "reserved");
+  // what each line really took: the reserved units of a product are handed to its lines in order; a product without an inventory
+  // row is sold without a cap (the RPC skips it), so its lines count as taken.
+  const left = new Map(reserveItems.map((x) => [x.slug, x.qty]));
+  const reservedFlag = (slug: string | undefined, qty: number): { stock_reserved: boolean; stock_reserved_qty?: number } => {
+    const sl = String(slug ?? "");
+    if (!sl || !avail.has(sl)) return { stock_reserved: true };
+    const take = Math.min(Math.max(1, Number(qty) || 1), left.get(sl) ?? 0);
+    left.set(sl, (left.get(sl) ?? 0) - take);
+    return take >= (Math.max(1, Number(qty) || 1)) ? { stock_reserved: true } : take > 0 ? { stock_reserved: true, stock_reserved_qty: take } : { stock_reserved: false };
+  };
   const soldOut = [...wanted].map(([slug, qty]) => {
     const short = qty - (reserveItems.find((x) => x.slug === slug)?.qty ?? 0);
     const nm = lines.find((l) => l.slug === slug)?.name ?? slug;
@@ -993,7 +1013,9 @@ export async function createManualOrder(input: ManualOrderInput): Promise<{ ok: 
     address:         input.address.trim(),
     shipping_method: shippingMethod,
     courier:         input.courier,
-    items:           lines.map((l) => ({ name: l.name, sku: l.sku, slug: l.slug, price: l.price, currency: l.currency, quantity: l.quantity, qty: l.quantity })),
+    // stock_reserved (owner 12.12.2026): did this line really take its units? A line added at 0 did not, and its cancel / return
+    // gives nothing back (lib/stock-ledger.ts heldLines); a line only partly there carries stock_reserved_qty.
+    items:           lines.map((l) => ({ name: l.name, sku: l.sku, slug: l.slug, price: l.price, currency: l.currency, quantity: l.quantity, qty: l.quantity, ...reservedFlag(l.slug, l.quantity) })),
     subtotal:        freeReplacement ? 0 : goods,
     // Delivery €5 per order like the site (lib/shipping-rules.ts, 01.12.2026); a typed sum is the goods, the fee comes on top.
     shipping_cost:   shippingCost,
@@ -1008,7 +1030,7 @@ export async function createManualOrder(input: ManualOrderInput): Promise<{ ok: 
   });
   if (error) {
     console.error("[orders] manual create error:", error.message);
-    if (reserveItems.length) await restockOrderItems(supabase, reserveItems.map((x) => ({ slug: x.slug, quantity: x.qty }) as OrderItem)); // undo only what was reserved
+    if (reserveItems.length) await restockOrderItems(supabase, reserveItems.map((x) => ({ slug: x.slug, quantity: x.qty }) as OrderItem), { reason: "manual_order_failed", ref }); // undo only what was reserved
     return { ok: false, message: error.message };
   }
   if (soldOut.length) {

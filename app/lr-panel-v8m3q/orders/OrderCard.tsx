@@ -17,7 +17,7 @@ import {
   shipRoOrder,
   markCompleted,
   markReturned,
-  markRestocked,
+  decideReturn,
   setFake,
   restoreFake,
   addOrderNote,
@@ -694,17 +694,26 @@ export function OrderCard({
           )}
 
           {cancelStep === "closed" && order.status === "returning" && (
+            // Owner 12.12.2026: a return goes back in stock only after someone checks the piece. "На рафта" = +units, "Брак" = nothing
+            // back; both are written to Инвентар → История.
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
-              <span style={{ color: "#FAC775", fontSize: 12 }}>⏳ Чака да я получа обратно от {ro ? "куриера" : "Еконт"}</span>
-              <button disabled={pending} onClick={() => run(() => markRestocked(order.id))} style={primaryBtn}>Взех пратката</button>
+              <span style={{ color: "#FAC775", fontSize: 12 }}>
+                {order.return_received_at
+                  ? `📦 Върната — чака проверка · при нас от ${fmtDate(order.return_received_at)}`
+                  : `⏳ Чака да я получа обратно от ${ro ? "куриера" : "Еконт"}`}
+              </span>
+              <span style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                <button disabled={pending} onClick={() => { if (confirm("Стоката е проверена и цяла: връщам я в наличност (+1 за всеки артикул)?")) run(() => decideReturn(order.id, "shelf")); }} style={primaryBtn}>На рафта</button>
+                <button disabled={pending} onClick={() => { if (confirm("Брак: стоката НЕ се връща в наличност. Сигурен ли си?")) run(() => decideReturn(order.id, "scrap")); }} style={outlineBtn("#A32D2D", "#F09595")}>Брак</button>
+              </span>
             </div>
           )}
 
           {cancelStep === "closed" && order.status === "restocked" && (
             <span style={{ color: "#97C459", fontSize: 12 }}>
-              ✓ Взета · стоката е върната в наличност
+              {order.restocked_source === "scrap" ? "✓ Проверена · брак (не е върната в наличност)" : "✓ Взета · стоката е върната в наличност"}
               {order.restocked_at ? ` · ${fmtDate(order.restocked_at)}` : ""}
-              {order.restocked_source ? ` · ${order.restocked_source === "cron" ? "авто от Еконт" : "ръчно"}` : ""}
+              {order.restocked_source === "cron" ? " · авто от Еконт" : order.restocked_source === "button" ? " · ръчно" : ""}
             </span>
           )}
 

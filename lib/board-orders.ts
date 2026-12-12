@@ -19,6 +19,7 @@ export async function attachShipments(sb: SupabaseClient, orders: AdminOrder[]):
         id: r.id, ship_group: r.ship_group, items: r.items as never, cod_amount: r.cod_amount, shipping_amount: r.shipping_amount, goods_amount: r.goods_amount,
         mixed: r.mixed, status: r.status, return_kind: r.return_kind, tracking_number: r.tracking_number, econt_shipment_number: r.econt_shipment_number,
         econt_label_status: r.econt_label_status, econt_label_error: r.econt_label_error, econt_label_account: r.econt_label_account, paid: hasCardMoney(o),
+        return_received_at: r.return_received_at ?? null, return_decision: r.return_decision ?? null,
       }));
     }
   } catch (e) { console.error("[orders] parcels unavailable:", e instanceof Error ? e.message : e); }
