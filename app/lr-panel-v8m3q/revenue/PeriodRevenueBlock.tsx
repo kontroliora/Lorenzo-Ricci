@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import type { PeriodRevenue, Totals, PeriodKey } from "@/lib/revenue-period";
+import type { PeriodRevenue, Totals, PeriodKey, Profit } from "@/lib/revenue-period";
 import { fmtNum, fmtEur0, fmtEur2 } from "@/lib/num-format";
 
 // Оборот по период (owner, 01.12.2026): period buttons + month dropdown + от–до, the period's figures against the previous equal
@@ -111,9 +111,13 @@ export function PeriodRevenueBlock({ data, monthOptions }: { data: PeriodRevenue
         <Stat label="Поръчан оборот" value={eur0(cur.ordered)} accent="#FAC775"
           sub={<>всички поръчки, вкл. доставка {eur0(cur.shipping)}</>}
           delta={<Delta cur={cur.ordered} prev={prev.ordered} />} prevText={eur0(prev.ordered)} />
-        <Stat label="Събран оборот" value={eur0(cur.collected)} accent="#7DD3A8"
-          sub={<>доставени + платени с карта{cur.complaints > 0 && <> · −{eur0(cur.complaints)} рекламации</>}{cur.open > 0 && <> · още в процес {eur0(cur.open)} ({cur.openCount})</>}</>}
+        <Stat label="Влезли пари" value={eur0(cur.collected)} accent="#7DD3A8"
+          sub={<>наложен платеж от Еконт {eur0(cur.collectedCod)} · карти {eur0(cur.collectedCard)}{cur.complaints > 0 && <> · −{eur0(cur.complaints)} рекламации</>}
+            {cur.estimatedCount > 0 && <><br /><span style={{ color: "#FAC775" }}>от тях {eur0(cur.estimated)} ({cur.estimatedCount} пратки) още без данни от Еконт – по дата на доставка</span></>}</>}
           delta={<Delta cur={cur.collected} prev={prev.collected} />} prevText={eur0(prev.collected)} />
+        <Stat label="При Еконт, още неизплатени" value={eur0(cur.atEcont)} accent="#85B7EB"
+          sub={<>взети от клиента през периода, Еконт още не ги е превел</>}
+          delta={<span style={{ color: "rgba(255,255,255,0.35)" }}>{cur.open > 0 ? <>в път / непотвърдени: {eur0(cur.open)} ({cur.openCount})</> : "—"}</span>} prevText={eur0(prev.atEcont)} />
         <Stat label="Отказан / върнат" value={`${eur0(cur.refused)} · ${pct1(refusedPct(cur))}`} accent="#F09595"
           sub={<>{cur.refusedCount} {cur.refusedCount === 1 ? "поръчка" : "поръчки"} отказани или непотърсени</>}
           delta={<Delta cur={refusedPct(cur)} prev={refusedPct(prev)} lowerIsBetter points />} prevText={pct1(refusedPct(prev))} />
@@ -122,21 +126,23 @@ export function PeriodRevenueBlock({ data, monthOptions }: { data: PeriodRevenue
         <Stat label="Среден размер на поръчката" value={eur2(cur.avg)}
           delta={<Delta cur={cur.avg} prev={prev.avg} />} prevText={eur2(prev.avg)} />
         <Stat label="Реклама · ROAS" value={spend.cur == null ? "—" : `${eur0(spend.cur)}${roasCur != null ? ` · ${roasCur.toFixed(2)}` : ""}`}
-          sub={<>ROAS = събран ÷ реклама{roasGross != null && <> · по поръчан {roasGross.toFixed(2)}</>}</>}
+          sub={<>ROAS = влезли пари ÷ реклама{roasGross != null && <> · по поръчан {roasGross.toFixed(2)}</>}</>}
           delta={roasCur != null && roasPrev != null ? <Delta cur={roasCur} prev={roasPrev} /> : <span style={{ color: "rgba(255,255,255,0.35)" }}>—</span>}
           prevText={roasPrev != null ? roasPrev.toFixed(2) : prevText} />
       </div>
+
+      <ProfitBox p={data.profit} synced={data.econtSynced} label={p.label} />
 
       <Chart data={data} />
 
       {/* By month */}
       <div style={box}>
-        <div style={{ ...cap, marginBottom: 10 }}>По месеци · по датата на поръчката</div>
+        <div style={{ ...cap, marginBottom: 10 }}>По месеци · поръчан/отказан по датата на поръчката, влезли пари по датата на плащането</div>
         <div style={{ overflowX: "auto" }}>
           <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13, fontVariantNumeric: "tabular-nums", minWidth: 520 }}>
             <thead>
               <tr style={{ color: "rgba(255,255,255,0.45)", fontSize: 11, textAlign: "right" }}>
-                {["Месец", "Поръчан", "Събран", "Отказан %", "Поръчки", "Среден размер"].map((h, i) => (
+                {["Месец", "Поръчан", "Влезли пари", "Отказан %", "Поръчки", "Среден размер"].map((h, i) => (
                   <th key={h} style={{ padding: "6px 8px", fontWeight: 400, textAlign: i === 0 ? "left" : "right", borderBottom: "0.5px solid rgba(255,255,255,0.1)" }}>{h}</th>
                 ))}
               </tr>
@@ -160,8 +166,9 @@ export function PeriodRevenueBlock({ data, monthOptions }: { data: PeriodRevenue
           </table>
         </div>
         <div style={{ color: "rgba(255,255,255,0.35)", fontSize: 11, marginTop: 8, lineHeight: 1.55 }}>
-          Всичко в този блок е по <b style={{ color: "rgba(255,255,255,0.55)" }}>датата на поръчката</b> (00:00–23:59 българско време): поръчките от периода и какво е станало с тях.
-          Фалшивите/тестовите и неплатените опити с карта не се броят. Сумите са с доставката, Румъния в € по курса. Събраният оборот на текущия месец още расте, докато пратките се доставят.
+          <b style={{ color: "rgba(255,255,255,0.55)" }}>Влезли пари</b> = реално получените пари в периода, по деня, в който са дошли: наложеният платеж по деня, в който Еконт ни го е изплатил (сумата, която клиентът е платил), картите по деня на плащането, минус върнатите пари по рекламации.
+          Карта, после отказана/върната, не се брои (парите са върнати). Поръчан, отказан, брой и среден размер са по <b style={{ color: "rgba(255,255,255,0.55)" }}>датата на поръчката</b> (00:00–23:59 българско време).
+          Фалшивите/тестовите и неплатените опити с карта не се броят. Румъния в € по курса.
           Блоковете по-долу са по <b style={{ color: "rgba(255,255,255,0.55)" }}>датата на доставяне</b> и не следват този филтър.
         </div>
       </div>
@@ -205,6 +212,47 @@ function Chart({ data }: { data: PeriodRevenue }) {
         })}
       </svg>
       <div style={{ fontSize: 11, color: "rgba(255,255,255,0.35)", marginTop: 4 }}>Горна линия ≈ {eur0(nice)}{data.chart.weekly ? " на седмица" : " на ден"} · задръж мишката върху стълбче за точните суми.</div>
+    </div>
+  );
+}
+
+function ProfitBox({ p, synced, label }: { p: Profit; synced: boolean; label: string }) {
+  const line = (name: React.ReactNode, v: number | null, note?: React.ReactNode, strong?: boolean, color?: string) => (
+    <tr>
+      <td style={{ padding: "5px 8px", color: strong ? "#fff" : "rgba(255,255,255,0.75)", fontWeight: strong ? 500 : 400, borderBottom: "0.5px solid rgba(255,255,255,0.05)" }}>
+        {name}{note && <div style={{ color: "rgba(255,255,255,0.38)", fontSize: 11 }}>{note}</div>}
+      </td>
+      <td style={{ ...td, color: color ?? (strong ? "#fff" : "rgba(255,255,255,0.8)"), fontWeight: strong ? 500 : 400, verticalAlign: "top" }}>{v == null ? "няма данни" : eur2(v)}</td>
+    </tr>
+  );
+  const minus = (n: number | null) => (n == null ? null : -n);
+  return (
+    <div style={box}>
+      <div style={{ ...cap, marginBottom: 10 }}>Печалба · {label} · от реално влезлите пари</div>
+      {!synced && (
+        <div style={{ background: "rgba(250,199,117,0.08)", border: "0.5px solid rgba(250,199,117,0.35)", borderRadius: 8, padding: "8px 12px", fontSize: 12, color: "rgba(255,255,255,0.75)", marginBottom: 10, lineHeight: 1.5 }}>
+          Още няма данни от Еконт (таблицата econt_money е празна или не е създадена). Наложеният платеж е по дата на доставка, а разходите за Еконт – по старата оценка за върнати пратки. Щом синхронизацията мине, числата стават реалните от Еконт.
+        </div>
+      )}
+      <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13, fontVariantNumeric: "tabular-nums" }}>
+        <tbody>
+          {line("Влезли пари", p.income, null, true, "#7DD3A8")}
+          {line(`ДДС ${p.rates.vat}% за внасяне`, minus(p.vat), p.rates.vatRegistered ? <>ДДС в продажбите {eur2(p.vatOut)}{p.vatIn > 0 && <> − ДДС в таксите на Еконт {eur2(p.vatIn)}</>}</> : "не сме регистрирани по ДДС")}
+          {line("Себестойност на стоката", minus(p.cogs), <>на поръчките, чиито пари са влезли в периода{p.cogsMissing > 0 && <span style={{ color: "#F09595" }}> · {p.cogsMissing} бр. без себестойност (броят се 0 €) – попълни в Инвентар</span>}</>)}
+          {line("Реклама (Meta)", minus(p.ads), "както в таба ROAS")}
+          {line("Еконт – реални такси", minus(p.econt), p.econt == null ? "няма данни от Еконт" : <>{p.econtWaybills} товарителници, изпратени в периода{p.econtReturns > 0 && <>, от тях {p.econtReturns} за връщане</>}{p.rates.vatRegistered && " · без ДДС (ДДС-то се приспада)"}{p.econtUnknown > 0 && <span style={{ color: "#FAC775" }}> · {p.econtUnknown} още без цена</span>}</>)}
+          {p.returnsEstimate > 0 && line("Върнати пратки (оценка)", -p.returnsEstimate, "отказани пратки, за които Еконт още не е дал цена – по сумата от Настройки")}
+          {line("Stripe такси", minus(p.stripe), p.stripeMissing > 0 ? <span style={{ color: "#FAC775" }}>{p.stripeMissing} плащания без такса (Stripe не се чете)</span> : "реалните такси от Stripe")}
+          {line("Печалба преди данъци", p.beforeTax, null, true)}
+          {line(`Данък печалба ${p.rates.corp}%`, minus(p.corpTax))}
+          {line("Печалба след данък", p.afterTax, null, true)}
+          {line(`Данък дивидент ${p.rates.div}%`, minus(p.dividendTax))}
+          {line("Остават за теб", p.toOwner, null, true, p.toOwner >= 0 ? "#4ADE80" : "#F87171")}
+        </tbody>
+      </table>
+      <div style={{ color: "rgba(255,255,255,0.35)", fontSize: 11, marginTop: 8, lineHeight: 1.55 }}>
+        Данъкът печалба е годишен – тук е сметнат само за периода, за ориентир. Разходи извън сайта (наем, заплати, счетоводство, стока, купена но непродадена) не са включени.
+      </div>
     </div>
   );
 }

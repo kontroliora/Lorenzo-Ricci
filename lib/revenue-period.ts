@@ -6,8 +6,14 @@ import { isPaidCard } from "@/lib/payments";
 import { sofiaDay, shiftDay } from "@/lib/sofia-time";
 import { getSpendForDays } from "@/lib/roas";
 import { MAIN_SITE_FILTER } from "./source-site";
+import { readEcontMoney, type EcontMoneyRow } from "@/lib/econt-money";
+import { readFinanceSettings, getUnitCostResolver, readStripeFees } from "@/lib/finance";
 
 // ── Оборот по период (owner, 01.12.2026) ─────────────────────────────────────
+// 13.12.2026 (owner: "искам да са реално изкараните пари"): "collected" and the profit are now REAL MONEY by the day it came in:
+//   наложен платеж = what Econt says it paid out to us (econt_money.cod_paid_at, the amount the customer paid), card = paid_at.
+//   Not yet synced from Econt -> the delivered order by its delivery day, counted as an estimate and shown as such.
+// The rest (поръчан, отказан, брой, среден) stays by the ORDER date, as below.
 // Every figure here is by the ORDER date (created_at, Europe/Sofia day 00:00–23:59), so a period's "поръчан", "събран" and "отказан"
 // are the same orders followed to their outcome. The blocks further down the Оборот page stay by the DELIVERY date (owner_revenue()).
 // Which orders count: the same rule as the ROAS tab — not marked fake/test (excluded_from_stock) and not an unpaid card attempt.
@@ -29,7 +35,12 @@ export type Period = {
 export type Totals = {
   ordered: number;       // every counted order, € incl. shipping
   shipping: number;      // shipping inside `ordered`
-  collected: number;     // money actually in: delivered (COD received) + paid by card, minus рекламации given back
+  collected: number;     // REAL money in during the period (by the day it came in): COD paid out by Econt + card payments − рекламации
+  collectedCod: number;  // of it: наложен платеж paid out by Econt (or estimated, see estimated*)
+  collectedCard: number; // of it: card payments
+  estimated: number;     // of collectedCod: delivered orders not yet confirmed by Econt's payout data (delivery day, order total)
+  estimatedCount: number;
+  atEcont: number;       // collected by Econt from the customer in the period, not paid out to us yet
   refused: number;       // cancelled + not collected / returned
   refusedCount: number;
   open: number;          // still in progress: new / confirmed / shipped and not yet paid
@@ -49,6 +60,32 @@ export type PeriodRevenue = {
   months: ({ month: string; label: string } & Totals)[];   // newest first, only months with orders
   chart: { weekly: boolean; points: ChartPoint[] };
   spend: { cur: number | null; prev: number | null };       // ad spend (same source as the ROAS tab); null = not available
+  profit: Profit;                                            // real-money profit of the period
+  econtSynced: boolean;                                      // econt_money exists and has rows
+};
+
+/** Profit of the period on the money that really came in (owner, 13.12.2026). null = that cost is unknown (not in the data). */
+export type Profit = {
+  income: number;          // = cur.collected
+  vat: number;             // output VAT inside income (registered) minus the VAT inside Econt's charges
+  vatOut: number;
+  vatIn: number;
+  cogs: number;            // cost of the goods of the orders whose money came in
+  cogsMissing: number;     // items without a cost price
+  ads: number | null;
+  econt: number | null;    // Econt's charges for waybills sent in the period (without VAT when registered), real from Econt
+  econtWaybills: number;
+  econtReturns: number;    // of econtWaybills: return waybills
+  econtUnknown: number;    // waybills sent in the period without Econt price data yet
+  returnsEstimate: number; // refused parcels without Econt data: return_cost_per_parcel each (as before)
+  stripe: number | null;
+  stripeMissing: number;
+  beforeTax: number;
+  corpTax: number;
+  afterTax: number;
+  dividendTax: number;
+  toOwner: number;
+  rates: { vat: number; corp: number; div: number; vatRegistered: boolean };
 };
 
 export const MONTHS_BG = ["Януари", "Февруари", "Март", "Април", "Май", "Юни", "Юли", "Август", "Септември", "Октомври", "Ноември", "Декември"];
@@ -120,18 +157,23 @@ export function resolvePeriod(sp: Record<string, string | string[] | undefined>,
 }
 
 // ── Orders ───────────────────────────────────────────────────────────────────
+type Item = { slug?: unknown; quantity?: unknown; qty?: unknown };
 type Row = {
-  status: string; total: number | null; shipping_cost: number | null; excluded_from_stock: boolean | null;
+  id: number; status: string; total: number | null; shipping_cost: number | null; excluded_from_stock: boolean | null;
   payment_method?: string | null; payment_status?: string | null; ship_country?: string | null; created_at: string;
+  completed_at?: string | null; paid_at?: string | null; returning_at?: string | null; stripe_payment_intent?: string | null; items?: Item[] | null;
   complaint_at?: string | null; complaint_amount?: number | null; complaint_state?: string | null;
 };
-type Counted = { day: string; status: string; eur: number; ship: number; paid: boolean; complaint: number };
+type Counted = { day: string; status: string; eur: number; ship: number };
+/** One amount of money that came in (or went back) on a day. */
+type Money = { day: string; amount: number; kind: "cod" | "card" | "est" | "complaint" | "at_econt"; orderId: number };
 
 async function readOrders(): Promise<Row[]> {
   const sb = supabaseAdmin();
-  const base = "status, total, shipping_cost, excluded_from_stock, payment_method, payment_status, ship_country, created_at";
+  const base = "id, status, total, shipping_cost, excluded_from_stock, payment_method, payment_status, ship_country, created_at, completed_at";
+  const extra = "paid_at, returning_at, stripe_payment_intent, items";
   // Without the рекламации columns (orders_complaints.sql not run) the figures are simply without them.
-  for (const cols of [`${base}, complaint_at, complaint_amount, complaint_state`, base]) {
+  for (const cols of [`${base}, ${extra}, complaint_at, complaint_amount, complaint_state`, `${base}, ${extra}`, base]) {
     const rows: Row[] = [];
     let failed = false;
     for (let from = 0; from < 200_000; from += 1000) {
@@ -146,18 +188,128 @@ async function readOrders(): Promise<Row[]> {
 }
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
+const dayOf = (iso: string | null | undefined) => (iso ? sofiaDay(new Date(iso)) : null);
 
-function totals(list: Counted[]): Totals {
-  const t: Totals = { ordered: 0, shipping: 0, collected: 0, refused: 0, refusedCount: 0, open: 0, openCount: 0, complaints: 0, count: 0, avg: 0 };
+/** Money events of every order: COD by Econt's payout day, card by the payment day, рекламации by their day. */
+function moneyOf(rows: Row[], econt: EcontMoneyRow[] | null): Money[] {
+  const byOrder = new Map<number, EcontMoneyRow[]>();
+  for (const e of econt ?? []) if (e.order_id != null && e.kind === "out") (byOrder.get(e.order_id) ?? byOrder.set(e.order_id, []).get(e.order_id)!).push(e);
+  const out: Money[] = [];
+  for (const r of rows) {
+    const rate = r.ship_country === "RO" ? EUR_RON : 1;
+    const total = (Number(r.total) || 0) / rate;
+    const gone = r.status === "cancelled" || isReturn(r.status);
+    if (isPaidCard(r)) {
+      if (!gone) out.push({ day: dayOf(r.paid_at) ?? dayOf(r.created_at)!, amount: total, kind: "card", orderId: r.id });
+    } else {
+      const ws = (byOrder.get(r.id) ?? []).filter((w) => (w.cod_collected ?? 0) > 0);
+      if (ws.length) {
+        for (const w of ws) {
+          if (w.cod_paid_at) out.push({ day: dayOf(w.cod_paid_at)!, amount: w.cod_collected!, kind: "cod", orderId: r.id });
+          else if (w.cod_collected_at) out.push({ day: dayOf(w.cod_collected_at)!, amount: w.cod_collected!, kind: "at_econt", orderId: r.id });
+        }
+      } else if (r.status === "completed" && total > 0) {
+        out.push({ day: dayOf(r.completed_at) ?? dayOf(r.created_at)!, amount: total, kind: "est", orderId: r.id });
+      }
+    }
+    if (r.status === "completed") {
+      const c = complaintAmountOf(r as never) / rate;
+      if (c > 0) out.push({ day: dayOf(r.complaint_at) ?? dayOf(r.completed_at) ?? dayOf(r.created_at)!, amount: c, kind: "complaint", orderId: r.id });
+    }
+  }
+  return out;
+}
+
+function totals(list: Counted[], money: Money[]): Totals {
+  const t: Totals = { ordered: 0, shipping: 0, collected: 0, collectedCod: 0, collectedCard: 0, estimated: 0, estimatedCount: 0, atEcont: 0,
+    refused: 0, refusedCount: 0, open: 0, openCount: 0, complaints: 0, count: 0, avg: 0 };
   for (const o of list) {
     t.count++; t.ordered += o.eur; t.shipping += o.ship;
     if (o.status === "cancelled" || isReturn(o.status)) { t.refused += o.eur; t.refusedCount++; }
-    else if (o.status === "completed" || o.paid) { t.collected += o.eur - o.complaint; t.complaints += o.complaint; }
-    else { t.open += o.eur; t.openCount++; }
+    else if (o.status !== "completed") { t.open += o.eur; t.openCount++; }
   }
-  for (const k of ["ordered", "shipping", "collected", "refused", "open", "complaints"] as const) t[k] = r2(t[k]);
+  for (const m of money) {
+    if (m.kind === "cod") t.collectedCod += m.amount;
+    else if (m.kind === "est") { t.collectedCod += m.amount; t.estimated += m.amount; t.estimatedCount++; }
+    else if (m.kind === "card") t.collectedCard += m.amount;
+    else if (m.kind === "complaint") t.complaints += m.amount;
+    else if (m.kind === "at_econt") t.atEcont += m.amount;
+  }
+  t.collected = t.collectedCod + t.collectedCard - t.complaints;
+  for (const k of ["ordered", "shipping", "collected", "collectedCod", "collectedCard", "estimated", "atEcont", "refused", "open", "complaints"] as const) t[k] = r2(t[k]);
   t.avg = t.count ? r2(t.ordered / t.count) : 0;
   return t;
+}
+
+/** Real-money profit of [from, to]. */
+async function profitOf(from: string, to: string, cur: Totals, money: Money[], rows: Row[], econt: EcontMoneyRow[] | null, ads: number | null): Promise<Profit> {
+  const { settings } = await readFinanceSettings();
+  const cost = await getUnitCostResolver(settings).catch(() => (() => null) as (s: string) => number | null);
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  const inP = (d: string | null) => !!d && d >= from && d <= to;
+  const regFrom = settings.vat_registration_date ?? "";
+  const vatOn = settings.vat_registered && to >= regFrom;
+  const vr = settings.vat_rate;
+
+  // goods cost: the orders whose money came in during the period (each order once)
+  const paidOrders = new Set(money.filter((m) => inP(m.day) && (m.kind === "cod" || m.kind === "est" || m.kind === "card")).map((m) => m.orderId));
+  let cogs = 0, cogsMissing = 0;
+  for (const id of paidOrders) for (const it of byId.get(id)?.items ?? []) {
+    const slug = typeof it.slug === "string" ? it.slug : "";
+    if (!slug) continue;
+    const q = Math.max(1, Math.floor(Number(it.quantity ?? it.qty ?? 1)) || 1);
+    const c = cost(slug);
+    if (c == null) cogsMissing += q; else cogs += q * c;
+  }
+
+  // Econt: its own charges for the waybills sent in the period (ours: sender part of outbound, whole price of a return waybill)
+  let econtGross = 0, econtWaybills = 0, econtReturns = 0, econtUnknown = 0;
+  const withEcont = new Set<number>();
+  for (const e of econt ?? []) {
+    const d = dayOf(e.send_at);
+    if (!inP(d)) continue;
+    if (e.order_id != null) withEcont.add(e.order_id);
+    const c = e.kind === "return" ? (e.total_price ?? (e.sender_due ?? 0) + (e.receiver_due ?? 0)) : e.sender_due;
+    if (c == null) { econtUnknown++; continue; }
+    econtGross += c; econtWaybills++; if (e.kind === "return") econtReturns++;
+  }
+  // refused parcels Econt has not told us about yet: the old flat estimate per parcel
+  let returnsEstimate = 0;
+  for (const r of rows) if (isReturn(r.status) && !withEcont.has(r.id) && inP(dayOf(r.returning_at)) && settings.return_cost_per_parcel != null) returnsEstimate += settings.return_cost_per_parcel;
+  const econtNet = vatOn ? econtGross / (1 + vr / 100) : econtGross;
+
+  // Stripe: the real fee of each card payment of the period
+  const cardIds = money.filter((m) => inP(m.day) && m.kind === "card").map((m) => m.orderId);
+  let stripe: number | null = 0, stripeMissing = 0;
+  if (cardIds.length) {
+    const first = cardIds.map((id) => byId.get(id)?.paid_at ?? byId.get(id)?.created_at ?? "").filter(Boolean).sort()[0] ?? null;
+    const fees = await readStripeFees(first).catch(() => null);
+    for (const id of cardIds) {
+      const pi = byId.get(id)?.stripe_payment_intent;
+      const f = pi && fees ? fees.get(pi) : undefined;
+      if (f != null) stripe += f;
+      else if (settings.stripe_fee_percent != null || settings.stripe_fee_fixed != null) stripe += (Number(byId.get(id)?.total) || 0) * (settings.stripe_fee_percent ?? 0) / 100 + (settings.stripe_fee_fixed ?? 0);
+      else stripeMissing++;
+    }
+    if (stripeMissing === cardIds.length) stripe = null;
+  }
+
+  const income = cur.collected;
+  const vatOut = vatOn ? income * vr / (100 + vr) : 0;
+  const vatIn = vatOn ? econtGross - econtNet : 0;
+  const vat = vatOut - vatIn;
+  const econtLine = econt == null ? null : econtNet;
+  const beforeTax = income - vatOut - cogs - (ads ?? 0) - econtNet - returnsEstimate - (stripe ?? 0);
+  const corpTax = beforeTax > 0 ? beforeTax * settings.corporate_tax_rate / 100 : 0;
+  const afterTax = beforeTax - corpTax;
+  const dividendTax = afterTax > 0 ? afterTax * settings.dividend_tax_rate / 100 : 0;
+  return {
+    income: r2(income), vat: r2(vat), vatOut: r2(vatOut), vatIn: r2(vatIn), cogs: r2(cogs), cogsMissing, ads: ads == null ? null : r2(ads),
+    econt: econtLine == null ? null : r2(econtLine), econtWaybills, econtReturns, econtUnknown, returnsEstimate: r2(returnsEstimate),
+    stripe: stripe == null ? null : r2(stripe), stripeMissing,
+    beforeTax: r2(beforeTax), corpTax: r2(corpTax), afterTax: r2(afterTax), dividendTax: r2(dividendTax), toOwner: r2(afterTax - dividendTax),
+    rates: { vat: vr, corp: settings.corporate_tax_rate, div: settings.dividend_tax_rate, vatRegistered: vatOn },
+  };
 }
 
 /** Owner only (null for anyone else). */
@@ -166,27 +318,23 @@ export async function getPeriodRevenue(sp: Record<string, string | string[] | un
   const today = sofiaDay();
   const period = resolvePeriod(sp, today);
 
-  const rows = await readOrders();
-  const orders: Counted[] = rows
-    .filter((r) => !r.excluded_from_stock && !isUnpaidCardAttempt(r))
-    .map((r) => {
-      const rate = r.ship_country === "RO" ? EUR_RON : 1;
-      return {
-        day: sofiaDay(new Date(r.created_at)),
-        status: r.status,
-        eur: (Number(r.total) || 0) / rate,
-        ship: (Number(r.shipping_cost) || 0) / rate,
-        paid: isPaidCard(r),
-        complaint: r.status === "completed" ? complaintAmountOf(r as never) / rate : 0,
-      };
-    });
+  const [allRows, econt] = await Promise.all([readOrders(), readEcontMoney(supabaseAdmin()).catch(() => null)]);
+  const rows = allRows.filter((r) => !r.excluded_from_stock && !isUnpaidCardAttempt(r));
+  const orders: Counted[] = rows.map((r) => {
+    const rate = r.ship_country === "RO" ? EUR_RON : 1;
+    return { day: sofiaDay(new Date(r.created_at)), status: r.status, eur: (Number(r.total) || 0) / rate, ship: (Number(r.shipping_cost) || 0) / rate };
+  });
+  const money = moneyOf(rows, econt);
 
   const inRange = (a: string, b: string) => orders.filter((o) => o.day >= a && o.day <= b);
-  const curList = inRange(period.from, period.to);
+  const moneyIn = (a: string, b: string) => money.filter((m) => m.day >= a && m.day <= b);
 
   const byMonth = new Map<string, Counted[]>();
   for (const o of orders) { const m = o.day.slice(0, 7); (byMonth.get(m) ?? byMonth.set(m, []).get(m)!).push(o); }
-  const months = [...byMonth.keys()].sort().reverse().map((m) => ({ month: m, label: monthLabel(m), ...totals(byMonth.get(m)!) }));
+  const moneyByMonth = new Map<string, Money[]>();
+  for (const m of money) { const k = m.day.slice(0, 7); (moneyByMonth.get(k) ?? moneyByMonth.set(k, []).get(k)!).push(m); }
+  const months = [...new Set([...byMonth.keys(), ...moneyByMonth.keys()])].filter((m) => m <= today.slice(0, 7)).sort().reverse()
+    .map((m) => ({ month: m, label: monthLabel(m), ...totals(byMonth.get(m) ?? [], moneyByMonth.get(m) ?? []) }));
 
   // Chart: one bar per day, per week (Monday start) when the period is longer than 90 days.
   const weekly = daysBetween(period.from, period.to) > 90;
@@ -197,11 +345,15 @@ export async function getPeriodRevenue(sp: Record<string, string | string[] | un
     const p: ChartPoint = { day: d, label: weekly ? `седм. от ${dm(d < period.from ? period.from : d)}` : dm(d), ordered: 0, collected: 0, count: 0 };
     points.push(p); idx.set(d, p);
   }
-  for (const o of curList) {
+  for (const o of inRange(period.from, period.to)) {
     const p = idx.get(weekly ? weekStart(o.day) : o.day);
+    if (p) { p.ordered += o.eur; p.count++; }
+  }
+  for (const m of moneyIn(period.from, period.to)) {
+    const p = idx.get(weekly ? weekStart(m.day) : m.day);
     if (!p) continue;
-    p.ordered += o.eur; p.count++;
-    if (!(o.status === "cancelled" || isReturn(o.status)) && (o.status === "completed" || o.paid)) p.collected += o.eur - o.complaint;
+    if (m.kind === "cod" || m.kind === "est" || m.kind === "card") p.collected += m.amount;
+    else if (m.kind === "complaint") p.collected -= m.amount;
   }
   for (const p of points) { p.ordered = r2(p.ordered); p.collected = r2(p.collected); }
 
@@ -210,12 +362,15 @@ export async function getPeriodRevenue(sp: Record<string, string | string[] | un
     getSpendForDays(period.prevFrom, period.prevTo).catch(() => null),
   ]);
 
+  const cur = totals(inRange(period.from, period.to), moneyIn(period.from, period.to));
+  const profit = await profitOf(period.from, period.to, cur, money, rows, econt, sc);
   return {
-    period, today,
-    cur: totals(curList),
-    prev: totals(inRange(period.prevFrom, period.prevTo)),
+    period, today, cur,
+    prev: totals(inRange(period.prevFrom, period.prevTo), moneyIn(period.prevFrom, period.prevTo)),
     months,
     chart: { weekly, points },
     spend: { cur: sc, prev: sp2 },
+    profit,
+    econtSynced: !!econt && econt.length > 0,
   };
 }

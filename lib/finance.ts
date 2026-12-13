@@ -219,7 +219,7 @@ async function readParcels(): Promise<Map<number, number>> {
 }
 
 /** Real Stripe fee per PaymentIntent (EUR), read only. null = Stripe could not be read (no key, network, permissions). */
-async function readStripeFees(sinceISO: string | null): Promise<Map<string, number> | null> {
+export async function readStripeFees(sinceISO: string | null): Promise<Map<string, number> | null> {
   if (!(process.env.STRIPE_SECRET_KEY ?? "").trim()) return null;
   try {
     const stripe = getStripe();
@@ -242,6 +242,21 @@ async function readStripeFees(sinceISO: string | null): Promise<Map<string, numb
     console.error("[finance] Stripe fees unavailable:", e instanceof Error ? e.message : e);
     return null;
   }
+}
+
+/** Cost per unit for a product slug: wallet_inventory.unit_cost, else the category default from the settings, else null (unknown).
+ *  Used by the real-money profit of the Оборот period block (lib/revenue-period.ts). */
+export async function getUnitCostResolver(settings: FinanceSettings): Promise<(slug: string) => number | null> {
+  const sb = await adminDb();
+  const res = await sb.from("wallet_inventory").select("slug, unit_cost");
+  const rows = (res.error ? [] : res.data ?? []) as { slug: string; unit_cost: number | null }[];
+  const db = new Map<string, number>(rows.filter((r) => r.unit_cost != null).map((r) => [r.slug, Number(r.unit_cost)]));
+  const cat = new Map<string, ProductCategory>(allProducts.map((p) => [p.slug, p.category]));
+  const def: Record<ProductCategory, number | null> = {
+    watches: settings.default_cost_watches, jewellery: settings.default_cost_jewellery, wallets: settings.default_cost_wallets,
+    cardholders: settings.default_cost_cardholders, bags: settings.default_cost_bags,
+  } as Record<ProductCategory, number | null>;
+  return (slug: string) => (db.has(slug) ? db.get(slug)! : cat.has(slug) ? def[cat.get(slug)!] ?? null : null);
 }
 
 /** Server-only. Returns null if not owner. Never throws for a missing table / column (see the header). */

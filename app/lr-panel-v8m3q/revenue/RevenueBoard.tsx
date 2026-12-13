@@ -278,8 +278,10 @@ function TaxSection({ finance, cur, last, all }: {
         )}
       </div>
 
-      {/* 3 waterfall cards */}
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: 10 }}>
+      {/* 13.12.2026 (owner): the profit is shown ONLY in the period block at the top, from the money that really came in. The old
+          three cards (by delivery date, Econt as a guess) gave a second, different profit for the same month - hidden. */}
+      <div style={{ color: "rgba(255,255,255,0.5)", fontSize: 12 }}>Печалбата се вижда горе, в блока „Печалба“ за избрания период – от реално влезлите пари и реалните такси на Еконт.</div>
+      <div style={{ display: "none" }}>
         {periods.map((p, i) => (
           <TaxWaterfallCard
             key={labels[i]}
