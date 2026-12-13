@@ -39,6 +39,10 @@ export const SALE_PAGE_TITLE = "Последната колекция на Loren
 /** The top bar's line (components/layout/AnnouncementBar.tsx). */
 export const LAST_SALE_BAR = "Последна разпродажба на Lorenzo Ricci · Доставка за 1–2 дни";
 
+/** Product page: the white "Последни бройки" badge next to the price. Hidden (owner, 13.12.2026: "скрий я, не я махай"); true = shown again.
+ *  Only that one badge - the product cards' labels and "Остават само N бр." are not affected. */
+export const SHOW_PRICE_LAST_PIECES_BADGE = false;
+
 /** Product page, under the price: the count only at or below this many units (owner: "≤ 20"). */
 export const RETIRE_COUNT_MAX = 20;
 /** Product page, under the price (owner 06.12.2026): only "Остават само N бр." at or below RETIRE_COUNT_MAX, else nothing (null).
