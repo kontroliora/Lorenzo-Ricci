@@ -8,7 +8,7 @@ import { reviewSummary } from "@/lib/reviews";
 import { useCountry } from "@/lib/country";
 import { displayPrice, eurText, isOnSale, requiresPrepayment } from "@/lib/price";
 import { PayLine } from "@/components/product/CodNote";
-import { LAST_SALE, retireLine, RETIRE_DELIVERY_LINE, SHOW_PRICE_LAST_PIECES_BADGE } from "@/lib/promo-phases";
+import { LAST_SALE, retireLine, RETIRE_DELIVERY_LINE } from "@/lib/promo-phases";
 import { StickyCartBar } from "@/components/product/StickyCartBar";
 import { CARD_PAYMENTS_ENABLED } from "@/lib/payments";
 import { trackFbEvent, trackWithCapi, genEventId } from "@/lib/fbq";
@@ -650,9 +650,8 @@ export function ProductInfo({ product, reviewCount = 0, reviewAvg, soldOut = [],
           {opo && <OnePlusOneBadge text={opo.text.bg.badge} />}
           {/* Watches (lib/watch-gift.ts): the same red badge - "+ КАРДХОЛДЪР ПОДАРЪК" */}
           {watchGift && <OnePlusOneBadge text={WATCH_GIFT_TEXT.badge} />}
-          {/* Last sale (lib/promo-phases.ts): the white "Последни бройки" badge next to the price. HIDDEN for now
-              (owner, 13.12.2026: "скрий я, не я махай") - set SHOW_PRICE_LAST_PIECES_BADGE = true to bring it back. */}
-          {SHOW_PRICE_LAST_PIECES_BADGE && shownCount !== 0 && (
+          {/* Last sale (lib/promo-phases.ts): "Последни бройки" on every product that can be bought */}
+          {shownCount !== 0 && (
             <span data-testid="last-pieces-badge" className="bg-white text-navy border border-navy/25 font-sans text-[10px] font-medium tracking-[0.18em] uppercase px-2.5 py-1 whitespace-nowrap">
               {LAST_SALE.badge}
             </span>
