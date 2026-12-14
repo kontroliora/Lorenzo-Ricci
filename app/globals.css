@@ -205,35 +205,18 @@ html.dark .logo-invert { filter: none; }
   -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 40%, transparent 66%);
   mask-image: linear-gradient(to bottom, #000 0%, #000 40%, transparent 66%);
 }
-/* Christmas hero (components/home/XmasHero.tsx, XMAS_PROMO): bordeaux ground, the photo's black dissolves into it, decor in % of
-   the photo box (.bf-hero-img), kept off the necklace (box ~55-88% x) and the bracelet (~48-85% x, 72-88% y). */
-.xm-hero { background: radial-gradient(ellipse 70% 80% at 22% 45%, #4a0e1b 0%, #2c0710 55%, #1a0409 100%); }
+/* Christmas hero (components/home/XmasHero.tsx, XMAS_PROMO): bordeaux ground matching public/hero-xmas.webp; the fade blends the
+   photo's empty left part and its edges into it. */
+.xm-hero { background: #2a0810; }
 .xm-hero-fade {
   background:
-    linear-gradient(to right, #2c0710 0%, rgba(44,7,16,.96) 38%, rgba(44,7,16,.7) 44%, rgba(44,7,16,.3) 50%, rgba(44,7,16,0) 56%),
-    linear-gradient(to left, rgba(26,4,9,.85) 0%, rgba(26,4,9,0) 9%),
-    linear-gradient(to bottom, rgba(26,4,9,.55) 0%, rgba(26,4,9,0) 10%),
-    linear-gradient(to top, rgba(26,4,9,.7) 0%, rgba(26,4,9,0) 12%);
+    linear-gradient(to right, #2a0810 0%, rgba(42,8,16,.9) 30%, rgba(42,8,16,.5) 40%, rgba(42,8,16,0) 48%),
+    linear-gradient(to bottom, rgba(42,8,16,.5) 0%, rgba(42,8,16,0) 8%);
 }
-.xm-hero-candle {
-  mix-blend-mode: screen;
-  background:
-    radial-gradient(ellipse 22% 30% at 55% 2%, rgba(255,176,96,.22) 0%, rgba(255,176,96,0) 100%),
-    radial-gradient(ellipse 30% 40% at 96% 92%, rgba(255,160,80,.10) 0%, rgba(255,160,80,0) 100%);
-}
-.xm-sprig-tr { left: 83%; top: -3%; width: 19%; transform: rotate(180deg); opacity: .95; }
-.xm-sprig-bl { left: 43%; bottom: -6%; width: 12%; transform: rotate(-8deg); }
-.xm-ribbon { left: 56%; bottom: 0; width: 44%; height: 11%; }
-.xm-gift { left: 87.5%; top: 56%; width: 11%; filter: drop-shadow(0 10px 18px rgba(0,0,0,.55)); }
-.xm-cta { background: #c9a84c; color: #2c0710; }
+.xm-cta { background: #c9a84c; color: #2a0810; }
 .xm-cta:hover { background: #e8d5a3; }
 @media (max-width: 639px) {
-  .xm-hero-fade { background: linear-gradient(to bottom, #2c0710 0%, rgba(44,7,16,.8) 14%, rgba(44,7,16,.3) 28%, rgba(44,7,16,0) 40%), linear-gradient(to top, rgba(26,4,9,.6) 0%, rgba(26,4,9,0) 10%); }
-  .xm-sprig-tr { left: 76%; top: 0; width: 16%; }
-  .xm-hero { background: linear-gradient(to bottom, #2c0710 0%, #2c0710 45%, #1a0409 100%); }
-  .xm-hero-candle { background: radial-gradient(ellipse 20% 22% at 60% 30%, rgba(255,176,96,.16) 0%, rgba(255,176,96,0) 100%); }
-  .xm-gift { left: 81.5%; top: 84%; width: 7.5%; }
-  .xm-ribbon { left: 47%; width: 40%; }
+  .xm-hero-fade { background: linear-gradient(to bottom, #2a0810 0%, rgba(42,8,16,.8) 14%, rgba(42,8,16,.3) 28%, rgba(42,8,16,0) 40%); }
 }
 @media (max-width: 639px) {
   .bf-hero-img { right: auto; top: auto; transform: none; left: -110cqw; bottom: 0; width: 234cqw; height: 130.6cqw; }
