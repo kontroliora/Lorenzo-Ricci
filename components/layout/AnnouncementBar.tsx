@@ -1,7 +1,9 @@
 import { LanguageSwitch } from "@/components/ui/LanguageSwitch";
 import { LAST_SALE_BAR } from "@/lib/promo-phases";
+import { XMAS_PROMO, XMAS_BAR } from "@/lib/xmas-promo";
 
 // The top black bar (owner, 06.12.2026): one fixed line for the last sale, no rotation, no dates (lib/promo-phases.ts).
+// XMAS_PROMO=true (lib/xmas-promo.ts): the Christmas line instead, still no countdown and no dates.
 // Phones: the same words on two short lines (one line does not fit 375px).
 
 export function AnnouncementBar() {
@@ -11,7 +13,7 @@ export function AnnouncementBar() {
         data-testid="announcement"
         className="font-sans text-[9px] sm:text-[10px] leading-[1.35] tracking-[0.08em] sm:tracking-[0.2em] uppercase text-white font-medium text-center sm:whitespace-nowrap [text-wrap:balance]"
       >
-        {LAST_SALE_BAR}
+        {XMAS_PROMO ? XMAS_BAR : LAST_SALE_BAR}
       </p>
       {/* Desktop only: on phones the switch lives in the menu and the footer (a switch beside the cart pushed the logo off-centre) */}
       <LanguageSwitch current="bg" className="hidden sm:flex absolute right-8 top-1/2 -translate-y-1/2 text-white" />

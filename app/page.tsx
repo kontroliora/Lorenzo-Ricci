@@ -1,5 +1,7 @@
 import { Hero } from "@/components/home/Hero";
 import { PromoHero } from "@/components/home/PromoHero";
+import { XmasHero } from "@/components/home/XmasHero";
+import { XMAS_PROMO } from "@/lib/xmas-promo";
 import { TrustBar } from "@/components/home/TrustBar";
 import { heroJewel } from "@/lib/hero";
 import { FeaturedWatches } from "@/components/home/FeaturedWatches";
@@ -75,7 +77,8 @@ export default async function HomePage() {
   return (
     <>
       {/* Last-sale hero (lib/promo-phases.ts): the women's collection photo with the last-sale texts */}
-      <PromoHero fallback={<Hero jewel={jewel} />} />
+      {/* XMAS_PROMO=true (lib/xmas-promo.ts): the Christmas hero; off = the last-sale hero as before */}
+      {XMAS_PROMO ? <XmasHero /> : <PromoHero fallback={<Hero jewel={jewel} />} />}
       <ReviewsLine stats={reviewStats} />
       <TrustBar />
       {saleLabel && salePct >= 5 && <SaleBanner label={saleLabel} pct={salePct} />}
