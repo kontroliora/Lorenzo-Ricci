@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
+import { writeTheme } from "@/lib/theme-storage";
 
 export function ThemeToggle({ className = "" }: { className?: string }) {
   const [isDark, setIsDark] = useState(false);
@@ -12,11 +13,11 @@ export function ThemeToggle({ className = "" }: { className?: string }) {
     const html = document.documentElement;
     if (isDark) {
       html.classList.remove("dark");
-      localStorage.setItem("theme", "light");
+      writeTheme("light");
       setIsDark(false);
     } else {
       html.classList.add("dark");
-      localStorage.setItem("theme", "dark");
+      writeTheme("dark");
       setIsDark(true);
     }
   };

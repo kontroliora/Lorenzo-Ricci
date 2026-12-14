@@ -1,10 +1,10 @@
 "use client";
 import { useEffect } from "react";
+import { readTheme } from "@/lib/theme-storage";
 
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
-    const saved = localStorage.getItem("theme");
-    if (saved === "dark") {
+    if (readTheme() === "dark") {
       document.documentElement.classList.add("dark");
     }
   }, []);
