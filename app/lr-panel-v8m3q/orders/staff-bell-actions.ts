@@ -2,18 +2,18 @@
 // Деивид's bell in the owner's panel (owner, 02.12.2026): the notices of lib/partner/cancel-notify.ts (a cancelled order of his), the
 // same rows his old /partner bell shows (partner_notifications, keyed by his e-mail). Only the signed-in user's OWN rows: the e-mail
 // comes from the session, never from the browser.
-import { getAdminSession } from "@/lib/supabase/admin-db";
+import { getAdminSession, getAdminSessionForRead } from "@/lib/supabase/admin-db";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 
 export type StaffNotice = { id: number; orderRef: string | null; title: string; body: string; read: boolean; createdAt: string };
 
-async function myEmail(): Promise<string | null> {
-  const s = await getAdminSession();
+async function myEmail(read = false): Promise<string | null> {
+  const s = await (read ? getAdminSessionForRead() : getAdminSession());
   return s?.email ? s.email.trim().toLowerCase() : null;
 }
 
 export async function myNotices(): Promise<{ items: StaffNotice[]; unread: number }> {
-  const email = await myEmail();
+  const email = await myEmail(true);
   if (!email) return { items: [], unread: 0 };
   const sb = supabaseAdmin();
   const [list, unread] = await Promise.all([

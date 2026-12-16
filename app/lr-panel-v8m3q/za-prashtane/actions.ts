@@ -1,7 +1,7 @@
 "use server";
 // "За пращане днес" for the admin side. The group comes from the SESSION, never from the browser: Коко (ship_group 'koko') always
 // gets 'main' (Княжево), Деивид ('womens_jewelry') always 'womens_jewelry' (Ракитово). Only the owner may look at another group.
-import { adminDb, getAdminSession } from "@/lib/supabase/admin-db";
+import { adminDb, getAdminSession, getAdminSessionForRead } from "@/lib/supabase/admin-db";
 import { whoName } from "@/lib/admin-names";
 import { senderGroupOfStaff, staffGroupOf } from "@/lib/staff-scope";
 import {
@@ -14,8 +14,8 @@ import { CART_OUTCOMES } from "@/lib/cart-calls";
 import type { CallCartView } from "@/lib/call-carts";
 import type { CartCallState } from "@/lib/abandoned-carts";
 
-async function scope(asked?: ShipGroup): Promise<{ group: ShipGroup; who: ShipActor } | null> {
-  const s = await getAdminSession();
+async function scope(asked?: ShipGroup, read = false): Promise<{ group: ShipGroup; who: ShipActor } | null> {
+  const s = await (read ? getAdminSessionForRead() : getAdminSession());
   if (!s) return null;
   // Коко / Деивид: ALWAYS his own group from the session (admin_users.ship_group); only the owner may switch, to look
   const group: ShipGroup = s.role === "owner" ? (asked === "womens_jewelry" ? "womens_jewelry" : "main")
@@ -25,7 +25,7 @@ async function scope(asked?: ShipGroup): Promise<{ group: ShipGroup; who: ShipAc
 const NO = { ok: false, message: "Нямате достъп. Влезте отново." };
 
 export async function adminShipList(asked?: ShipGroup) {
-  const sc = await scope(asked);
+  const sc = await scope(asked, true);
   if (!sc) throw new Error("Нямате достъп.");
   const sb = await adminDb();
   return { rows: await listShipToday(sb, sc.group), sender: await shipSender(sb, sc.group) };
@@ -47,7 +47,7 @@ export async function adminShipAnnul(asked: ShipGroup | undefined, id: number) {
   return shipAnnul(await adminDb(), sc.group, id, sc.who);
 }
 export async function adminShipOffices(city: string | null) {
-  if (!(await getAdminSession())) return [];
+  if (!(await getAdminSessionForRead())) return [];
   return shipOffices(city);
 }
 export async function adminShipPrint(asked?: ShipGroup) {
@@ -93,7 +93,7 @@ export async function adminShipCancel(asked: ShipGroup | undefined, id: number, 
 // ── "ИЗОСТАВЕНИ КОЛИЧКИ" at the bottom (owner, 02.12.2026): Коко's carts (watches / leather / old jewellery); the owner can look at
 // Деивид's through the switch. The caller's e-mail goes into the call log.
 export async function adminCallCarts(asked?: ShipGroup): Promise<CallCartView[]> {
-  const sc = await scope(asked);
+  const sc = await scope(asked, true);
   if (!sc) throw new Error("Нямате достъп.");
   return callCartsFor(sc.group);
 }

@@ -2,7 +2,7 @@
 // Search past the board's loaded orders (owner, 02.12.2026): the board holds the newest 1000 orders; a phone / name / order number of an
 // OLDER order is looked up here, on the server, with the same rules: Коко / Деивид get only orders with a parcel of theirs, a mixed one
 // cut to his parcel (lib/staff-order-view.ts). Read-only. Every status; unpaid card attempts and fake orders stay out, as on the board.
-import { adminDb, getAdminSession } from "@/lib/supabase/admin-db";
+import { adminDb, getAdminSessionForRead as getAdminSession } from "@/lib/supabase/admin-db";
 import { orderVisible, staffGroupOf } from "@/lib/staff-scope";
 import { staffViewOfOrder } from "@/lib/staff-order-view";
 import { orderMatches, phoneCore, otherAlphabet, searchKind } from "@/lib/order-search";

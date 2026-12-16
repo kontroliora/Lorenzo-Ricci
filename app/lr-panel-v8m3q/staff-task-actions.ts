@@ -1,6 +1,6 @@
 "use server";
 // "Задачи за теб" (owner, 03.12.2026): Коко / Деивид see their own open tasks on top of every tab and press "Направено".
-import { getAdminSession } from "@/lib/supabase/admin-db";
+import { getAdminSession, getAdminSessionForRead } from "@/lib/supabase/admin-db";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import { loadTasks, markTaskDone, personOfGroup } from "@/lib/staff-tasks-server";
 import { loadConfirmCalls } from "@/lib/confirm-calls-server";
@@ -14,7 +14,7 @@ export type MyTask = { key: string; ref: string | null; customer: string | null;
 
 /** The signed-in staff member's open tasks; the owner gets everyone's (with the person, 05.12.2026); null for anyone else. */
 export async function getMyTasks(): Promise<MyTask[] | null> {
-  const me = await getAdminSession().catch(() => null);
+  const me = await getAdminSessionForRead().catch(() => null);
   const owner = me?.role === "owner";
   const person = me?.role === "fulfillment" ? personOfGroup(me.shipGroup) : null;
   if (!person && !owner) return null;

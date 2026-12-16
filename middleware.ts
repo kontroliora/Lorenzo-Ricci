@@ -6,6 +6,7 @@ import { RO_ALWAYS_OPEN, RO_STORE_ENABLED } from "@/lib/ro-store";
 import { roToBgPath } from "@/lib/ro/route-map";
 import { offShelfTarget } from "@/lib/storefront-redirects";
 import { STAFF_HOME, staffPathAllowed } from "@/lib/staff-paths";
+import { VIEW_AS_COOKIE, VIEW_AS_PATH, viewAsGroup } from "@/lib/view-as";
 
 // Two jobs: (1) the admin panel / admin API session gate (below, unchanged); (2) the first-visit redirect of Romanian
 // visitors to the Romanian store (lib/geo-redirect.ts has the rules). The storefront pages themselves stay static: only this
@@ -112,7 +113,11 @@ async function route(request: NextRequest): Promise<NextResponse> {
   // Fulfillment role (Коко, Деивид; owner 02.12.2026): ONLY Поръчки and За пращане днес (lib/staff-paths.ts), each scoped to his group
   // on the server (lib/staff-scope.ts). Every other panel page (Инвентар, Ревюта, Оборот, Международни, Партньор, Имейл
   // потвърждения ...) -> Поръчки; no admin API at all.
-  if (adminRole === "fulfillment") {
+  // "Виж като Коко / Деивид" (owner, 10.12.2026; lib/view-as.ts): the owner previewing gets the same pages as they do. The switch
+  // itself stays reachable (to turn it off / change person).
+  const previewing = adminRole === "owner" && !!viewAsGroup(request.cookies.get(VIEW_AS_COOKIE)?.value);
+  if (previewing && pathname.replace(/\/+$/, "") === VIEW_AS_PATH) return supabaseResponse;
+  if (adminRole === "fulfillment" || previewing) {
     if (pathname.startsWith("/api/admin")) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     if (!staffPathAllowed(pathname)) return redirectWithCookies(new URL(STAFF_HOME, request.url), supabaseResponse);
   }

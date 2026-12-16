@@ -92,6 +92,14 @@ export function AdminNav({ role: serverRole }: { role?: string } = {}) {
             </Link>
           );
         })}
+        {/* "Виж като" (owner, 10.12.2026; lib/view-as.ts): open the panel exactly as Коко / Деивид see it, read-only */}
+        {owner && role !== "fulfillment" && (
+          <div className="ml-auto flex items-center gap-1 pl-3 pr-8 sm:pr-2 shrink-0 font-sans text-[11px] tracking-[0.08em] uppercase text-white/35 whitespace-nowrap">
+            <span>Виж като</span>
+            <a href="/lr-panel-v8m3q/view-as?as=koko" className="px-2 py-1 rounded border border-white/15 text-white/70 hover:text-white hover:border-white/40">Коко</a>
+            <a href="/lr-panel-v8m3q/view-as?as=deivid" className="px-2 py-1 rounded border border-white/15 text-white/70 hover:text-white hover:border-white/40">Деивид</a>
+          </div>
+        )}
       </div>
       <div aria-hidden className={`pointer-events-none absolute inset-y-0 right-0 w-10 bg-gradient-to-l from-[#0a0e1f] to-transparent transition-opacity ${more ? "opacity-100" : "opacity-0"}`} />
       </div>

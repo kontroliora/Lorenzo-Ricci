@@ -2,7 +2,7 @@
 // Panel speed (owner 07.12.2026): the board holds orders closed for 14+ days LIGHT (lib/board-orders.ts). When a tab or the search
 // needs them, it asks for them here in full: the same reading, the same parcels, the same scope rules as the page (Коко / Деивид get
 // only orders with a parcel of theirs, a mixed one cut to his parcel), plus their history. Read-only.
-import { adminDb, getAdminSession } from "@/lib/supabase/admin-db";
+import { adminDb, getAdminSessionForRead as getAdminSession } from "@/lib/supabase/admin-db";
 import { getOrders, getStatusLog, type AdminOrder, type StatusLogRow } from "@/lib/orders";
 import { orderVisible, staffGroupOf } from "@/lib/staff-scope";
 import { staffViewOfOrder } from "@/lib/staff-order-view";

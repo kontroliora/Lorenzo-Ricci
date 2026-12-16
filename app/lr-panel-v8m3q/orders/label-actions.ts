@@ -8,7 +8,7 @@
 import { staleBuildBlock } from "@/lib/latest-build";
 import { revalidatePath } from "next/cache";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { adminDb, getAdminSession } from "@/lib/supabase/admin-db";
+import { adminDb, getAdminSession, getAdminSessionForRead } from "@/lib/supabase/admin-db";
 import { getOfficeList } from "@/lib/econt-offices";
 import { officeLabel } from "@/lib/econt-label";
 import { isRoOrder } from "@/lib/market";
@@ -94,7 +94,7 @@ export async function setLabelOffice(id: number, code: string, andCreate = true,
 
 /** Office list for the manual pick (only the cities the order names first, then all - the picker filters client-side). */
 export async function officeChoices(city: string | null): Promise<{ c: string; n: string; a: string }[]> {
-  if (!(await getAdminSession())) return [];
+  if (!(await getAdminSessionForRead())) return [];
   const list = await getOfficeList();
   if (!list) return [];
   const norm = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
@@ -216,7 +216,7 @@ export async function todaysLabelsPdf(): Promise<{ ok: boolean; message: string;
  * (Koko may refresh for a change on an order he cannot see - he still only gets his own orders).
  */
 export async function boardVersion(): Promise<string> {
-  if (!(await getAdminSession())) return "";
+  if (!(await getAdminSessionForRead())) return "";
   const sb = await adminDb();
   const [o, l, p] = await Promise.all([
     sb.from("orders").select("updated_at").order("updated_at", { ascending: false, nullsFirst: false }).limit(1),
