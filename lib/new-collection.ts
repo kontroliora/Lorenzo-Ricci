@@ -139,7 +139,7 @@ export const METAL_SWATCH: Record<Metal, { bg: string; ro: string; color: string
  *  The page still shows (with "Изчерпан"), it leaves recommendations, and its metal swatch is greyed. */
 export const COLLECTION_SOLD_OUT: ReadonlySet<string> = new Set([
   // "bracelet-lumen-gold" locked 12.12 - unlocked 16.12.2026 (owner: 5 pcs back, Деивид's count)
-  "bracelet-solaris-gold", // owner, 09.12.2026: no new orders, whatever the live count says (cancelled orders put units back)
+  // "bracelet-solaris-gold" locked 09.12 - unlocked 18.12.2026 (owner: 11 pcs, Деивид's count)
   // e.g. "bracelet-spira-gold" (sold out 02.12 - back in stock 05.12.2026, 22 pcs)
 ]);
 
