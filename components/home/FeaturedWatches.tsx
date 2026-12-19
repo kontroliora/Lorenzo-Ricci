@@ -10,8 +10,7 @@ import { useReveal } from "@/lib/useReveal";
 import { useCountry } from "@/lib/country";
 import { displayPrice } from "@/lib/price";
 import { useLeatherStock } from "@/lib/use-gifts";
-import { lowStockCount, CARD_SAVINGS_CLASS, CARD_LOW_STOCK_CLASS } from "@/lib/home-card-hints";
-import { savingsWithWatchGiftEur, watchGiftActive, WATCH_GIFT_TEXT } from "@/lib/watch-gift";
+import { lowStockCount, savingsEur, CARD_SAVINGS_CLASS, CARD_LOW_STOCK_CLASS } from "@/lib/home-card-hints";
 import type { Product } from "@/lib/types";
 
 // Yachting is the new collection: its own block on top, the earlier models below -
@@ -166,7 +165,7 @@ function WatchCoverFlow({ watches, soldOut }: { watches: Product[]; soldOut: str
   // grey photo, "Изчерпан" on it, muted price, the word under the name - and neither the savings nor the low-stock line.
   const isSold = (w: Product) => !w.inStock || soldOut.includes(w.slug) || (stockMap?.[w.slug] ?? 1) <= 0;
   const activeSoldOut = isSold(active);
-  const activeSaved = !activeSoldOut && (activePrice.original || watchGiftActive()) ? savingsWithWatchGiftEur(active) : null; // + the free cardholder during the offer
+  const activeSaved = !activeSoldOut && activePrice.original ? savingsEur(active) : null;
   const activeLeft = !activeSoldOut ? lowStockCount(stockMap?.[active.slug]) : null;
 
   return (
@@ -235,12 +234,6 @@ function WatchCoverFlow({ watches, soldOut }: { watches: Product[]; soldOut: str
                     sizes="56vw"
                     className={`object-contain transition-[opacity,filter] duration-500${!isActive ? " blur-[2px]" : ""}${isNight ? " opacity-100" : " opacity-0"}`}
                   />
-                  {/* Watch + free cardholder (lib/watch-gift.ts): the cards' small red badge, top-left (the day/night switch is top-right) */}
-                  {isActive && watchGiftActive() && !isSold(watch) && (
-                    <span data-testid="card-watch-gift-badge" className="absolute top-2.5 left-2.5 z-30 pointer-events-none bg-[#B3121F] text-white font-sans text-[9px] font-medium tracking-[0.18em] uppercase px-2.5 py-1">
-                      {WATCH_GIFT_TEXT.badge}
-                    </span>
-                  )}
                   {isSold(watch) && (
                     <div className="absolute inset-0 z-[15] flex items-center justify-center pointer-events-none">
                       <span data-testid="sold-out-badge" className="font-sans text-[10px] tracking-[0.22em] uppercase bg-charcoal/90 text-white px-3 py-1.5">

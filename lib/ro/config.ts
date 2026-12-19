@@ -47,14 +47,14 @@ export const roEligible = (_p?: { category: string; price: number }): boolean =>
 export const roNeedsPrepayment = (p: { price: number }): boolean => p.price >= PREPAYMENT_THRESHOLD_EUR;
 
 /** Whole lei for a product whose EUR price may already carry a price override (applyOverride). */
-export const ronOf = (p: { price: number }): number => ronPrice(p.price);
+export const ronOf = (p: { price: number; roPriceEur?: number }): number => ronPrice(p.roPriceEur ?? p.price);
 
 /**
  * The crossed-out price in lei while the product is on sale in Bulgaria (originalPrice above price): the same sale, the
  * same old price, converted and rounded to whole lei. undefined when not on sale (or when rounding made them equal).
  */
-export const ronOriginalOf = (p: { price: number; originalPrice?: number }): number | undefined =>
-  typeof p.originalPrice === "number" && p.originalPrice > p.price && ronPrice(p.originalPrice) > ronPrice(p.price)
+export const ronOriginalOf = (p: { price: number; originalPrice?: number; roPriceEur?: number }): number | undefined =>
+  typeof p.originalPrice === "number" && p.originalPrice > p.price && ronPrice(p.originalPrice) > ronOf(p)
     ? ronPrice(p.originalPrice)
     : undefined;
 

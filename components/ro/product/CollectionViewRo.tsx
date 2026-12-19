@@ -25,7 +25,7 @@ export function CollectionViewRo({ pageSlug, priceOverrides, soldOut, reviews }:
     const base = getProductBySlug(s);
     if (!base) return undefined;
     const ov = priceOverrides[s];
-    const priced = ov && !opoFixesPrice(s) ? { ...base, price: ov.price, originalPrice: ov.originalPrice } : base;
+    const priced = ov && !opoFixesPrice(s) ? { ...base, price: ov.price, originalPrice: ov.originalPrice, roPriceEur: undefined } : base;
     return roSafeProduct(localizeProduct(priced));
   }, [priceOverrides]);
 

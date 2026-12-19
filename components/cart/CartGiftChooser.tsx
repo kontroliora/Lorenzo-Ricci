@@ -1,7 +1,7 @@
 "use client";
 import Image from "next/image";
 
-// "Избери си подаръка" inside the cart (owner, 01.12.2026): a watch or a clutch whose free cardholder is not chosen yet shows its
+// "Избери си подаръка" inside the cart (owner, 01.12.2026): a clutch whose free cardholder is not chosen yet shows its
 // choice HERE, above "Продължи към плащане", instead of a pop-up between the cart and the checkout. The button is never blocked:
 // without a choice the order goes on exactly as before (the server's own rule for a missing gift). The drawer owns the cart and the
 // suggestions (in stock, not used up by the cart); this is the view only.

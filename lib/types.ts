@@ -22,6 +22,7 @@ export interface Product {
   hidden?: boolean; // true = not on the shop at all (no listing, no page, not orderable); only the admin inventory sees it.
   // Used for products prepared ahead of launch (lib/new-collection.ts NEW_COLLECTION_LIVE).
   price: number;
+  roPriceEur?: number; // the EUR amount the Romanian lei price is made from, when it must differ from `price` (lib/ro/config.ts ronOf)
   originalPrice?: number; // crossed-out prior price during a sale — MUST be the lowest price of the
   // previous 30 days (EU Omnibus rule). Setting it puts the product "on sale" (lib/price.ts
   // isOnSale): no set (bundle) or promo-code discount applies on top of it.
@@ -72,8 +73,7 @@ export interface Product {
 export interface CartItem {
   product: Product;
   quantity: number;
-  /** The free cardholder chosen for each unit (at most `quantity`): watches while lib/watch-gift.ts runs, the clutches
-   *  (lib/gifts.ts). Display + /api/order only. */
+  /** A clutch's free cardholder, chosen for each unit (at most `quantity`, lib/gifts.ts). Display + /api/order only. */
   giftSlugs?: string[];
 }
 

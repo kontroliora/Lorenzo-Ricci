@@ -8,7 +8,7 @@ import type { HeroJewel } from "@/lib/hero";
 //
 // The brand slide (watch + jewellery + leather) and the watch + cardholder slide are not drawn any more (the watches and the leather
 // goods are off the shelf, lib/storefront.ts). Their code is in git history (before 17.11.2026) and their photos are untouched in
-// public/; the helpers heroGeneral() / heroWatch() stay in lib/hero.ts, unused.
+// public/; the helper heroGeneral() stays in lib/hero.ts, unused.
 const FALLBACK_ALTS = { necklace: "Колие на модел, дамска колекция Lorenzo Ricci", bracelet: "Гривна на модел, дамска колекция Lorenzo Ricci" };
 
 export function Hero({ jewel }: { jewel: HeroJewel | null }) {

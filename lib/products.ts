@@ -28,8 +28,9 @@ const catalog: Product[] = [
     sku: "LR-YACHT-BLK",
     name: "Yachting Black",
     category: "watches",
-    // Early sale 2026-10-30: €140 → €79. originalPrice = €140.
-    price: 74,
+    // Owner, 19.12.2026: €74 → €59. The struck price (€140) and the Romanian price (the lei of €74) stay as they were.
+    price: 59,
+    roPriceEur: 74,
     originalPrice: 140,
     currency: "€",
     badge: "Последни бройки",
@@ -80,8 +81,9 @@ const catalog: Product[] = [
     sku: "LR-YACHT-BLU",
     name: "Yachting Blue",
     category: "watches",
-    // Early sale 2026-10-30: €140 → €79. originalPrice = €140.
-    price: 74,
+    // Owner, 19.12.2026: €74 → €59. The struck price (€140) and the Romanian price (the lei of €74) stay as they were.
+    price: 59,
+    roPriceEur: 74,
     originalPrice: 140,
     currency: "€",
     badge: "Последни бройки",
@@ -131,8 +133,9 @@ const catalog: Product[] = [
     sku: "LR-YACHT-WHT",
     name: "Yachting White",
     category: "watches",
-    // Early sale 2026-10-30: €140 → €79. originalPrice = €140.
-    price: 74,
+    // Owner, 19.12.2026: €74 → €59. The struck price (€140) and the Romanian price (the lei of €74) stay as they were.
+    price: 59,
+    roPriceEur: 74,
     originalPrice: 140,
     currency: "€",
     badge: "Последни бройки",

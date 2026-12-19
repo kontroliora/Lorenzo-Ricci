@@ -3,7 +3,6 @@ import { type ReactNode } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { usePromo } from "@/components/promo/PromoProvider";
-import { watchGiftActive } from "@/lib/watch-gift";
 
 // Home promo hero (owner, 23.11.2026; last sale since 06.12.2026): the women's collection - clover necklace + bracelet in the
 // Lorenzo Ricci box on black, the text in the black left half. Wording and the CTA come from lib/promo-phases.ts. No countdown.
@@ -50,13 +49,6 @@ export function PromoHero({ fallback }: { fallback: ReactNode }) {
             <Link href={t.ctaHref} className="btn-primary min-w-[220px]" data-testid="hero-bf-cta">
               {t.ctaLabel}
             </Link>
-            {/* Watches + free cardholder, only while that gift runs (lib/watch-gift.ts) */}
-            {t.cta2Label && t.cta2Href && watchGiftActive() && (
-              <Link href={t.cta2Href} data-testid="hero-cta-watches"
-                className="inline-flex items-center justify-center min-w-[220px] px-8 py-4 border border-white/70 text-white font-sans text-[11px] tracking-[0.22em] uppercase hover:bg-white hover:text-black transition-colors">
-                {t.cta2Label}
-              </Link>
-            )}
           </div>
         </div>
       </div>

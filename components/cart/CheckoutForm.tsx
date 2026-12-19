@@ -6,7 +6,7 @@ import { useCartStore } from "@/lib/store";
 import { BG_SHIPPING_EUR, BG_SHIPPING_LABEL, bgShippingCost } from "@/lib/shipping-rules";
 import { cardDiscountEur, cardDiscountIsCapped, CARD_DISCOUNT_CAP_EUR } from "@/lib/card-discount";
 import { calcBundleDiscount, bundleLineText } from "@/lib/bundles";
-import { clutchGiftLabel, giftDisplayName, isGiftClutch } from "@/lib/gifts";
+import { clutchGiftLabel } from "@/lib/gifts";
 import { getProductBySlug } from "@/lib/products";
 import { isValidFullName, FULL_NAME_ERROR_BG } from "@/lib/full-name";
 import { isValidPhoneBg, PHONE_ERROR_BG } from "@/lib/phone-bg";
@@ -62,7 +62,7 @@ export function CheckoutForm({ items, total, promoCode, promoDiscount = 0, promo
   // Free gift cardholders for the clutches - shown only; the order payload below still carries
   // just the paid lines, and the server adds (and stocks) the gifts itself.
   const giftLines = useGiftLines(items);
-  const allSavings = cartSavingsEur(items, giftLines, totalDiscount, promoDiscount);
+  const allSavings = cartSavingsEur(items, totalDiscount, promoDiscount);
 
   // €1500+ items: cash-on-delivery is not offered - no card/PSP integration exists
   // yet, so the honest interim behaviour is to block normal checkout and route the
@@ -340,7 +340,7 @@ export function CheckoutForm({ items, total, promoCode, promoDiscount = 0, promo
         qty:      i.quantity,
         price:    i.product.price,
         currency: i.product.currency,
-        // a watch's free cardholders (lib/watch-gift.ts): the server re-checks them and adds them as €0 gift lines
+        // a clutch's free cardholders (lib/gifts.ts): the server re-checks them and adds them as €0 gift lines
         ...(i.giftSlugs?.length ? { giftSlugs: i.giftSlugs } : {}),
       })),
       bundles:      activeBundles.map(({ label, discount }) => ({ label, discount })),
@@ -554,10 +554,10 @@ export function CheckoutForm({ items, total, promoCode, promoDiscount = 0, promo
       price: eurBg(product.price * quantity),
       compareAt: onSale ? eurBg((product.originalPrice as number) * quantity) : undefined,
     };
-    // Gift lines: "Подарък" with the cardholder's own price struck through (€65).
+    // A clutch's free cardholder: its own price struck through.
     return [line, ...gifts.map((gift) => {
       const gp = getProductBySlug(gift.giftSlug);
-      return { key: `gift-${product.id}-${gift.giftSlug}`, image: gp?.coverImage.src, imageAlt: gp?.coverImage.alt, name: isGiftClutch(gift.clutchSlug) ? clutchGiftLabel(gift.clutchSlug, gift.giftSlug) : `Подарък: ${giftDisplayName(gift.giftSlug)}`, quantity: gift.qty, price: isGiftClutch(gift.clutchSlug) ? "Безплатно" : "Подарък", compareAt: gp ? eurBg(gp.price * gift.qty) : undefined, gift: true };
+      return { key: `gift-${product.id}-${gift.giftSlug}`, image: gp?.coverImage.src, imageAlt: gp?.coverImage.alt, name: clutchGiftLabel(gift.clutchSlug, gift.giftSlug), quantity: gift.qty, price: "Безплатно", compareAt: gp ? eurBg(gp.price * gift.qty) : undefined, gift: true };
     })];
   });
   const summaryRows: SummaryRow[] = [

@@ -19,7 +19,6 @@ import { getProductBySlug } from "@/lib/products";
 import { useLeatherStock } from "@/lib/use-gifts";
 import { useCountry } from "@/lib/country";
 import { displayPrice } from "@/lib/price";
-import { watchGiftActive, WATCH_GIFT_CHOICES, WATCH_GIFT_TEXT } from "@/lib/watch-gift";
 import { CLUTCH_GIFT_CHOICES, isGiftClutch, matchingCardholder } from "@/lib/gifts";
 import type { CartItem } from "@/lib/types";
 import { ChristmasDeliveryLine } from "@/components/ui/ChristmasDeliveryLine";
@@ -44,7 +43,7 @@ export function CartDrawer({ reviewStats }: { reviewStats?: ReviewStats | null }
     pendingCheckout, clearPendingCheckout, addLineGift } =
     useCartStore();
   const [showCheckout, setShowCheckout] = useState(false);
-  // Owner, 01.12.2026: nothing pops up between the cart and the checkout any more. The 1+1 free piece (CartCrossSell) and a watch's /
+  // Owner, 01.12.2026: nothing pops up between the cart and the checkout any more. The 1+1 free piece (CartCrossSell) and a
   // clutch's free cardholder ("Избери си подаръка", CartGiftChooser) are chosen IN the cart; "Продължи към плащане" is never blocked.
   // The order was refused because a clutch's chosen cardholder just ran out: this message heads the cart's gift choice.
   const [giftSoldOutMsg, setGiftSoldOutMsg] = useState<string | null>(null);
@@ -62,9 +61,8 @@ export function CartDrawer({ reviewStats }: { reviewStats?: ReviewStats | null }
   const total = afterBundles - promoDiscount;
   // The card saving is shown only in the checkout, on the card payment option (owner, 08.11.2026).
   const count = totalItems();
-  // The redesigned cart step (owner, 08.11.2026): one "Спестявате" = every saving together (sale prices, sets incl. 1+1, promo,
-  // the watches' free cardholders). Shared with the checkout summary so both always show the same number (lib/cart-savings.ts).
-  const allSavings = cartSavingsEur(items, giftLines, totalDiscount, promoDiscount);
+  // The redesigned cart step (owner, 08.11.2026): one "Спестявате" = every saving together (sale prices, sets incl. 1+1, promo). Shared with the checkout summary so both always show the same number (lib/cart-savings.ts).
+  const allSavings = cartSavingsEur(items, totalDiscount, promoDiscount);
   const freeUnits = opoFreeUnits(opoLines(items));
   // A watch in the cart: one unit of each "Допълнете визията" piece shows at €19 (lib/watch-jewel.ts; display only, the saving is
   // already in totalDiscount).
@@ -104,29 +102,26 @@ export function CartDrawer({ reviewStats }: { reviewStats?: ReviewStats | null }
       currency:    "EUR",
     }, genEventId("IC"));
   };
-  // The first line still owed a cardholder - a watch while its offer runs, or a clutch (lib/gifts.ts) - and the cardholders that can
+  // The first clutch line still owed a cardholder (lib/gifts.ts) and the cardholders that can
   // be its free one (in stock, not already used up by the cart); a clutch's matching colour first.
   const owesGift = (i: CartItem) =>
-    (isGiftClutch(i.product.slug) || (watchGiftActive() && i.product.category === "watches")) && (i.giftSlugs?.length ?? 0) < i.quantity;
+    isGiftClutch(i.product.slug) && (i.giftSlugs?.length ?? 0) < i.quantity;
   const giftlessLine = items.find(owesGift);
-  const giftlessClutch = !!giftlessLine && isGiftClutch(giftlessLine.product.slug);
   const giftSuggestions = giftlessLine
-    ? (giftlessClutch ? CLUTCH_GIFT_CHOICES : WATCH_GIFT_CHOICES).flatMap((slug) => {
+    ? CLUTCH_GIFT_CHOICES.flatMap((slug) => {
         const p = getProductBySlug(slug);
         if (!p || !p.inStock) return [];
         const used = items.reduce((n, i) => n + (i.product.slug === slug ? i.quantity : 0) + (i.giftSlugs ?? []).filter((g) => g === slug).length, 0);
         if ((liveStock?.[slug] ?? p.stock ?? 1) - used <= 0) return [];
         return [{ slug, name: p.name, image: p.coverImage, priceText: displayPrice(p, country).text }];
-      }).sort((a, b) => (giftlessClutch ? Number(b.slug === matchingCardholder(giftlessLine.product.slug)) - Number(a.slug === matchingCardholder(giftlessLine.product.slug)) : 0))
+      }).sort((a, b) => Number(b.slug === matchingCardholder(giftlessLine.product.slug)) - Number(a.slug === matchingCardholder(giftlessLine.product.slug)))
     : [];
   const chooseGift = (slug: string) => {
     if (!giftlessLine) return;
     addLineGift(giftlessLine.product.id, slug);
     setGiftSoldOutMsg(null);   // another line (or unit) still without one: the block stays and asks for the next
   };
-  const giftText = giftlessClutch
-    ? { title: giftSoldOutMsg ?? "Избери си подаръка – портфейл за карти към клъча", sub: giftSoldOutMsg ? "Изберете друг – безплатно към клъча:" : "Към всеки клъч получавате портфейл за карти от крокодилска кожа безплатно. Изберете го с едно докосване:", free: "Безплатно" }
-    : { title: "Избери си подаръка", sub: WATCH_GIFT_TEXT.reminderSub, free: WATCH_GIFT_TEXT.free };
+  const giftText = { title: giftSoldOutMsg ?? "Избери си подаръка – портфейл за карти към клъча", sub: giftSoldOutMsg ? "Изберете друг – безплатно към клъча:" : "Към всеки клъч получавате портфейл за карти от крокодилска кожа безплатно. Изберете го с едно докосване:", free: "Безплатно" };
   const startCheckout = goCheckout;
 
   // Recovery link landed → jump straight to the checkout step.

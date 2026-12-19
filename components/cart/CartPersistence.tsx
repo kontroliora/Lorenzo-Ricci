@@ -4,7 +4,6 @@ import { useCartStore, CART_RESERVATION_MS } from "@/lib/store";
 import { getProductBySlug } from "@/lib/products";
 import { opoFixesPrice } from "@/lib/one-plus-one";
 import type { CartItem } from "@/lib/types";
-import { isWatchGiftChoice, watchGiftActive } from "@/lib/watch-gift";
 import { isClutchGiftChoice, isGiftClutch } from "@/lib/gifts";
 import { safeRehydrate } from "@/lib/safe-rehydrate";
 
@@ -27,13 +26,11 @@ async function revalidate(): Promise<void> {
   ]);
   // The cart may have changed while the checks ran (the customer added something): re-check what is there now.
   const now = useCartStore.getState().items;
-  // The watches' free cardholders (lib/watch-gift.ts): kept while the offer runs, one per unit at most; dropped after it ends.
-  // The clutches' chosen cardholders (lib/gifts.ts) are always kept.
+  // The clutches' chosen cardholders (lib/gifts.ts) are kept, one per unit at most. On any other line (a watch saved while the
+  // watches had a free cardholder, until 19.12.2026) they are dropped.
   const giftsOf = (g: unknown, q: number, slug: string) => {
-    if (!Array.isArray(g)) return {};
-    const clutch = isGiftClutch(slug);
-    if (!clutch && !watchGiftActive()) return {};
-    const giftSlugs = g.filter(clutch ? isClutchGiftChoice : isWatchGiftChoice).slice(0, q);
+    if (!Array.isArray(g) || !isGiftClutch(slug)) return {};
+    const giftSlugs = g.filter(isClutchGiftChoice).slice(0, q);
     return giftSlugs.length ? { giftSlugs } : {};
   };
   const next: CartItem[] = now.flatMap(({ product: saved, quantity, giftSlugs }) => {

@@ -13,7 +13,7 @@ import { StickyCartBar } from "@/components/product/StickyCartBar";
 import { CARD_PAYMENTS_ENABLED } from "@/lib/payments";
 import { trackFbEvent, trackWithCapi, genEventId } from "@/lib/fbq";
 import { getProductBySlug } from "@/lib/products";
-import { PAGE_LOW_STOCK_MAX } from "@/lib/home-card-hints";
+import { PAGE_LOW_STOCK_MAX, savingsEur } from "@/lib/home-card-hints";
 import { usePromo } from "@/components/promo/PromoProvider";
 import { isVelvetBoxCardholder } from "@/lib/velvet-box";
 import { SavingsLine, OnePlusOneLine, OnePlusOneBadge, BoxLine, WarrantyLine, ExchangeLine, GoldLine } from "@/components/product/PriceExtras";
@@ -27,8 +27,6 @@ import { CollectionTwoBoxes, TWO_BOX_BG, TWO_BOX_CARD_BG, type TwoBoxText } from
 import { previewProductPhoto, warmProductPhoto } from "@/lib/warm-product";
 import { opoGroupOf, opoPriceLineBg, opoPairPrice, opoPairPriceBg } from "@/lib/one-plus-one";
 import { useLeatherStock } from "@/lib/use-gifts";
-import { savingsWithWatchGiftEur, watchGiftActive, WATCH_GIFT_CHOICES, WATCH_GIFT_TEXT } from "@/lib/watch-gift";
-import { WatchForCardholder } from "@/components/product/WatchForCardholder";
 import { CLUTCH_GIFT_CHOICES, defaultClutchGift, giftDisplayName, isGiftClutch, matchingCardholder } from "@/lib/gifts";
 import { SHELF } from "@/lib/storefront";
 import { ChristmasDeliveryLine } from "@/components/ui/ChristmasDeliveryLine";
@@ -150,17 +148,6 @@ const ADD_ONE_BG = "или добави само 1";
 // Cardholders (owner, 09.11.2026): the same two boxes as the women's collection.
 const CHOOSE_LABEL_CARD_BG = "↑ ИЗБЕРЕТЕ БЕЗПЛАТНИЯ КАРТОДЪРЖАТЕЛ";
 const FREE_PICKER_CARD_BG: FreePickerText = { ...FREE_PICKER_BG, title: "Изберете втория – безплатно:", groups: {}, again: "Още един такъв", chooseSecond: "Избери за втори" };
-// Watch + free cardholder (lib/watch-gift.ts, owner 14.11.2026): the same two boxes - 1 the watch, 2 the cardholder gift. Nothing
-// pre-selected; until one is picked the buttons scroll to box 2 and a small link adds the watch alone (the cart reminds then).
-const TWO_BOX_WATCH_BG: TwoBoxText = {
-  ...TWO_BOX_BG, yours: "Изберете часовник", yoursShort: "Часовник", second: "Изберете портфейл за карти", secondShort: "Портфейл за карти –", free: "Подарък",
-};
-const FREE_PICKER_WATCH_BG: FreePickerText = {
-  ...FREE_PICKER_BG, title: "Изберете портфейл за карти – подарък:", groups: {}, free: "Подарък към часовника", chooseSecond: "Избери за подарък",
-  second: "Подарък:", freeShort: "Подарък", again: "",
-};
-const CHOOSE_LABEL_WATCH_BG = "↑ ИЗБЕРЕТЕ ПОДАРЪКА";
-const ADD_WATCH_ONLY_BG = "или добави само часовника";
 // Clutch + free cardholder (lib/gifts.ts, owner 18.11.2026): the same two boxes - 1 the clutch, 2 the free cardholder. The matching
 // colour is pre-selected when in stock ("Съвпадащ цвят" above it), else the first one in stock. A tap on the selected one clears it:
 // the buttons then scroll to box 2 and a small link adds the clutch alone. None left: the clutch sells alone (CLUTCH_SOLO_BG).
@@ -209,10 +196,8 @@ export function ProductInfo({ product, reviewCount = 0, reviewAvg, soldOut = [],
     if (slug !== product.slug) { setPendingVariant(slug); previewProductPhoto(slug); }
   };
   const opoStock = useLeatherStock(!!opoGroupOf(product.slug)); // the group's live stock (one batched call)
-  const watchGiftOn = product.category === "watches" && watchGiftActive(); // watch + free cardholder (lib/watch-gift.ts)
   const clutchGiftOn = isGiftClutch(product.slug) && SHELF.leather; // clutch + free cardholder of the customer's choice (lib/gifts.ts)
-  const giftOn = watchGiftOn || clutchGiftOn;
-  const giftStock = useLeatherStock(giftOn); // the cardholders' live stock (same batched call)
+  const giftStock = useLeatherStock(clutchGiftOn); // the cardholders' live stock (same batched call)
   const swatchStock = useLeatherStock(true); // the other colours' live stock (sold out = grey, crossed-out swatch) - one cached batched call
   // A product with no description content (e.g. the Yachting watches until they're
   // measured) gets no Описание tab and opens on the specs instead of an empty tab.
@@ -352,8 +337,7 @@ export function ProductInfo({ product, reviewCount = 0, reviewAvg, soldOut = [],
 
   const price = displayPrice(product, useCountry());
   // Under the price: the saving while the struck EUR price is shown (not on a sold-out product) with the running campaign's badge.
-  // Watches during the cardholder offer: + the free cardholder's €65 (lib/watch-gift.ts).
-  const saved = effectiveInStock && (price.original || (product.category === "watches" && watchGiftActive())) ? savingsWithWatchGiftEur(product) : null;
+  const saved = effectiveInStock && price.original ? savingsEur(product) : null;
   const campaign = usePromo().saleLabel; // lib/promo-phases.ts, else lib/sale-campaign.ts
 
   // ── 1+1 (lib/one-plus-one.ts): the group's models, each available when its live stock, less what the cart already holds, covers
@@ -403,14 +387,13 @@ export function ProductInfo({ product, reviewCount = 0, reviewAvg, soldOut = [],
   useEffect(() => { onPickChange?.(pickedSlug); }, [pickedSlug, onPickChange]);
   const pairLabel = picked && opo ? opo.text.bg.addPair({ one: opoPairPriceBg(product.price, pickedPrice) }) : null;
 
-  // ── Watch / clutch + free cardholder: every cardholder, available when its live stock less what the cart already holds (bought or
+  // ── Clutch + free cardholder: every cardholder, available when its live stock less what the cart already holds (bought or
   //    chosen as a gift) covers one more. Sold out = greyed, struck and "Изчерпан" in the grid. A pick that stops being available
   //    is dropped. A clutch with no cardholder left sells alone (no box 2) - the clutch itself is never blocked by its cardholder.
-  const watchGift = watchGiftOn && effectiveInStock;
   const clutchGift = clutchGiftOn && effectiveInStock;
   const giftUsed = (slug: string) => cartItems.reduce((n, i) => n + (i.product.slug === slug ? i.quantity : 0) + (i.giftSlugs ?? []).filter((g) => g === slug).length, 0);
-  const giftItems: FreeItem[] = watchGift || clutchGift
-    ? (clutchGift ? CLUTCH_GIFT_CHOICES : WATCH_GIFT_CHOICES).flatMap((slug) => {
+  const giftItems: FreeItem[] = clutchGift
+    ? CLUTCH_GIFT_CHOICES.flatMap((slug) => {
         const p = getProductBySlug(slug);
         if (!p) return [];
         const live = giftStock?.[slug] ?? p.stock;
@@ -420,7 +403,7 @@ export function ProductInfo({ product, reviewCount = 0, reviewAvg, soldOut = [],
     : [];
   const giftAvailable = (slug: string) => giftItems.some((i) => i.slug === slug && i.available);
   const clutchSolo = clutchGift && !giftItems.some((i) => i.available); // every cardholder sold out: the clutch alone
-  const giftBoxes = watchGift || (clutchGift && !clutchSolo);
+  const giftBoxes = clutchGift && !clutchSolo;
   const giftPickSlug = clutchGift && !giftTouched ? defaultClutchGift(product.slug, giftAvailable) : pick;
   const pickedGift = giftBoxes && giftPickSlug ? giftItems.find((i) => i.slug === giftPickSlug && i.available) ?? null : null;
   const giftPrice = pickedGift ? getProductBySlug(pickedGift.slug)?.price ?? 0 : 0;
@@ -477,13 +460,13 @@ export function ProductInfo({ product, reviewCount = 0, reviewAvg, soldOut = [],
 
   // The add-to-cart button and its payment line (placed under the picker for a women's-collection piece, else lower down).
   const velvetBox = isVelvetBoxCardholder(product.slug); // new cardholders: the box line (lib/velvet-box.ts), no warranty line
-  const twoBoxes = ((inCollection || cardOpo) && !!opo) || giftBoxes; // women's collection / cardholders with their 1+1, watches / clutches with the cardholder
+  const twoBoxes = ((inCollection || cardOpo) && !!opo) || giftBoxes; // women's collection / cardholders with their 1+1, clutches with the cardholder
   // Specs tab of a women's-collection 1+1: a section per piece (the second one once picked).
   const pairSpecs = inCollection && !!opo && !cardOpo && !giftBoxes;
   const secondPiece = pairSpecs && picked ? lookup(picked.slug) ?? null : null;
   // Nothing picked yet (and something is pickable): the buttons point to box 2 instead of adding.
   const mustChoose = giftBoxes ? !pickedGift && giftItems.some((i) => i.available) : twoBoxes && !picked && freeItems.some((i) => i.available);
-  const chooseLabel = mustChoose ? (watchGift ? CHOOSE_LABEL_WATCH_BG : clutchGift ? CHOOSE_LABEL_CLUTCH_BG : cardOpo ? CHOOSE_LABEL_CARD_BG : CHOOSE_LABEL_BG) : null;
+  const chooseLabel = mustChoose ? (clutchGift ? CHOOSE_LABEL_CLUTCH_BG : cardOpo ? CHOOSE_LABEL_CARD_BG : CHOOSE_LABEL_BG) : null;
   // Clutch with its cardholder picked: "Добави 2 в количката – €299" (the cardholder is free, the price stays the clutch's).
   const ctaPairLabel = clutchGift && pickedGift ? `Добави 2 в количката – ${price.text}` : pairLabel;
   const goToBox2 = () => document.querySelector("[data-testid=box-second]")?.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -515,7 +498,7 @@ export function ProductInfo({ product, reviewCount = 0, reviewAvg, soldOut = [],
     {chooseLabel && !added && (
       <button type="button" data-testid="add-one" onClick={handleAdd}
         className="block mx-auto -mt-1 py-2 px-3 font-sans text-xs text-ink-muted underline underline-offset-2 hover:text-charcoal">
-        {watchGift ? ADD_WATCH_ONLY_BG : clutchGift ? ADD_CLUTCH_ONLY_BG : ADD_ONE_BG}
+        {clutchGift ? ADD_CLUTCH_ONLY_BG : ADD_ONE_BG}
       </button>
     )}
     {/* Last sale (lib/promo-phases.ts): right under the order button */}
@@ -636,8 +619,8 @@ export function ProductInfo({ product, reviewCount = 0, reviewAvg, soldOut = [],
 
       {/* Price */}
       <div className="py-5 border-y border-border">
-        <div className={`flex ${opo || watchGift ? "flex-wrap items-center gap-x-3 gap-y-2" : "items-baseline gap-4"}`}>
-          <span className={`font-serif text-4xl text-navy ${opo || watchGift ? "mr-1" : ""}`}>
+        <div className={`flex ${opo ? "flex-wrap items-center gap-x-3 gap-y-2" : "items-baseline gap-4"}`}>
+          <span className={`font-serif text-4xl text-navy ${opo ? "mr-1" : ""}`}>
             {price.text}
           </span>
           {/* Sale: the prior price (lowest of the last 30 days - lib/price.ts isOnSale) */}
@@ -648,8 +631,6 @@ export function ProductInfo({ product, reviewCount = 0, reviewAvg, soldOut = [],
           )}
           {/* 1+1 group: the red badge right after the price, then the green free-delivery one */}
           {opo && <OnePlusOneBadge text={opo.text.bg.badge} />}
-          {/* Watches (lib/watch-gift.ts): the same red badge - "+ КАРДХОЛДЪР ПОДАРЪК" */}
-          {watchGift && <OnePlusOneBadge text={WATCH_GIFT_TEXT.badge} />}
           {/* Last sale (lib/promo-phases.ts): "Последни бройки" on every product that can be bought */}
           {shownCount !== 0 && (
             <span data-testid="last-pieces-badge" className="bg-white text-navy border border-navy/25 font-sans text-[10px] font-medium tracking-[0.18em] uppercase px-2.5 py-1 whitespace-nowrap">
@@ -693,19 +674,6 @@ export function ProductInfo({ product, reviewCount = 0, reviewAvg, soldOut = [],
         {product.category === "jewellery" && !inCollection && (product.metal ?? "gold") === "gold" && <GoldLine text="18 карата PVD" />}
         {/* Watches, 01.12-21.12 only (lib/christmas-delivery.ts) */}
         {product.category === "watches" && <ChristmasDeliveryLine className="mt-2 font-sans text-[13px] leading-snug font-medium text-[#2E6B3F]" />}
-        {/* Cardholders while the watch gift runs (lib/watch-gift.ts): every watch comes with one free */}
-        {product.category === "cardholders" && watchGiftActive() && (
-          <p data-testid="watch-gift-line" className="mt-2 font-sans text-[13px] leading-snug text-[#2E6B3F]">
-            <Link href="/watches" className="underline underline-offset-2 decoration-[#2E6B3F]/40 hover:decoration-[#2E6B3F]">{WATCH_GIFT_TEXT.cardholderLine}</Link>
-          </p>
-        )}
-        {/* Cardholders (owner, 06.12.2026): pick a watch here, this cardholder rides on it as the free gift */}
-        {product.category === "cardholders" && (
-          <WatchForCardholder
-            cardholderSlug={product.slug}
-            cardholderAvailable={effectiveInStock && (typeof effectiveStock === "number" ? effectiveStock : Infinity) - giftUsed(product.slug) >= 1}
-          />
-        )}
         {/* 1+1 group (lib/one-plus-one.ts): "2 картодържателя за €65 ..." and the free second one, picked here */}
         {opo && !twoBoxes && <OnePlusOneLine badge={opo.text.bg.badge} line={opoPriceLineBg(product.slug)} size="page" />}
         {opo && !twoBoxes && (
@@ -719,18 +687,18 @@ export function ProductInfo({ product, reviewCount = 0, reviewAvg, soldOut = [],
           (components/product/CollectionTwoBoxes.tsx). Sold out (no 1+1): the plain button. */}
       {giftBoxes ? (
         <CollectionTwoBoxes
-          t={clutchGift ? TWO_BOX_CLUTCH_BG : TWO_BOX_WATCH_BG}
-          current={{ name: product.name, image: product.coverImage, priceText: price.text, type: "bracelet" /* unused for watches / clutches */ }}
+          t={TWO_BOX_CLUTCH_BG}
+          current={{ name: product.name, image: product.coverImage, priceText: price.text, type: "bracelet" /* unused for clutches */ }}
           selectors={colourRow}
           items={giftItems}
           selfSlug={product.slug}
           matchSlug={clutchMatchShown}
-          pickerText={clutchGift ? FREE_PICKER_CLUTCH_BG : FREE_PICKER_WATCH_BG}
+          pickerText={FREE_PICKER_CLUTCH_BG}
           picked={pickedGift}
-          pickedLabel={clutchGift && pickedGift ? <>{giftDisplayName(pickedGift.slug)} – <span className="font-semibold text-[#2F6B3B]">Безплатно</span></> : undefined}
+          pickedLabel={pickedGift ? <>{giftDisplayName(pickedGift.slug)} – <span className="font-semibold text-[#2F6B3B]">Безплатно</span></> : undefined}
           onSelect={choosePick}
           totalText={price.text}
-          // struck (owner, 14.11.2026): the watch's own struck price (€140 while on sale) + the cardholder's €65 = €205
+          // struck (owner, 14.11.2026): the clutch's own struck price + the cardholder's
           struckText={pickedGift ? eurText((isOnSale(product) ? (product.originalPrice as number) : product.price) + giftPrice) : null}
           cta={cta}
         />

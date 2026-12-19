@@ -21,9 +21,9 @@ interface CartStore {
   /** Replace the lines after a reload's re-check (catalog, price overrides, live stock); never opens the drawer. */
   replaceItems: (items: CartItem[]) => void;
   isOpen: boolean;
-  /** `giftSlug`: the free cardholder chosen for this watch unit (lib/watch-gift.ts). */
+  /** `giftSlug`: the free cardholder chosen for this clutch unit (lib/gifts.ts). */
   addItem: (product: Product, giftSlug?: string) => void;
-  /** The cart reminder: give a watch line's next unit its free cardholder. */
+  /** The cart reminder: give a clutch line's next unit its free cardholder. */
   addLineGift: (productId: string, giftSlug: string) => void;
   /** Drop every chosen gift `giftSlug` from a line (it ran out: /api/order said gift_sold_out), so the customer chooses again. */
   dropLineGift: (productId: string, giftSlug: string) => void;
@@ -106,7 +106,7 @@ export const useCartStore = create<CartStore>()(persist((set, get) => ({
       return;
     }
     set((state) => ({
-      // one free cardholder per watch: fewer watches = the extra gifts go (the last chosen first)
+      // one free cardholder per clutch: fewer clutches = the extra gifts go (the last chosen first)
       items: state.items.map((i) =>
         i.product.id === productId ? { ...i, quantity, ...(i.giftSlugs ? { giftSlugs: i.giftSlugs.slice(0, quantity) } : {}) } : i
       ),

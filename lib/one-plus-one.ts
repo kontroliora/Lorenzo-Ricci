@@ -57,8 +57,8 @@ export interface OnePlusOneGroup {
 // ─── Groups ──────────────────────────────────────────────────────────────────
 
 /** SWITCH: true = cardholders at €65 with 1+1. false = no 1+1: each cardholder sells alone at €65 (keepPriceWhenOff), no struck
- *  price, no badge / banner / bar / second box. Off since 14.11.2026 (owner): the watches' free cardholder (lib/watch-gift.ts)
- *  replaced it. BG + RO (the RO price is the same €65 in lei). */
+ *  price, no badge / banner / bar / second box. Off since 14.11.2026 (owner); it stays off after the watches' free cardholder
+ *  ended on 19.12.2026. BG + RO (the RO price is the same €65 in lei). */
 export const CARDHOLDER_ONE_PLUS_ONE = false;
 
 /** SWITCH: true = the 2026 jewellery collection's 1+1 (its own group: never mixed with the cardholders). */

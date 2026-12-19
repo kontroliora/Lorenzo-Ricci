@@ -15,7 +15,7 @@ export const safeText = (text?: string): string | undefined => (text && !hasCyri
  * long descriptions, specs and galleries do not travel in the page payload. `price` / `originalPrice` stay EUR (the
  * figures the server validates): lei come from ronOf() / ronOriginalOf().
  */
-export type RoTileProduct = Pick<Product, "id" | "slug" | "name" | "category" | "price" | "originalPrice" | "badge" | "inStock" | "shortDescription" | "coverImage">;
+export type RoTileProduct = Pick<Product, "id" | "slug" | "name" | "category" | "price" | "originalPrice" | "roPriceEur" | "badge" | "inStock" | "shortDescription" | "coverImage">;
 
 export const toRoTile = (p: Product): RoTileProduct => ({
   id: p.id,
@@ -24,6 +24,7 @@ export const toRoTile = (p: Product): RoTileProduct => ({
   category: p.category,
   price: p.price,
   originalPrice: p.originalPrice,
+  roPriceEur: p.roPriceEur,
   badge: p.badge,
   inStock: p.inStock,
   shortDescription: p.shortDescription,

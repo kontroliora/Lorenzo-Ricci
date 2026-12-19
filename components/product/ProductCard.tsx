@@ -11,12 +11,11 @@ import { reviewSummary } from "@/lib/reviews";
 import { useCountry } from "@/lib/country";
 import { displayPrice } from "@/lib/price";
 import { useGiftFor, useLeatherStock } from "@/lib/use-gifts";
-import { lowStockCount, CARD_SAVINGS_CLASS, CARD_LOW_STOCK_CLASS, CARD_GIFT_CLASS } from "@/lib/home-card-hints";
+import { lowStockCount, savingsEur, CARD_SAVINGS_CLASS, CARD_LOW_STOCK_CLASS, CARD_GIFT_CLASS } from "@/lib/home-card-hints";
 import { giftDisplayName } from "@/lib/gifts";
 import { OnePlusOneLine, CardWarrantyLine } from "@/components/product/PriceExtras";
 import { isCollectionSlug } from "@/lib/new-collection";
 import { opoGroupOf, opoPriceLineBg } from "@/lib/one-plus-one";
-import { savingsWithWatchGiftEur, watchGiftActive, WATCH_GIFT_TEXT } from "@/lib/watch-gift";
 import { discountPct } from "@/lib/sale-campaign";
 
 interface ProductCardProps {
@@ -52,8 +51,7 @@ export function ProductCard({ product, priority = false, learnMore = false, size
   const price = displayPrice(product, useCountry());
 
   // Both hint lines on every card (homepage and listings): the saving while the struck EUR price is shown, the low-stock line from the one shared batched call.
-  // Watches during the cardholder offer: the saving includes the free cardholder (+€65), also on a watch without a sale price.
-  const saved = !isSoldOut && (price.original || (isWatch && watchGiftActive())) ? savingsWithWatchGiftEur(product) : null;
+  const saved = !isSoldOut && price.original ? savingsEur(product) : null;
   const left = !isSoldOut ? lowStockCount(liveStock) : null;
   const opo = isSoldOut ? undefined : opoGroupOf(product.slug); // 1+1 group: badge on the photo + line under the price
 
@@ -184,12 +182,6 @@ export function ProductCard({ product, priority = false, learnMore = false, size
           {hasGift && !isSoldOut && (
             <span className="bg-navy text-white font-sans text-[9px] font-medium tracking-[0.18em] uppercase px-2.5 py-1 whitespace-nowrap">
               + Подарък портфейл за карти
-            </span>
-          )}
-          {/* Watch + free cardholder (lib/watch-gift.ts): same red badge as the 1+1 */}
-          {isWatch && !isSoldOut && watchGiftActive() && (
-            <span data-testid="card-watch-gift-badge" className="bg-[#B3121F] text-white font-sans text-[9px] font-medium tracking-[0.18em] uppercase px-2.5 py-1 whitespace-nowrap">
-              {WATCH_GIFT_TEXT.badge}
             </span>
           )}
           {opo && (

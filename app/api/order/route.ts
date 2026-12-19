@@ -26,8 +26,7 @@ import { officeLabel } from "@/lib/econt-label";
 import { validateOrderPricing } from "@/lib/order-pricing";
 import { checkOrderable } from "@/lib/order-availability";
 import { checkPromoCode, PROMO_CODES_ENABLED, PROMO_DISABLED_ERROR, PROMO_NOT_ON_SALE } from "@/lib/promo";
-import { reserveWithGifts, giftNotes, giftDisplayName, shortModelName, GIFT_FALLBACK, clutchGiftLabel, clutchGiftSlots, isClutchGiftChoice, isGiftClutch, type GiftLine, type GiftReservation, type MissedGift, type ReserveFn, type Shortfall } from "@/lib/gifts";
-import { watchGiftSlots, WATCH_GIFT_CHOICES } from "@/lib/watch-gift";
+import { reserveWithGifts, giftNotes, giftDisplayName, shortModelName, clutchGiftLabel, clutchGiftSlots, isClutchGiftChoice, isGiftClutch, type GiftLine, type GiftReservation, type MissedGift, type ReserveFn, type Shortfall } from "@/lib/gifts";
 import { BG_SHIPPING_LABEL } from "@/lib/shipping-rules";
 
 // Node runtime (not edge): the Nekorekten check after the response uses undici's ProxyAgent (lib/nekorekten.ts).
@@ -244,21 +243,20 @@ export async function POST(req: NextRequest) {
     //
     //    Free cardholders ride on the same reservation. A clutch's (lib/gifts.ts) is the one the customer chose, reserved
     //    STRICTLY: if it ran out meanwhile the order is refused with code "gift_sold_out" and the cart sends the customer back to
-    //    the choice (never a silent swap). A watch's (lib/watch-gift.ts) is swapped if short. A clutch line without a chosen
+    //    the choice (never a silent swap). A clutch line without a chosen
     //    cardholder (every one was sold out, or the customer added the clutch alone) is sold alone.
     let gifts: GiftLine[] = [];
     let missedGifts: MissedGift[] = [];
     {
       const lines = (order.items ?? []) as ItemPayload[];
-      // A free cardholder exists only with a clutch (or a watch while its offer runs): giftSlugs anywhere else, or anything that is not
-      // one cardholder per unit, is refused - the free cardholder can't be ordered on its own.
+      // A free cardholder exists only with a clutch (the watches' one ended on 19.12.2026): giftSlugs anywhere else, or anything that
+      // is not one cardholder per unit, is refused - the free cardholder can't be ordered on its own.
       const badGift = lines.find((i) => {
         if (i.giftSlugs === undefined) return false;
         const slug = String(i.slug ?? "");
-        const isWatch = getProductBySlug(slug)?.category === "watches";
-        if (!isGiftClutch(slug) && !isWatch) return true;
+        if (!isGiftClutch(slug)) return true;
         if (!Array.isArray(i.giftSlugs) || i.giftSlugs.length > qtyOf(i)) return true;
-        return isGiftClutch(slug) && !i.giftSlugs.every(isClutchGiftChoice);
+        return !i.giftSlugs.every(isClutchGiftChoice);
       });
       if (badGift) {
         return NextResponse.json({ success: false, code: "gift_not_allowed", error: "Безплатният портфейл за карти се поръчва само заедно с клъч. Моля, презаредете страницата и опитайте отново." }, { status: 400 });
@@ -274,11 +272,6 @@ export async function POST(req: NextRequest) {
           const res = await reserveLedger(supabaseAdmin(), items, { reason: "order", ref: orderRefIn, actor: "клиент (сайт)" });
           return res.ok ? { ok: true } : { ok: false, shortfall: res.shortfall as Shortfall[] };
         };
-        // Watches (lib/watch-gift.ts, while it runs): the free cardholder the customer chose for each unit. If it is short, another
-        // one goes instead (Bianco first, then the others) - the success screen and the e-mail say so.
-        const watchGifts = watchGiftSlots(lines.filter((i) => i.slug).map((i) => ({
-          slug: String(i.slug), qty: qtyOf(i), giftSlugs: i.giftSlugs, isWatch: getProductBySlug(String(i.slug))?.category === "watches",
-        }))).map((g) => ({ forSlug: g.watchSlug, qty: g.qty, candidates: [g.giftSlug, GIFT_FALLBACK, ...WATCH_GIFT_CHOICES] }));
         // Clutches: the chosen cardholder only (strict).
         const clutchGifts = clutchGiftSlots(lines.filter((i) => i.slug).map((i) => ({ slug: String(i.slug), qty: qtyOf(i), giftSlugs: i.giftSlugs })))
           .map((g) => ({ forSlug: g.clutchSlug, qty: g.qty, candidates: [g.giftSlug], strict: true }));
@@ -288,7 +281,7 @@ export async function POST(req: NextRequest) {
             reserveItems.map(({ slug, qty }) => ({ slug, qty })),
             reserveStock,
             (slug) => findProductWithOverride(slug)?.inStock === true,
-            [...clutchGifts, ...watchGifts],
+            clutchGifts,
           );
         } catch (e) {
           console.error("[Order] reserve_wallet_stock error:", e instanceof Error ? e.message : e);
@@ -323,7 +316,7 @@ export async function POST(req: NextRequest) {
         sku: p?.sku ?? g.giftSlug,
         slug: g.giftSlug,
         // clutch: "ПОДАРЪК: Кардхолдър Zaffiro (безплатно) към клъч Capri" - the panel, the e-mails and fulfilment read both
-        name: `ПОДАРЪК: ${isGiftClutch(g.clutchSlug) ? clutchGiftLabel(g.clutchSlug, g.giftSlug) : giftDisplayName(g.giftSlug)}`,
+        name: `ПОДАРЪК: ${clutchGiftLabel(g.clutchSlug, g.giftSlug)}`,
         quantity: g.qty,
         qty: g.qty,
         price: 0,
@@ -333,7 +326,7 @@ export async function POST(req: NextRequest) {
       };
     });
     const notes = giftNotes({ gifts, missed: missedGifts }, forNameOf);
-    // Only the server marks gifts: a client-sent gift / giftFor flag on a paid line is dropped (and the watches' chosen cardholders,
+    // Only the server marks gifts: a client-sent gift / giftFor flag on a paid line is dropped (and the clutches' chosen cardholders,
     // now real gift lines above).
     const paidItems = ((order.items ?? []) as Record<string, unknown>[]).map((i) => {
       const line = { ...i };

@@ -2,10 +2,10 @@
 // checkout) and /api/order both read it, so they can't drift. Pure on purpose: no catalog import and no I/O - callers pass in
 // stock and the catalog's on/off switch.
 //
-// Since 18.11.2026 (owner) the customer CHOOSES the cardholder, with the same step 2 as the watches' gift and the jewellery 1+1
+// Since 18.11.2026 (owner) the customer CHOOSES the cardholder, with the same step 2 as the jewellery 1+1
 // ("2. Изберете кардхолдър – БЕЗПЛАТНО", components/product/CollectionTwoBoxes.tsx). The matching colour is pre-selected when it
 // is in stock, else the first one in stock; when none is left the clutch sells alone. The choice rides on the clutch's cart line
-// (CartItem.giftSlugs, one per unit, like the watches) and is NEVER a cart item: it stays out of every price calculation by
+// (CartItem.giftSlugs, one per unit) and is NEVER a cart item: it stays out of every price calculation by
 // construction, and a client can't buy one at 0 - /api/order reserves it with the clutch (strict: a chosen cardholder that ran out
 // is a clear error that sends the customer back to the choice, never a silent swap) and the price guard rejects any paid line
 // that isn't at its catalog price.
@@ -20,9 +20,6 @@ const GIFT_PAIRS = new Map<string, string>([
   ["clutch-torino", "cardholder-onice"],
   ["clutch-verona", "cardholder-cremisi"],
 ]);
-
-// The watches' fallback when their chosen cardholder ran out (lib/watch-gift.ts keeps the swap; the clutches don't).
-export const GIFT_FALLBACK = "cardholder-bianco";
 
 export const isGiftClutch = (slug: string): boolean => GIFT_PAIRS.has(slug);
 
@@ -57,8 +54,8 @@ export type StockOf = (slug: string) => number | undefined;
 // The catalog's hard on/off switch (inStock) - a switched-off cardholder is never gifted.
 export type Usable = (slug: string) => boolean;
 
-// clutchSlug = the paid line the gift belongs to (a clutch, or a watch - lib/watch-gift.ts); wantedSlug = the cardholder that was
-// chosen (the notes name the right one when a watch's cardholder had to be swapped).
+// clutchSlug = the paid line the gift belongs to (a clutch); wantedSlug = the cardholder that was
+// chosen.
 export type GiftLine = { clutchSlug: string; giftSlug: string; qty: number; swapped: boolean; wantedSlug?: string };
 
 /**
@@ -97,7 +94,7 @@ export type GiftReservation =
 //   - `gifts`: each chosen gift with its candidates in order (the chosen one first, then the fallbacks).
 //       strict (a clutch's cardholder): no fallbacks - if the chosen one is short or switched off, nothing is reserved and
 //         `giftSoldOut` names it, so the customer picks another (never a silent swap). The paid goods are never short for it.
-//       not strict (a watch's cardholder): that line moves on (chosen -> fallbacks -> none) and the reservation is retried;
+//       not strict (unused since the watches' gift ended, 19.12.2026): that line moves on (chosen -> fallbacks -> none) and the reservation is retried;
 //         such a gift never blocks the paid goods.
 // Every failed round moves at least one gift on (or returns), so the loop always ends.
 export async function reserveWithGifts(

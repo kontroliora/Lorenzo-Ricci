@@ -65,7 +65,7 @@ export function applyOverride<T extends Product>(product: T, overrides: Map<stri
   const ov = overrides.get(product.slug);
   // A running 1+1 group with a fixed price (lib/one-plus-one.ts) sets the price - an override would break the 1+1 and the order check.
   if (!ov || opoFixesPrice(product.slug)) return product;
-  return { ...product, price: ov.price, originalPrice: ov.originalPrice };
+  return { ...product, price: ov.price, originalPrice: ov.originalPrice, roPriceEur: undefined };
 }
 
 export function applyOverrides<T extends Product>(list: T[], overrides: Map<string, PriceOverride>): T[] {

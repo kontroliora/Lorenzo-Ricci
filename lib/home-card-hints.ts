@@ -26,7 +26,7 @@ export const savingsEur = (p: { price: number; originalPrice?: number }): number
     : null;
 
 /** Whole lei saved while the product is on sale (the struck and the current price are both converted to lei first, like the card shows them), else null. */
-export const savingsRon = (p: { price: number; originalPrice?: number }): number | null => {
+export const savingsRon = (p: { price: number; originalPrice?: number; roPriceEur?: number }): number | null => {
   const old = ronOriginalOf(p);
   return old === undefined ? null : old - ronOf(p);
 };

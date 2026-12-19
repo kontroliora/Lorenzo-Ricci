@@ -21,7 +21,7 @@ async function repriceCart(): Promise<void> {
     const product = getProductBySlug(line.slug);
     if (!product) return null;
     const ov = overrides[line.slug];
-    const eur = typeof ov?.price === "number" ? ov.price : product.price;
+    const eur = typeof ov?.price === "number" ? ov.price : product.roPriceEur ?? product.price;
     const orig = typeof ov?.originalPrice === "number" ? ov.originalPrice : product.originalPrice;
     const ron = ronPrice(eur);
     const originalRon = typeof orig === "number" && orig > eur && ronPrice(orig) > ron ? ronPrice(orig) : undefined;
