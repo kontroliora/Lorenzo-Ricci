@@ -13,7 +13,7 @@ import { StickyCartBar } from "@/components/product/StickyCartBar";
 import { CARD_PAYMENTS_ENABLED } from "@/lib/payments";
 import { trackFbEvent, trackWithCapi, genEventId } from "@/lib/fbq";
 import { getProductBySlug } from "@/lib/products";
-import { PAGE_LOW_STOCK_MAX, savingsEur } from "@/lib/home-card-hints";
+import { savingsEur } from "@/lib/home-card-hints";
 import { usePromo } from "@/components/promo/PromoProvider";
 import { isVelvetBoxCardholder } from "@/lib/velvet-box";
 import { SavingsLine, OnePlusOneLine, OnePlusOneBadge, BoxLine, WarrantyLine, ExchangeLine, GoldLine } from "@/components/product/PriceExtras";
@@ -30,7 +30,6 @@ import { useLeatherStock } from "@/lib/use-gifts";
 import { CLUTCH_GIFT_CHOICES, defaultClutchGift, giftDisplayName, isGiftClutch, matchingCardholder } from "@/lib/gifts";
 import { SHELF } from "@/lib/storefront";
 import { ChristmasDeliveryLine } from "@/components/ui/ChristmasDeliveryLine";
-import { readJewelUrgency, decrementJewelUrgency, isJewelUrgencyEligible, type JewelUrgency } from "@/lib/jewel-urgency";
 
 // A colour swatch reads as sold out when its product is switched off in
 // lib/products.ts (inStock: false - the owner's single on/off switch); the
@@ -211,15 +210,6 @@ export function ProductInfo({ product, reviewCount = 0, reviewAvg, soldOut = [],
   const [activeTab, setActiveTab] = useState<"description" | "specs" | "delivery">(hasDescription ? "description" : "specs");
   const [walletStock, setWalletStock] = useState<number | null>(null);
   const [stockLoaded, setStockLoaded] = useState(false);
-  const [viewerCount, setViewerCount] = useState<number | null>(null);
-  // Gold jewellery only, and only half of those (lib/jewel-urgency.ts - isJewelUrgencyEligible):
-  // fake "останали" / "разглеждат" pair, re-read per slug, so switching the piece via the
-  // Вид/Камък selectors gets its own fresh number (or none, for silver / the other half).
-  const [jewelUrgency, setJewelUrgency] = useState<JewelUrgency | null>(null);
-  useEffect(() => {
-    if (!isJewelUrgencyEligible(product)) { setJewelUrgency(null); return; }
-    setJewelUrgency(readJewelUrgency(product.slug));
-  }, [product.slug, product.category, product.metal]);
 
   const variants =
     product.category === "watches"
@@ -261,29 +251,6 @@ export function ProductInfo({ product, reviewCount = 0, reviewAvg, soldOut = [],
   const featuresLimit = isLeatherGoods ? 5 : 4;
 
   useEffect(() => {
-    const pick = () => {
-      const r = Math.random();
-      if (r < 0.12) return 2;
-      if (r < 0.80) return 3 + Math.floor(Math.random() * 6);
-      return 9 + Math.floor(Math.random() * 6);
-    };
-    let current = pick();
-    setViewerCount(current);
-    let timerId: number;
-    const schedule = () => {
-      timerId = window.setTimeout(() => {
-        const drift = 1 + Math.floor(Math.random() * 2);
-        const dir = Math.random() < 0.5 ? -1 : 1;
-        current = Math.min(14, Math.max(2, current + dir * drift));
-        setViewerCount(current);
-        schedule();
-      }, 45000 + Math.random() * 15000);
-    };
-    schedule();
-    return () => window.clearTimeout(timerId);
-  }, []);
-
-  useEffect(() => {
     if (!hasInventory) return;
     // The piece can change under this component (step 1 switches in place): the previous piece's number must never be applied to
     // the new one, and a slow answer for a piece the visitor already left is ignored.
@@ -308,15 +275,6 @@ export function ProductInfo({ product, reviewCount = 0, reviewAvg, soldOut = [],
   const effectiveInStock = product.inStock && (liveCount === null || liveCount > 0);
   // What the stock hint shows: a switched-off product reads as 0 ("Изчерпан").
   const shownCount = product.inStock ? liveCount : 0;
-  // Women's jewellery, genuinely in stock: the fake urgency pair stands in for the real low-stock
-  // line below (effectiveInStock already covers product.inStock + liveCount from the real API above -
-  // a genuinely sold-out piece still falls through to the real "Изчерпан" block, not this one).
-  const showFakeJewelUrgency = isJewelUrgencyEligible(product) && effectiveInStock && jewelUrgency !== null;
-  // "N души разглеждат" stays where it was before the last sale: women's jewellery, and next to a low real stock elsewhere.
-  const shownViewers = showFakeJewelUrgency && jewelUrgency
-    ? jewelUrgency.viewers
-    : viewerCount !== null && shownCount !== null && shownCount > 0 && shownCount <= PAGE_LOW_STOCK_MAX ? viewerCount : null;
-
   // Cap the cart quantity at the LIVE stock (not the static products.ts value)
   // for leather goods, so the +/− stepper and re-adds can't exceed what we hold.
   // Until this product's own number arrives, the group's batched live stock (already loaded: the 1+1 picker reads it) stands in -
@@ -412,9 +370,6 @@ export function ProductInfo({ product, reviewCount = 0, reviewAvg, soldOut = [],
   const clutchMatchShown = clutchMatch && giftAvailable(clutchMatch) ? clutchMatch : null;
 
   const handleAdd = () => {
-    if (isJewelUrgencyEligible(product)) {
-      setJewelUrgency((prev) => (prev ? decrementJewelUrgency(product.slug, prev) : prev));
-    }
     if (giftBoxes || clutchGift) {
       addItem({ ...product, stock: effectiveStock }, pickedGift?.slug);
       setAdded(true);
@@ -470,13 +425,8 @@ export function ProductInfo({ product, reviewCount = 0, reviewAvg, soldOut = [],
   // Clutch with its cardholder picked: "Добави 2 в количката – €299" (the cardholder is free, the price stays the clutch's).
   const ctaPairLabel = clutchGift && pickedGift ? `Добави 2 в количката – ${price.text}` : pairLabel;
   const goToBox2 = () => document.querySelector("[data-testid=box-second]")?.scrollIntoView({ behavior: "smooth", block: "start" });
-  // "Остават само N бр." (<= 20), never on the women's collection (owner 07.12.2026: leave those as they are).
-  const retireText = inCollection ? null : retireLine(shownCount);
-  // Fake jewellery urgency (lib/jewel-urgency.ts) stands in for retireText when eligible - it has
-  // its own made-up count, unrelated to the real low-stock number retireText reads.
-  const stockText = showFakeJewelUrgency && jewelUrgency
-    ? jewelUrgency.stock === 1 ? "Остава последният брой" : `Остават само ${jewelUrgency.stock} броя`
-    : retireText;
+  // Real available number only (/api/stock, the same as the panel), the women's collection included (22.12.2026).
+  const stockText = retireLine(shownCount);
   const cta = (
     <>
     <button
@@ -646,22 +596,10 @@ export function ProductInfo({ product, reviewCount = 0, reviewAvg, soldOut = [],
             <PackageX aria-hidden className="h-3.5 w-3.5 shrink-0 text-ink-muted" strokeWidth={1.75} />
             <p className="font-sans text-[12.5px] leading-snug text-ink-muted">Изчерпан</p>
           </div>
-        ) : (stockText !== null || shownViewers !== null) && (
-          <div data-testid="retire-line" className="mt-3 border border-[#B3121F]/20 bg-[#B3121F]/[0.035] px-3.5 py-2.5 flex flex-col gap-1.5">
-            {stockText !== null && (
-              <div className="flex items-center gap-2">
-                <Flame aria-hidden className="h-3.5 w-3.5 shrink-0 text-[#B3121F]" strokeWidth={1.75} />
-                <p className="font-sans text-[12.5px] leading-snug font-medium text-[#B3121F]">{stockText}</p>
-              </div>
-            )}
-            {shownViewers !== null && (
-              <div className="flex items-center gap-2">
-                <Eye aria-hidden className="h-3.5 w-3.5 shrink-0 text-ink-muted" strokeWidth={1.75} />
-                <p className="font-sans text-[12.5px] leading-snug text-ink-soft">
-                  {shownViewers} души разглеждат този продукт в момента
-                </p>
-              </div>
-            )}
+        ) : stockText !== null && (
+          <div data-testid="retire-line" className="mt-3 border border-[#B3121F]/20 bg-[#B3121F]/[0.035] px-3.5 py-2.5 flex items-center gap-2">
+            <Flame aria-hidden className="h-3.5 w-3.5 shrink-0 text-[#B3121F]" strokeWidth={1.75} />
+            <p className="font-sans text-[12.5px] leading-snug font-medium text-[#B3121F]">{stockText}</p>
           </div>
         )}
         {inCollection && <BoxLine text="Луксозна велурена кутия LORENZO RICCI" />}

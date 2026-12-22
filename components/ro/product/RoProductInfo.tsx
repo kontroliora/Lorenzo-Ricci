@@ -202,7 +202,6 @@ export function RoProductInfo({ product, reviewCount = 0, reviewAvg = 0, reviews
     : ["specs", "delivery"];
   const [activeTab, setActiveTab] = useState<"description" | "specs" | "delivery">(hasDescription ? "description" : "specs");
   const [liveStock, setLiveStock] = useState<number | null>(null);
-  const [viewerCount, setViewerCount] = useState<number | null>(null);
 
   const ron = ronOf(product);
   // The sale is the Bulgarian one (owner, 2026-10-14): the current price, the old price crossed out (both converted to whole lei)
@@ -219,29 +218,6 @@ export function RoProductInfo({ product, reviewCount = 0, reviewAvg = 0, reviews
       : product.category === "jewellery" ? collectionSwatches(product.slug, "ro") // 2026 collection: gold / silver (empty otherwise)
       : []
   ).filter((v) => RO_SLUGS.includes(v.slug));
-
-  useEffect(() => {
-    const pick = () => {
-      const r = Math.random();
-      if (r < 0.12) return 2;
-      if (r < 0.80) return 3 + Math.floor(Math.random() * 6);
-      return 9 + Math.floor(Math.random() * 6);
-    };
-    let current = pick();
-    setViewerCount(current);
-    let timerId: number;
-    const schedule = () => {
-      timerId = window.setTimeout(() => {
-        const drift = 1 + Math.floor(Math.random() * 2);
-        const dir = Math.random() < 0.5 ? -1 : 1;
-        current = Math.min(14, Math.max(2, current + dir * drift));
-        setViewerCount(current);
-        schedule();
-      }, 45000 + Math.random() * 15000);
-    };
-    schedule();
-    return () => window.clearTimeout(timerId);
-  }, []);
 
   // Small colour groups (watches, wallets: 3): warm the other colours' main photo once the page has settled.
   // Big groups (cardholders: 11) only on touch/hover, so a phone doesn't download photos it may never look at.
@@ -619,15 +595,6 @@ export function RoProductInfo({ product, reviewCount = 0, reviewAvg = 0, reviews
               </span>
             </>
           )}
-        </div>
-      )}
-
-      {viewerCount !== null && shownCount !== null && shownCount > 0 && shownCount <= PAGE_LOW_STOCK_MAX && (
-        <div className="flex items-center gap-1.5">
-          <span className="inline-block w-1.5 h-1.5 rounded-full bg-[#B5451B] animate-pulse flex-shrink-0" />
-          <span className="font-sans text-[11px] text-[#B5451B] tracking-wide">
-            {viewerCount} persoane vizualizează acest produs acum
-          </span>
         </div>
       )}
 

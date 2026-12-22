@@ -39,7 +39,7 @@ export const RETIRE_COUNT_MAX = 20;
 /** Product page, under the price (owner 06.12.2026): only "Остават само N бр." at or below RETIRE_COUNT_MAX, else nothing (null).
  *  The "Моделът се оттегля от колекцията." sentence was removed everywhere (owner). `stock` = the real available number. */
 export const retireLine = (stock: number | null): string | null =>
-  stock !== null && stock > 0 && stock <= RETIRE_COUNT_MAX ? `Остават само ${stock} бр.` : null;
+  stock === null || stock <= 0 || stock > RETIRE_COUNT_MAX ? null : stock === 1 ? "Остава последният брой" : `Остават само ${stock} бр.`;
 /** Product page, under the order button. */
 export const RETIRE_DELIVERY_LINE = "Доставка за 1–2 дни · Плащане при доставка с преглед и тест";
 

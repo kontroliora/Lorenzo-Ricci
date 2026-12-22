@@ -28,6 +28,7 @@ import { cartSavingsEur } from "@/lib/cart-savings";
 
 // ─── Shipping options ────────────────────────────────────────────────────────
 // What the customer is told is missing (the field names in the red summary above the button).
+const PICK_OFFICE_BG = "Изберете офис на Еконт";
 const FIELD_LABEL_BG: Record<string, string> = { name: "Две имена", phone: "Телефон", email: "Имейл", city: "Град", address: "Адрес", postCode: "Пощенски код", officeAddress: "Офис на Еконт" };
 
 const SHIPPING_OPTIONS = [
@@ -265,8 +266,8 @@ export function CheckoutForm({ items, total, promoCode, promoDiscount = 0, promo
       if (!form.postCode.trim())                           errs.postCode = "Моля, въведете пощенски код";
     } else if (pickerActive) {
       // office / automat: the picker alone. The order's city is the city of the chosen office, so there is no separate city to type.
-      if (!form.city.trim())                               errs.officeAddress = "Изберете град и офис на Еконт от списъка";
-      else if (!form.econtOfficeCode)                      errs.officeAddress = "Изберете офис на Еконт от списъка";
+      if (!form.city.trim())                               errs.officeAddress = PICK_OFFICE_BG;
+      else if (!form.econtOfficeCode)                      errs.officeAddress = PICK_OFFICE_BG;
     } else if (pickerLoading) {
       errs.officeAddress = "Списъкът с офисите на Еконт още се зарежда. Опитайте след секунда.";
     } else {
@@ -302,7 +303,7 @@ export function CheckoutForm({ items, total, promoCode, promoDiscount = 0, promo
           const box = document.getElementById(`field-${k}`);
           if (!box) continue;
           (document.getElementById(`bg-${k}-err`) ?? box).scrollIntoView({ behavior: "smooth", block: "center" });
-          (document.getElementById(`bg-${k}`) ?? box.querySelector<HTMLElement>("input, button"))?.focus({ preventScroll: true });
+          (document.getElementById(`bg-${k}`) ?? box.querySelector<HTMLElement>("[data-error-focus]") ?? box.querySelector<HTMLElement>("input, button"))?.focus({ preventScroll: true });
           return;
         }
         document.getElementById("bg-form-summary")?.scrollIntoView({ behavior: "smooth", block: "center" });

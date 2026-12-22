@@ -158,7 +158,7 @@ export function EcontOfficePicker({
         <label htmlFor={cityId} className="font-sans text-[13px] font-medium text-charcoal">{hasAps ? "Град на офиса или автомата" : "Град на офиса"}</label>
         <div className="relative">
           <input
-            id={cityId} type="text" role="combobox" aria-expanded={cityOpen} aria-controls={listId} aria-autocomplete="list"
+            id={cityId} data-error-focus={city ? undefined : ""} type="text" role="combobox" aria-expanded={cityOpen} aria-controls={listId} aria-autocomplete="list"
             autoComplete="off" placeholder="Започнете да пишете града..."
             value={cityText}
             onChange={(e) => { touched.current = true; setCityText(e.target.value); setCityOpen(true); setActive(0); if (city && norm(e.target.value) !== norm(city.n)) setCity(null); }}
@@ -192,7 +192,7 @@ export function EcontOfficePicker({
           <p className={`rounded-[8px] border bg-[#FAFAF8] px-3.5 py-3 font-sans text-[13px] text-ink-muted ${error ? "border-[#B42318]" : "border-border"}`}>{hasAps ? "Изберете град, за да видите офисите и автоматите." : "Изберете град, за да видите офисите на Еконт."}</p>
         ) : (
           <>
-            <input id={searchId} type="search" autoComplete="off" placeholder="Търсене по име или адрес" value={q} onChange={(e) => setQ(e.target.value)} className={coInput(false)} />
+            <input id={searchId} data-error-focus="" type="search" autoComplete="off" placeholder="Търсене по име или адрес" value={q} onChange={(e) => setQ(e.target.value)} className={coInput(!!error)} aria-invalid={error ? true : undefined} aria-describedby={error ? errorId : undefined} />
             <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Вид">
               {hasAps && KINDS.map((k) => (
                 <button
