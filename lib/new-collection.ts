@@ -142,6 +142,7 @@ export const COLLECTION_SOLD_OUT: ReadonlySet<string> = new Set([
   "bracelet-lumen-gold", // owner, 21.12.2026: sold out (white gold bracelet) - no new orders
   "bracelet-verdis-gold", // owner, 21.12.2026: sold out (green gold bracelet) - no new orders
   "bracelet-linea-gold", // owner, 21.12.2026: sold out (gold "пирон" bracelet) - no new orders
+  "bracelet-noctis-gold", // owner, 22.12.2026: sold out (black gold bracelet) - no new orders
   "bracelet-solaris-gold", // owner, 20.12.2026: sold out, 0 left - no new orders even if cancelled orders put units back
   // e.g. "bracelet-spira-gold" (sold out 02.12 - back in stock 05.12.2026, 22 pcs)
 ]);
