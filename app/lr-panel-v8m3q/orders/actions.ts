@@ -128,12 +128,13 @@ async function restockOrderItems(
   supabase: SupabaseClient,
   items: OrderItem[] | null | undefined,
   ctx: Omit<StockCtx, "actor">,
-): Promise<void> {
+): Promise<string | null> {
   const restock = heldLines(items);
-  if (!restock.length) return;
+  if (!restock.length) return null;
   const error = await restockStock(supabase, restock, { ...ctx, actor: await actorEmail() });
-  if (error) console.error("[orders] restock_wallet_stock error:", error);
-  else await refreshStockPages(restock, "restocked");
+  if (error) { console.error("[orders] restock_wallet_stock error:", error); return error; }
+  await refreshStockPages(restock, "restocked");
+  return null;
 }
 async function actorEmail(): Promise<string> {
   return (await getAdminSession().catch(() => null))?.email ?? "панел";
@@ -190,13 +191,15 @@ export async function cancelOrder(id: number, category: string, reason: string, 
   const { data: hit, error } = await q.select("id");
   if (error) { console.error("[orders] cancel error:", error.message); return error.message; }
   if (lock.token && !hit?.length) return CHANGED_JUST_NOW;
-  if (b && HOLDS_STOCK(b.status)) await restockOrderOnce(supabase, id, b.items, (it) => restockOrderItems(supabase, it as OrderItem[], { reason: "cancel", ref: b.order_ref, note: category }));
+  let stockError: string | null = null;
+  if (b && HOLDS_STOCK(b.status)) await restockOrderOnce(supabase, id, b.items, async (it) => { stockError = (await restockOrderItems(supabase, it as OrderItem[], { reason: "cancel", ref: b.order_ref, note: category })) ?? stockError; });
+  const stockMsg = stockError ? "Внимание: наличността НЕ се върна автоматично. Кажи на Давид да я оправи в Инвентар." : null;
   await cancelParcelsOf(supabase, [id]);
   revalidatePath(ORDERS_PATH);
   const labelMsg = await cancelLabels(supabase, [id]);
   await tellPartner([id]);
   // Romanian customer: cancellation e-mail (wording by category).
-  return joinMsgs(labelMsg, await notifyRo(supabase, b ? [b] : [], (st) => st === "cancelled", { kind: "order_cancelled", category }));
+  return joinMsgs(stockMsg, labelMsg, await notifyRo(supabase, b ? [b] : [], (st) => st === "cancelled", { kind: "order_cancelled", category }));
 }
 
 // A PAID card order is cancelled together with its refund. Order of events matters:

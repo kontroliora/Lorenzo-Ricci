@@ -17,6 +17,7 @@ import { cancelShipmentLabel, createShipmentLabel, labelMode, lookupWaybill, mer
 import { labelBlockReason, labelCodOf, isOfficeDelivery, NO_SENDER, type SenderGroup } from "./econt-shipping-core";
 import { ensureShipmentsMany, readShipment, syncOrderFromShipments, type ShipmentRow } from "./shipments";
 import { type ShipGroupKey } from "./shipment-split";
+import { kokoCancelBlock, noDeliveryReason } from "./cancel-no-label";
 import { mixedInfo, type MixedInfo } from "./mixed-view";
 import { hasCardMoney } from "./payments";
 import { getOfficeList, officeLabel } from "./econt-offices";
@@ -52,6 +53,7 @@ export type ShipRow = {
   notHanded: boolean;       // label created 24 h+ ago and Econt has still not accepted the parcel: first in the list, red (owner 05.12.2026)
   labelAt: string | null;   // when its label was made (for "етикетът е от ...")
   manual: boolean;          // its waybill was typed in by hand (made in Econt's app: printed there)
+  cancelReason: string | null;   // Econt refused the address: the reason the cancel is saved with (lib/cancel-no-label.ts)
   phone: string | null;     // the customer's phone (to call about the address / office)
   notes: string[];          // the order's note + call comments (delivery wishes ...), as on the order card
 };
@@ -169,7 +171,7 @@ export async function listShipToday(sb: SupabaseClient, group: ShipGroup): Promi
       state: blocked || stuck ? "error" : st, number: st === "created" ? s.econt_shipment_number ?? null : null,
       printed: !!s.printed_at, error: err?.text ?? null, officePick: !!err?.officePick && !stuck, officeRequired: !!err?.officeRequired && !stuck,
       manualOk: (!!err && err.manual) || (off && st === "none" && !blocked) || (s.econt_label_status === "cancelled" && !blocked),
-      noRetry: stuck,
+      noRetry: stuck, cancelReason: noDeliveryReason(s),
       notHanded: st === "created" && !!s.econt_label_created_at && Date.now() - new Date(s.econt_label_created_at).getTime() > 24 * 3_600_000,
       manual: st === "created" && !s.econt_label_pdf_url,
       phone: String(o.phone ?? "").trim() || null,
@@ -202,9 +204,12 @@ const partTag = (s: ShipmentRow) => (s.mixed ? (s.ship_group === "partner" ? " (
 
 /** "✕ Откажи поръчката" from the parcel (owner 04.12.2026: Деивид has confirmed orders that the customer cancels after all).
  *  May this parcel's ORDER be cancelled from here? A card-paid order never: its cancel refunds in Stripe (the owner, from the order card). */
-export async function shipCancelTarget(sb: SupabaseClient, group: ShipGroup, id: number): Promise<{ ok: true; orderId: number; ref: string } | { ok: false; message: string }> {
+/** koko: Коко himself presses it - only an order of his, only while it has no waybill (owner 22.12.2026). */
+export async function shipCancelTarget(sb: SupabaseClient, group: ShipGroup, id: number, koko = false): Promise<{ ok: true; orderId: number; ref: string; reason: string | null } | { ok: false; message: string }> {
   const m = await mineOrNull(sb, id, group);
   if (!m) return { ok: false, message: NOT_YOURS };
+  const blocked = koko ? kokoCancelBlock(m.s) : null;
+  if (blocked) return { ok: false, message: blocked };
   if (hasCardMoney(m.o)) return { ok: false, message: "Платена е с карта: отказът връща парите в Stripe, затова го прави само Давид." };
   // a mixed order whose OTHER parcel has left / been handed over / got its label: cancelling the whole order would annul or orphan a
   // parcel already on its way (review 04.12.2026) -> the owner decides
@@ -214,7 +219,11 @@ export async function shipCancelTarget(sb: SupabaseClient, group: ShipGroup, id:
       .some((p) => p.status !== "pending" && p.status !== "cancelled" || !!p.handed_over_at || !!p.tracking_number);
     if (gone) return { ok: false, message: "Смесена поръчка: пратката на Коко вече е тръгнала. Отказ само от Давид." };
   }
-  return { ok: true, orderId: m.o.id, ref: m.o.order_ref ?? `#${m.o.id}` };
+  return { ok: true, orderId: m.o.id, ref: m.o.order_ref ?? `#${m.o.id}`, reason: noDeliveryReason(m.s) };
+}
+/** The reason in the order's history, next to the trigger's own "confirmed -> cancelled" row (both name who and when). */
+export async function logShipCancel(sb: SupabaseClient, orderId: number, reason: string, who: ShipActor): Promise<void> {
+  await log(sb, orderId, "отказ", `причина: ${reason} (${who.name})`, who);
 }
 
 /** Create the label of ONE parcel (the screen calls it one by one, to show "7 от 12…"). */

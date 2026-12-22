@@ -30,8 +30,10 @@ export type ShipApi = {
   offices: (city: string | null) => Promise<{ c: string; n: string; a: string }[]>;
   /** "Анулирай товарителницата": annuls the parcel's label in Econt (refused once Econt took it); then Създай / ръчен номер. */
   annul?: (id: number) => Promise<Msg>;
-  /** "✕ Откажи поръчката" (Деивид / owner only; absent = no button): the whole order -> "Отказана". */
+  /** "✕ Откажи поръчката" ("✕ Анулирай поръчката" while there is no waybill; absent = no button): the whole order -> "Отказана". */
   cancel?: (id: number, category: string, reason: string) => Promise<Msg>;
+  /** Коко (owner 22.12.2026): the button only on his own orders that have no waybill. The server checks it again. */
+  cancelNoLabelOnly?: boolean;
   /** "Принтирай всички": the link to every not yet printed label (nothing is marked), or (old /partner) the PDF as base64. */
   print: () => Promise<Msg & { url?: string; ids?: number[]; pdfBase64?: string; links?: { ref: string; url: string }[] }>;
   /** "🖨 Принтирай пак": the link to ONE parcel's label. */
@@ -202,7 +204,7 @@ export function ShipToday({ api, initial, footer, afterSteps, owner = false, emb
       <section style={{ marginTop: 26, display: "flex", flexDirection: "column", gap: 12 }} data-testid="ship-list">
         {rows.length === 0 ? (
           <p data-testid="ship-empty" style={{ textAlign: "center", fontSize: 26, fontWeight: 800, color: "#27500a", padding: "40px 0" }}>Няма пратки за днес ✓</p>
-        ) : rows.map((r) => <Parcel key={r.id} r={r} api={api} disabled={!!busy} run={run} printErr={printErr[r.id]} onPrint={api.printOne ? () => printOne(r.id) : undefined} />)}
+        ) : rows.map((r) => <Parcel key={r.id} r={r} api={api} disabled={!!busy} run={run} onCancelled={(message) => { setRows((cur) => cur.filter((x) => x.id !== r.id)); setNote({ ok: true, message }); }} printErr={printErr[r.id]} onPrint={api.printOne ? () => printOne(r.id) : undefined} />)}
       </section>
 
       {footer}
@@ -213,7 +215,7 @@ export function ShipToday({ api, initial, footer, afterSteps, owner = false, emb
 
 const pill: React.CSSProperties = { padding: "8px 12px", borderRadius: 20, border: "1px solid #c9bda4", background: "#fff", color: "#0a0e1f", fontSize: 15, fontWeight: 600 };
 
-function Parcel({ r, api, disabled, run, printErr, onPrint }: { r: ShipRow; api: ShipApi; disabled: boolean; run: (label: string, fn: () => Promise<void>) => Promise<void>; printErr?: string; onPrint?: () => void }) {
+function Parcel({ r, api, disabled, run, onCancelled, printErr, onPrint }: { onCancelled: (message: string) => void; r: ShipRow; api: ShipApi; disabled: boolean; run: (label: string, fn: () => Promise<void>) => Promise<void>; printErr?: string; onPrint?: () => void }) {
   const [offices, setOffices] = useState<{ c: string; n: string; a: string }[] | null>(null);
   const [office, setOffice] = useState("");
   const [msg, setMsg] = useState("");
@@ -221,12 +223,14 @@ function Parcel({ r, api, disabled, run, printErr, onPrint }: { r: ShipRow; api:
   const [cancelMsg, setCancelMsg] = useState("");
   const whole = r.mixed ? "\nСмесена поръчка: отказва се ЦЯЛАТА поръчка, и пратката на Коко." : "";
   const label = r.state === "created" ? `\nТоварителница ${r.number} се анулира в Еконт.` : "";
+  const noLabel = r.state === "none" || (r.state === "error" && !r.noRetry);
+  const canCancel = !!api.cancel && (!api.cancelNoLabelOnly || (noLabel && !r.mixed));
   const doCancel = (category: string, reason: string) => {
     if (!api.cancel) return;
     run("Отказвам поръчката…", async () => {
       const res = await api.cancel!(r.id, category, reason);
-      setCancelMsg(res.message);
-      if (res.ok) setCancelStep("closed");
+      if (res.ok) { setCancelStep("closed"); onCancelled(res.message); }   // off the list at once, the answer stays at the top
+      else setCancelMsg(res.message || "Отказът не се записа. Опитай пак.");
     });
   };
   useEffect(() => { if (r.officePick && !offices) api.offices(r.city).then(setOffices).catch(() => setOffices([])); }, [r.officePick, r.city, offices, api]);
@@ -302,7 +306,7 @@ function Parcel({ r, api, disabled, run, printErr, onPrint }: { r: ShipRow; api:
           )}
         </div>
       )}
-      {api.cancel && (
+      {canCancel && (
         <div data-testid="parcel-cancel" style={{ marginTop: 12, paddingTop: 10, borderTop: "1px dashed #d8cdb6" }}>
           {cancelMsg && <p style={{ margin: "0 0 8px", fontSize: 15, fontWeight: 700, color: "#8a1c1c" }}>{cancelMsg}</p>}
           {cancelStep === "closed" && (
@@ -310,13 +314,14 @@ function Parcel({ r, api, disabled, run, printErr, onPrint }: { r: ShipRow; api:
               ? <span style={{ fontSize: 14, color: "#6b6456" }}>Платена с карта: отказ само от Давид (връща парите).</span>
               : <button type="button" disabled={disabled} onClick={() => { setCancelMsg(""); setCancelStep("confirm"); }}
                   style={{ padding: "8px 14px", borderRadius: 10, border: "1px solid #b42318", background: "#fff", color: "#b42318", fontSize: 15, fontWeight: 700 }}>
-                  ✕ Откажи поръчката
+                  {noLabel ? "✕ Анулирай поръчката" : "✕ Откажи поръчката"}
                 </button>
           )}
           {/* Отказ (owner 04.12.2026): no reason any more - one question "Сигурни ли сте?" ДА / НЕ */}
           {cancelStep !== "closed" && (
             <div data-testid="cancel-confirm" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
               <span style={{ fontSize: 15, fontWeight: 800, color: "#b42318" }}>Сигурни ли сте, че отказвате поръчка {r.ref}?</span>
+              {r.cancelReason && <span style={{ fontSize: 14, color: "#6b4a00" }}>Причина: {r.cancelReason}</span>}
               {(label || whole) && <span style={{ fontSize: 14, color: "#6b4a00", whiteSpace: "pre-line" }}>{(label + whole).trim()}</span>}
               <div style={{ display: "flex", gap: 8 }}>
                 <button type="button" disabled={disabled} onClick={() => doCancel("refused", "")} style={{ ...pill, background: "#b42318", color: "#fff", border: "none", fontWeight: 800 }}>ДА</button>

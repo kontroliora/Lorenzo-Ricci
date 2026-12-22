@@ -5,7 +5,7 @@ import { adminDb, getAdminSession, getAdminSessionForRead } from "@/lib/supabase
 import { whoName } from "@/lib/admin-names";
 import { senderGroupOfStaff, staffGroupOf } from "@/lib/staff-scope";
 import {
-  shipAnnul, shipCancelTarget, listShipToday, shipCreate, shipSetOffice, shipManualWaybill, shipPrintLink, shipPrintOneLink, shipMarkPrinted, shipOffices, shipHandOver, shipSender, shipSaveSender,
+  shipAnnul, shipCancelTarget, logShipCancel, listShipToday, shipCreate, shipSetOffice, shipManualWaybill, shipPrintLink, shipPrintOneLink, shipMarkPrinted, shipOffices, shipHandOver, shipSender, shipSaveSender,
   type ShipActor, type ShipGroup,
 } from "@/lib/ship-today";
 import { callCartFor, callCartsFor } from "@/lib/call-carts-server";
@@ -71,22 +71,25 @@ export async function adminShipSaveSender(asked: ShipGroup | undefined, name: st
   return shipSaveSender(await adminDb(), sc.group, name, phone, sc.who);
 }
 
-// ── "✕ Откажи поръчката" (owner, 04.12.2026): a confirmed order the customer cancels after all. Деивид and the owner only (Коко does
-// not talk to customers). The same cancel as the order card (cancelOrder: stock back, parcels cancelled, label annulled in Econt,
+// ── "✕ Откажи поръчката" (owner, 04.12.2026): a confirmed order the customer cancels after all. Деивид and the owner; Коко
+// only for his own order that has no waybill (owner 22.12.2026, lib/cancel-no-label.ts). The same cancel as the order card (cancelOrder: stock back, parcels cancelled, label annulled in Econt,
 // history with who); a card-paid order is refused here (its cancel refunds in Stripe: the owner, from the order card).
 const CANCEL_CATEGORIES = new Set(["refused", "unreachable", "wrong_number", "other"]);
 export async function adminShipCancel(asked: ShipGroup | undefined, id: number, category: string, reason: string) {
   const s = await getAdminSession();
   if (!s) return NO;
-  if (s.role !== "owner" && !(s.role === "fulfillment" && s.shipGroup === "womens_jewelry")) return { ok: false, message: "Отказ на поръчка: само Деивид или Давид." };
+  if (s.role !== "owner" && s.role !== "fulfillment") return { ok: false, message: "Отказ на поръчка: само Коко, Деивид или Давид." };
+  const koko = s.role === "fulfillment" && staffGroupOf(s.shipGroup) === "koko";
   if (!CANCEL_CATEGORIES.has(category)) return { ok: false, message: "Избери причина за отказа." };
   const sc = await scope(asked); if (!sc) return NO;
   const sb = await adminDb();
-  const t = await shipCancelTarget(sb, sc.group, id);
+  const t = await shipCancelTarget(sb, sc.group, id, koko);
   if (!t.ok) return t;
-  const msg = await cancelOrder(t.orderId, category, String(reason ?? "").trim().slice(0, 200));
+  // Econt does not take the address: that is the reason, not a refusal of the customer (no "отказал" in the customer's history)
+  const msg = await cancelOrder(t.orderId, t.reason ? "other" : category, t.reason ?? String(reason ?? "").trim().slice(0, 200));
   const { data } = await sb.from("orders").select("status").eq("id", t.orderId).maybeSingle();
   if ((data as { status?: string } | null)?.status !== "cancelled") return { ok: false, message: msg || "Отказът не се записа. Опитай пак." };
+  if (t.reason) await logShipCancel(sb, t.orderId, t.reason, sc.who);
   return { ok: true, message: `Поръчка ${t.ref} е отказана.${msg ? ` ${msg}` : ""}` };
 }
 

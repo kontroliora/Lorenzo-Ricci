@@ -48,6 +48,7 @@ export function actionText(r: LogLike): string {
   if (o === "изчерпан") return `Добавен изчерпан продукт: ${n}`;
   if (o === "върната стока") return `Върната стока: ${n}`;
   if (o === "печат") return `Печат: ${n}`;
+  if (o === "отказ") return `Отказ, ${n}`;   // the reason row of "✕ Анулирай поръчката" (lib/ship-today.ts logShipCancel)
   if (o === "партньор") return `(партньор) ${n}`;
   if (o === "некоректен") return `Некоректен клиент: ${n}`.slice(0, 160);
   if (o === "nekorekten") return "Докладван в Nekorekten.com";

@@ -127,7 +127,7 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
         key: g.key as ShipBlockData["key"], label: g.label, initial: await adminShipList(asked), carts: cartsOf,
         api: {
           list: adminShipList.bind(null, asked), create: adminShipCreate.bind(null, asked), setOffice: adminShipSetOffice.bind(null, asked), manual: adminShipManual.bind(null, asked),
-          ...(!staff || staff === "womens_jewelry" ? { cancel: adminShipCancel.bind(null, asked) } : {}),
+          cancel: adminShipCancel.bind(null, asked), cancelNoLabelOnly: staff === "koko",
           annul: adminShipAnnul.bind(null, asked),
           offices: adminShipOffices, print: adminShipPrint.bind(null, asked), printOne: adminShipPrintOne.bind(null, asked), markPrinted: adminShipMarkPrinted.bind(null, asked), handOver: adminShipHandOver.bind(null, asked), saveSender: adminShipSaveSender.bind(null, asked),
         },

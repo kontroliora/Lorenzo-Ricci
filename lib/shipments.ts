@@ -161,7 +161,7 @@ export const PART_NAME: Record<ShipGroupKey, string> = { fulfillment: "Прат�
  * own (cancelled / returned alone) is skipped, so nothing is counted twice. An order without parcels: its own lines, as before.
  * `restock` is the caller's restock_wallet_stock call (each place keeps its own logging / stock-page refresh).
  */
-export async function restockOrderOnce(sb: SupabaseClient, orderId: number, orderItems: unknown, restock: (items: SplitLine[]) => Promise<void>): Promise<void> {
+export async function restockOrderOnce(sb: SupabaseClient, orderId: number, orderItems: unknown, restock: (items: SplitLine[]) => Promise<unknown>): Promise<void> {
   let rows: ShipmentRow[] = [];
   try { rows = (await readShipments(sb, [orderId])).get(orderId) ?? []; } catch { rows = []; }
   if (!rows.length) { await restock((Array.isArray(orderItems) ? orderItems : []) as SplitLine[]); return; }
@@ -172,7 +172,7 @@ export async function restockOrderOnce(sb: SupabaseClient, orderId: number, orde
 }
 
 /** ONE parcel back in stock (it alone was cancelled / came back), once: the claim on its restocked_at. */
-export async function restockParcelOnce(sb: SupabaseClient, shipmentId: number, restock: (items: SplitLine[]) => Promise<void>): Promise<boolean> {
+export async function restockParcelOnce(sb: SupabaseClient, shipmentId: number, restock: (items: SplitLine[]) => Promise<unknown>): Promise<boolean> {
   const { data } = await sb.from("order_shipments").update({ restocked_at: new Date().toISOString() }).eq("id", shipmentId).is("restocked_at", null).select("id, items");
   if (!data?.length) return false;
   await restock(((data[0] as { items?: unknown }).items ?? []) as SplitLine[]);
