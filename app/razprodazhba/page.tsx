@@ -24,7 +24,7 @@ const GROUPS: { id: string; title: string; match: (p: Product) => boolean }[] = 
   { id: "mazhki-bizhuta", title: "Мъжки бижута", match: (p) => p.category === "jewellery" && !isCollectionSlug(p.slug) },
   { id: "portfeyli", title: "Портфейли", match: (p) => p.category === "wallets" },
   { id: "kartodarzhateli", title: "Картодържатели", match: (p) => p.category === "cardholders" },
-  { id: "chanti", title: "Чанти", match: (p) => p.category === "bags" },
+  { id: "chanti", title: "Чанти", match: (p) => p.category === "bags" && (p.originalPrice ?? 0) > p.price }, // full-price clutches are not on sale (owner, 22.12.2026),
 ];
 
 export default async function LastSalePage() {

@@ -1413,8 +1413,7 @@ const catalog: Product[] = [
     name: 'Lorenzo Ricci "Torino"',
     category: "bags",
     // Early sale 2026-10-30: €749 → €299. originalPrice = €749.
-    price: 244, // 22.11.2026 (owner): €299 → €249, struck €749 unchanged.
-    originalPrice: 749,
+    price: 749, // 22.12.2026 (owner): promo removed, back to the full price €749 (no struck price).
     currency: "€",
     inStock: true,
     badge: "Последни бройки",
@@ -1457,8 +1456,7 @@ const catalog: Product[] = [
     name: 'Lorenzo Ricci "Verona"',
     category: "bags",
     // Early sale 2026-10-30: €749 → €299. originalPrice = €749.
-    price: 244, // 22.11.2026 (owner): €299 → €249, struck €749 unchanged.
-    originalPrice: 749,
+    price: 749, // 22.12.2026 (owner): promo removed, back to the full price €749 (no struck price).
     currency: "€",
     inStock: true,
     badge: "Последни бройки",
@@ -1501,8 +1499,7 @@ const catalog: Product[] = [
     name: 'Lorenzo Ricci "Toscana"',
     category: "bags",
     // 2026-10-31: raised to €349; 2026-11-15 (owner): back to €299 like every evening clutch.
-    price: 244, // 22.11.2026 (owner): €299 → €249, struck €749 unchanged.
-    originalPrice: 749,
+    price: 749, // 22.12.2026 (owner): promo removed, back to the full price €749 (no struck price).
     currency: "€",
     badge: "Последни бройки",
     inStock: true,
@@ -1548,8 +1545,7 @@ const catalog: Product[] = [
     name: 'Lorenzo Ricci "Portofino"',
     category: "bags",
     // Early sale 2026-10-30: €749 → €299. originalPrice = €749.
-    price: 244, // 22.11.2026 (owner): €299 → €249, struck €749 unchanged.
-    originalPrice: 749,
+    price: 749, // 22.12.2026 (owner): promo removed, back to the full price €749 (no struck price).
     currency: "€",
     inStock: true,
     badge: "Последни бройки",
@@ -1595,8 +1591,7 @@ const catalog: Product[] = [
     name: 'Lorenzo Ricci "Capri"',
     category: "bags",
     // 2026-10-31: raised to €349; 2026-11-15 (owner): back to €299 like every evening clutch.
-    price: 244, // 22.11.2026 (owner): €299 → €249, struck €749 unchanged.
-    originalPrice: 749,
+    price: 749, // 22.12.2026 (owner): promo removed, back to the full price €749 (no struck price).
     currency: "€",
     badge: "Последни бройки",
     inStock: true,
