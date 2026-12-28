@@ -1,6 +1,6 @@
 import Image from "next/image";
 import Link from "next/link";
-import { XMAS_HERO } from "@/lib/xmas-promo";
+import { XMAS_HERO, xmasEyebrow } from "@/lib/xmas-promo";
 
 // Christmas home hero (owner, 14.12.2026; shown while XMAS_PROMO=true, lib/xmas-promo.ts). The photo public/hero-xmas.webp
 // (1920x1086, WebP q97) is the last-sale necklace + bracelet in the Lorenzo Ricci box, restaged on bordeaux silk with fir, berries,
@@ -29,7 +29,7 @@ export function XmasHero() {
       <div className="relative z-10 h-full flex flex-col justify-start sm:justify-center px-6 sm:px-[6vw] pt-[148px] sm:pt-[96px]">
         <div className="max-w-[520px] sm:max-w-[44%] text-left">
           <p className="font-sans text-[10px] font-light tracking-[0.32em] uppercase text-[#d9bf7a]/80 mb-4 sm:mb-6">
-            {t.eyebrow}
+            {xmasEyebrow()}
           </p>
           <span aria-hidden className="block w-12 h-px bg-[#c9a84c]/70 mb-5 sm:mb-7" />
           <h1 className="font-serif text-white text-display-lg text-balance mb-4 sm:mb-5">{t.title}</h1>

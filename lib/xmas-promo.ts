@@ -8,7 +8,7 @@
 export const XMAS_PROMO = process.env.XMAS_PROMO === "true";
 
 export const XMAS_HERO = {
-  eyebrow: "Lorenzo Ricci · Коледа",
+  eyebrow: "Lorenzo Ricci · Коледа", // not shown any more: xmasEyebrow() below (owner, 28.12.2026)
   title: "Подаръкът, който остава.",
   subtitle: "Купи една гривна, втората е подарък.",
   ctaLabel: "Избери подарък",
@@ -21,3 +21,8 @@ export const XMAS_HERO = {
 export const NEW_YEAR_BAR_UNTIL = Date.parse("2027-01-08T00:00:00+02:00");
 export const xmasBar = (now: number = Date.now()): string =>
   now < NEW_YEAR_BAR_UNTIL ? "Новогодишна промоция | Купи 1, вземи 2" : "Зимна промоция | Купи 1, вземи 2";
+
+/** The hero's small line above the title (owner, 28.12.2026): "Нова година" until the end of 07.01.2027 (Sofia), then "Зима" -
+ *  the same switch moment as the top bar. The photo stays. */
+export const xmasEyebrow = (now: number = Date.now()): string =>
+  now < NEW_YEAR_BAR_UNTIL ? "Lorenzo Ricci · Нова година" : "Lorenzo Ricci · Зима";
