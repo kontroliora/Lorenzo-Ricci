@@ -17,6 +17,7 @@ import type { ReviewPool } from "@/components/product/ProductReviews";
 import { ProductGallery } from "@/components/product/ProductGallery";
 import { ProductInfo } from "@/components/product/ProductInfo";
 import { ProductReviews } from "@/components/product/ProductReviews";
+import { YACHTING_SLUGS } from "@/lib/one-plus-one";
 import { ProductCard } from "@/components/product/ProductCard";
 import { ProductEditorial } from "@/components/product/ProductEditorial";
 import { BundleUpsell } from "@/components/product/BundleUpsell";
@@ -165,6 +166,29 @@ export default async function ProductPage({ params }: Props) {
         : "ревюта за портфейли",
       productPrefix: categoryType === "cardholders" ? "за портфейл за карти" : categoryType === "clutches" ? "за клъч" : "за портфейл",
       productInfo: productInfoMap,
+    };
+  }
+  // Yachting (owner, 28.12.2026): the customer picks two colours, so every Yachting page shows the reviews of all three, photos first.
+  if (!reviewPool && (YACHTING_SLUGS as readonly string[]).includes(slug)) {
+    const ySlugs = [...YACHTING_SLUGS] as string[];
+    const productInfoMap: ReviewPool["productInfo"] = {};
+    let count = 0, sum = 0;
+    for (const s of ySlugs) {
+      const p = products.find((pr) => pr.slug === s);
+      if (p) productInfoMap[s] = { shortName: p.name, href: `/products/${s}`, coverSrc: p.coverImage.src };
+      const own = getReviewsBySlug(s);
+      const sm = reviewSummary[s] ?? (own.length ? { count: own.length, avg: own.reduce((t, r) => t + r.rating, 0) / own.length } : null);
+      if (sm) { count += sm.count; sum += sm.count * sm.avg; }
+    }
+    reviewPool = {
+      reviews: ySlugs.flatMap((s) => getReviewsBySlug(s)),
+      heading: "Ревюта за часовници Yachting",
+      count,
+      avg: count ? sum / count : 5,
+      countLabel: "ревюта за часовници Yachting",
+      productPrefix: "за",
+      productInfo: productInfoMap,
+      photosFirst: true,
     };
   }
   // "Подобни продукти" never offers something that cannot be bought (stock-driven, lib/sold-out.ts)

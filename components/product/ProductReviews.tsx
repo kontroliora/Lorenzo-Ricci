@@ -21,6 +21,8 @@ export interface ReviewPool {
   countLabel: string;        // e.g. "ревюта за кардхолдъри"
   productPrefix: string;     // e.g. "за кардхолдър"
   productInfo: Record<string, ReviewProductInfo>;
+  /** Yachting (owner, 28.12.2026): every review photo of the pool first (own product's first), then the texts. */
+  photosFirst?: boolean;
 }
 
 interface ProductReviewsProps {
@@ -96,7 +98,9 @@ export function ProductReviews({ reviews, productSlug, pool }: ProductReviewsPro
     const ownText     = sortByTierDate(own.filter((r) => !r.imageUrl));
     const otherPhotos = others.filter((r) => r.imageUrl).sort(byDateDesc);
     const otherText   = sortByTierDate(others.filter((r) => !r.imageUrl));
-    visibleReviews = [...ownPhotos, ...ownText, ...otherPhotos, ...otherText].slice(0, MAX_REVIEWS);
+    visibleReviews = pool!.photosFirst
+      ? [...ownPhotos, ...otherPhotos, ...ownText, ...otherText].slice(0, Math.max(MAX_REVIEWS, ownPhotos.length + otherPhotos.length))
+      : [...ownPhotos, ...ownText, ...otherPhotos, ...otherText].slice(0, MAX_REVIEWS);
   } else {
     const withPhoto    = reviews.filter((r) => r.imageUrl).sort(byDateDesc);
     const withoutPhoto = [...reviews.filter((r) => !r.imageUrl)]
