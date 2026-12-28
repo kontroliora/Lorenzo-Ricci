@@ -15,6 +15,7 @@
 !/scripts/test-econt-payer.mjs
 !/scripts/test-shipment-guard.mjs
 !/scripts/test-label-check.mjs
+!/scripts/test-label-contents.mjs
 *.jsonl
 /Logo-Lorenzo-Ricci-FINAL white png.png
 
