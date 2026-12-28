@@ -15,5 +15,9 @@ export const XMAS_HERO = {
   ctaHref: "/jewellery#damska-kolekcia",
 } as const;
 
-/** The top bar's line while XMAS_PROMO is on (no countdown, no dates). */
-export const XMAS_BAR = "Коледна промоция | Купи 1, вземи 2";
+/** The top bar's line while XMAS_PROMO is on (no countdown, no dates). Owner 28.12.2026: Christmas is over -
+ *  "Новогодишна промоция" until the end of 07.01.2027 (Sofia), then "Зимна промоция" on its own. The pages re-render at least
+ *  hourly (ISR), so the switch shows up within the hour after midnight - no redeploy needed. */
+export const NEW_YEAR_BAR_UNTIL = Date.parse("2027-01-08T00:00:00+02:00");
+export const xmasBar = (now: number = Date.now()): string =>
+  now < NEW_YEAR_BAR_UNTIL ? "Новогодишна промоция | Купи 1, вземи 2" : "Зимна промоция | Купи 1, вземи 2";
