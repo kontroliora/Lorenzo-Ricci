@@ -162,11 +162,11 @@ export const ONE_PLUS_ONE_GROUPS: OnePlusOneGroup[] = [
       bg: {
         badge: "1+1 · 2 за €99",
         line: () => "2 часовника Yachting за €99 общо",
-        crossSell: { odd: "Избери втория си часовник", even: "Добави още 2 часовника – двата за €99" },
+        crossSell: { odd: "Избери втори часовник – безплатно", even: "Добави още 2 часовника – двата за €99" },
         banner: () => "2 часовника Yachting за €99",
         cta: "Към часовниците",
         bar: () => ({ desktop: "1+1 Yachting – 2 часовника за €99", mobile: "1+1 Yachting – 2 за €99" }),
-        pickTitle: "Избери втория си часовник",
+        pickTitle: "Избери втори часовник – безплатно",
         addPair: ({ one }) => `Добави 2 в количката – ${one}`,
         shortName: (name: string) => name.replace(/^Yachting\s+/, ""),
       },
