@@ -10,7 +10,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 // if they cannot run, the build stops.
 const tsFlag = process.features?.typescript ? [] : ["--experimental-strip-types"];
 console.log(`[label-gate] Node ${process.version}${tsFlag.length ? " (с --experimental-strip-types)" : ""}`);
-const tests = ["test-econt-payload.mjs", "test-econt-address.mjs", "test-econt-payer.mjs", "test-shipment-guard.mjs", "test-label-check.mjs"];
+const tests = ["test-econt-payload.mjs", "test-econt-address.mjs", "test-econt-payer.mjs", "test-shipment-guard.mjs", "test-label-check.mjs", "test-label-contents.mjs"];
 for (const t of tests) {
   const r = spawnSync(process.execPath, [...tsFlag, "--no-warnings", "--import", "./scripts/ts-ext-hook.mjs", `scripts/${t}`], { cwd: root, encoding: "utf8" });
   const out = `${r.stdout ?? ""}${r.stderr ?? ""}`.trim();

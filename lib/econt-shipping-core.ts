@@ -6,6 +6,7 @@ import { hasCardMoney, cardMoneyMissing } from "./payments";
 import { isCollectionLine } from "./partner/orders";
 import { orderGroups, splitOrder, type SplitOrder } from "./shipment-split";
 import { validEmail, type AddressShape } from "./econt-address";
+import { labelContents, CONTENTS_FALLBACK } from "./label-contents";
 
 // ── Constants ────────────────────────────────────────────────────────────────
 
@@ -18,7 +19,7 @@ export const LABEL_WEIGHT_KG = {
   unknown: 0.5,
 } as const;
 export const LABEL_MIN_WEIGHT_KG = 0.2;
-export const LABEL_DESCRIPTION = "Аксесоари";   // never prices in the description
+export const LABEL_DESCRIPTION = CONTENTS_FALLBACK;   // only when the kind of a product is unknown (lib/label-contents.ts)
 export const LABEL_PACK_COUNT = 1;
 
 export type EcontAccount = "lorenzo-ricci" | "chronobg" | "partner";
@@ -310,8 +311,8 @@ export type ResolvedAddress = { city: { id: number } | { name: string; postCode?
 
 /** officeCode: for office delivery, the resolved receiver office (already matched for chronobg). address: for door delivery, the
  *  address matched to Econt's lists; without it the typed city name + text go as they are (never the typed post code: a wrong one
- *  made Econt refuse the label, 04.12.2026). */
-export function buildLabel(o: LabelOrder, sender: Sender, categoryOf: CategoryOf, officeCode: string | null, address?: ResolvedAddress | null): BuildResult {
+ *  made Econt refuse the label, 04.12.2026). typeOf: slug -> subcategory (bracelet / necklace), else category: the contents text. */
+export function buildLabel(o: LabelOrder, sender: Sender, categoryOf: CategoryOf, officeCode: string | null, address?: ResolvedAddress | null, typeOf: CategoryOf = categoryOf): BuildResult {
   const blocked = labelBlockReason(o);
   if (blocked) return { error: blocked };
   if (!sender.officeCode) return { error: NO_SENDER };
@@ -329,7 +330,7 @@ export function buildLabel(o: LabelOrder, sender: Sender, categoryOf: CategoryOf
     packCount: LABEL_PACK_COUNT,
     shipmentType: "PACK",
     weight: orderWeight(o, categoryOf),
-    shipmentDescription: LABEL_DESCRIPTION,
+    shipmentDescription: labelContents(o.items, typeOf),
     // printed on the label (Koko matches box <-> order); a CHRONOBG label carries CHRONOBG's own order number, never ours
     orderNumber: o.source_site === "chronobg" && String(o.external_order_id ?? "").trim() ? String(o.external_order_id).trim() : (o.order_ref ?? String(o.id)),
   };

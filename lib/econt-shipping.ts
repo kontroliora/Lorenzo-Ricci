@@ -38,6 +38,7 @@ import { sofiaDay, sofiaMidnight, shiftDay } from "./sofia-time";
 import { ensureShipments, readShipment, readShipments, syncOrderFromShipments, type ShipmentRow } from "./shipments";
 import { claimLabel } from "./label-claim";
 import { emailOwner } from "./label-check";
+import { CONTENTS_FALLBACK, CONTENTS_SINCE } from "./label-contents";
 import { customerPaysDelivery, customerPaysFor, freeShippingOf, receiverGroupOf, splitOrder, SHIP_GROUP_LABEL, type ShipGroupKey, type SplitOrder } from "./shipment-split";
 import { hasCardMoney } from "./payments";
 import {
@@ -177,6 +178,9 @@ async function accountOfLabel(sb: SupabaseClient, o: LabelRow): Promise<EcontAcc
 
 const categoryMap = new Map(allProducts.map((p) => [p.slug, String((p as { category?: string }).category ?? "")]));
 const categoryOf = (slug: string) => categoryMap.get(slug);
+// the kind of piece for the label's contents text (lib/label-contents.ts): the subcategory (bracelet / necklace), else the category
+const typeMap = new Map(allProducts.map((p) => { const x = p as { category?: string; subcategory?: string }; return [p.slug, String(x.subcategory || x.category || "")]; }));
+const typeOf = (slug: string) => typeMap.get(slug);
 
 const STALE_PENDING_MS = 5 * 60_000;
 
@@ -574,15 +578,15 @@ async function prepareLabel(sb: SupabaseClient, ord: LabelRow, s: ShipmentRow, r
     return { ok: false, error: `${NP_NOT_BANK}: няма банков шаблон за изплащане на наложения платеж${why ? ` (${why})` : ""}. Товарителница не е създадена: Еконт би изплатил парите в брой. Кажи на Давид.` };
   }
   const door = await resolveDoorAddress(parcel);
-  const built = buildLabel(parcel, sender, categoryOf, office.code, door?.options[0] ?? null);
+  const built = buildLabel(parcel, sender, categoryOf, office.code, door?.options[0] ?? null, typeOf);
   if ("error" in built) return { ok: false, error: built.error };
   const variants = [built.label];
   for (const a of door?.options.slice(1) ?? []) {
-    const b = buildLabel(parcel, sender, categoryOf, office.code, a);
+    const b = buildLabel(parcel, sender, categoryOf, office.code, a, typeOf);
     if (!("error" in b)) variants.push(b.label);
   }
   // the text as it was typed (no post code) stays the very last try
-  if (door) { const raw = buildLabel(parcel, sender, categoryOf, office.code, null); if (!("error" in raw)) variants.push(raw.label); }
+  if (door) { const raw = buildLabel(parcel, sender, categoryOf, office.code, null, typeOf); if (!("error" in raw)) variants.push(raw.label); }
   return { ok: true, built, variants, account, parcel, senderOffice: sender.officeCode, expectedOffice: String(row.econt_office_code ?? "").trim(), cdAgreement: sender.cdAgreement ?? null, place: door?.place ?? null };
 }
 
@@ -1324,6 +1328,8 @@ async function addSmsToPending(sb: SupabaseClient, now: number): Promise<AutoRet
     try { variant = { ...((await firstAccepted<unknown>(prep.account, prep.variants, "validate")).label as Record<string, unknown>) }; }
     catch (e) { log[num] = `validate: ${e instanceof Error ? e.message : e}`; tries[num] = (tries[num] ?? 0) + 1; continue; }
     if (Array.isArray(variant.packingList)) variant.packingList = (variant.packingList as { price: number }[]).filter((e) => Number(e.price) > 0);
+    // a label made before the contents text (29.12.2026) keeps its old one: this update only adds the SMS
+    if (!(Date.parse(String((s as { econt_label_created_at?: string | null }).econt_label_created_at ?? "")) >= CONTENTS_SINCE)) variant.shipmentDescription = CONTENTS_FALLBACK;
     tries[num] = (tries[num] ?? 0) + 1;
     try {
       await econtCall<unknown>(prep.account, "Shipments/LabelService.updateLabel", { label: { ...variant, shipmentNumber: num } });
