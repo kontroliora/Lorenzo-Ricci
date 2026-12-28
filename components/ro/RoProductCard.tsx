@@ -57,7 +57,7 @@ export function RoProductCard({ product, priority = false, learnMore = false, si
   const saved = savingsRon(product);
   const left = !isSoldOut ? lowStockCount(liveStock) : null; // both hint lines on every card (homepage and listings)
   const shipsFree = !isSoldOut && roShipsFree(product);
-  const opo = isSoldOut ? undefined : opoGroupOf(product.slug); // 1+1 group: badge on the photo + line under the price
+  const opo = isSoldOut ? undefined : opoGroupOf(product.slug, undefined, "ro"); // 1+1 group: badge on the photo + line under the price
 
   // Night image for watches is always images[1]
   const nightImage = isWatch ? (product.images[1] ?? product.coverImage) : null;

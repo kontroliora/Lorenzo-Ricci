@@ -24,6 +24,7 @@ import { getPriceOverrides, applyOverride } from "@/lib/price-overrides";
 import { getOfficeList } from "@/lib/econt-offices";
 import { officeLabel } from "@/lib/econt-label";
 import { validateOrderPricing } from "@/lib/order-pricing";
+import { ONE_PLUS_ONE_GROUPS, opoOddPairsMessage } from "@/lib/one-plus-one";
 import { checkOrderable } from "@/lib/order-availability";
 import { checkPromoCode, PROMO_CODES_ENABLED, PROMO_DISABLED_ERROR, PROMO_NOT_ON_SALE } from "@/lib/promo";
 import { reserveWithGifts, giftNotes, giftDisplayName, shortModelName, clutchGiftLabel, clutchGiftSlots, isClutchGiftChoice, isGiftClutch, type GiftLine, type GiftReservation, type MissedGift, type ReserveFn, type Shortfall } from "@/lib/gifts";
@@ -183,6 +184,11 @@ export async function POST(req: NextRequest) {
     const pricing = validateOrderPricing(order, findProductWithOverride, { promoRate, card: order.paymentMethod === "card" && CARD_PAYMENTS_ENABLED });
     if (!pricing.ok) {
       console.warn("[Order] price check failed:", pricing.reason);
+      // Yachting (lib/one-plus-one.ts pairsOnly): only in twos.
+      if (pricing.reason.startsWith("pairs only: ")) {
+        const g = ONE_PLUS_ONE_GROUPS.find((x) => x.id === pricing.reason.slice("pairs only: ".length));
+        return NextResponse.json({ success: false, code: "pairs_only", error: g ? opoOddPairsMessage(g) : "Тези продукти се продават по два." }, { status: 409 });
+      }
       // A promo discount on more than the full-price items: the code never covers discounted products.
       if (pricing.reason.startsWith("promo discount mismatch")) {
         return NextResponse.json({ success: false, code: "promo_not_on_sale", error: PROMO_NOT_ON_SALE }, { status: 409 });

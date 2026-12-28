@@ -18,6 +18,7 @@ import { usePromo } from "@/components/promo/PromoProvider";
 import { isVelvetBoxCardholder } from "@/lib/velvet-box";
 import { SavingsLine, OnePlusOneLine, OnePlusOneBadge, BoxLine, WarrantyLine, ExchangeLine, GoldLine } from "@/components/product/PriceExtras";
 import { OnePlusOnePicker, type PickOption } from "@/components/product/OnePlusOnePicker";
+import { PairCardPicker } from "@/components/product/PairCardPicker";
 import { ProductDetails } from "@/components/product/ProductDetails";
 import { collectionSwatches, isCollectionSlug, collectionGroupOf, collectionMatchOf, collectionRank, collectionKindRow, collectionModelRow, COLLECTION_GROUP_LABEL } from "@/lib/new-collection";
 import { CollectionFreePicker, type FreeItem, type FreePickerText } from "@/components/product/CollectionFreePicker";
@@ -343,7 +344,14 @@ export function ProductInfo({ product, reviewCount = 0, reviewAvg, soldOut = [],
   // Report the valid pick (not a stale one that became unavailable) to the page.
   const pickedSlug = picked?.slug ?? null;
   useEffect(() => { onPickChange?.(pickedSlug); }, [pickedSlug, onPickChange]);
-  const pairLabel = picked && opo ? opo.text.bg.addPair({ one: opoPairPriceBg(product.price, pickedPrice) }) : null;
+  const pairLabel = picked && opo ? opo.text.bg.addPair({ one: opoPairPriceBg(product.price, pickedPrice, opo) }) : null;
+  // Yachting (owner, 28.12.2026): only in twos, €99 together, struck 2 x €140. The page shows the pair's price, the second watch is
+  // picked on big cards (PairCardPicker) and nothing is added until it is; no "add only 1".
+  const pairsOnly = !!opo && opo.pairsOnly === true && typeof opo.pairPrice === "number";
+  const pairNone = pairsOnly && !pickOptions.some((o) => o.available); // not even one more watch can be had: nothing to sell
+  const pairPriceText = pairsOnly ? eurText(opo!.pairPrice as number) : null;
+  const pairStruckText = pairsOnly && isOnSale(product) ? eurText((product.originalPrice as number) * 2) : null;
+  const pairSaved = pairsOnly && isOnSale(product) ? (product.originalPrice as number) * 2 - (opo!.pairPrice as number) : null;
 
   // ── Clutch + free cardholder: every cardholder, available when its live stock less what the cart already holds (bought or
   //    chosen as a gift) covers one more. Sold out = greyed, struck and "Изчерпан" in the grid. A pick that stops being available
@@ -391,7 +399,7 @@ export function ProductInfo({ product, reviewCount = 0, reviewAvg, soldOut = [],
       content_ids:  second ? [product.sku, second.sku] : [product.sku],
       content_name: second ? `${product.name} + ${second.name}` : product.name,
       content_type: "product",
-      value:        second ? opoPairPrice(product.price, second.price) : product.price, // the cheaper one is free
+      value:        second ? opoPairPrice(product.price, second.price, opo) : product.price, // the cheaper one is free (Yachting: €99)
       currency:     "EUR",
       num_items:    second ? 2 : 1,
     }, genEventId("ATC"));
@@ -420,32 +428,33 @@ export function ProductInfo({ product, reviewCount = 0, reviewAvg, soldOut = [],
   const pairSpecs = inCollection && !!opo && !cardOpo && !giftBoxes;
   const secondPiece = pairSpecs && picked ? lookup(picked.slug) ?? null : null;
   // Nothing picked yet (and something is pickable): the buttons point to box 2 instead of adding.
-  const mustChoose = giftBoxes ? !pickedGift && giftItems.some((i) => i.available) : twoBoxes && !picked && freeItems.some((i) => i.available);
-  const chooseLabel = mustChoose ? (clutchGift ? CHOOSE_LABEL_CLUTCH_BG : cardOpo ? CHOOSE_LABEL_CARD_BG : CHOOSE_LABEL_BG) : null;
+  const mustChoose = giftBoxes ? !pickedGift && giftItems.some((i) => i.available) : pairsOnly ? !picked && !pairNone : twoBoxes && !picked && freeItems.some((i) => i.available);
+  const chooseLabel = mustChoose ? (pairsOnly ? "↓ Избери втория часовник" : clutchGift ? CHOOSE_LABEL_CLUTCH_BG : cardOpo ? CHOOSE_LABEL_CARD_BG : CHOOSE_LABEL_BG) : null;
   // Clutch with its cardholder picked: "Добави 2 в количката – €299" (the cardholder is free, the price stays the clutch's).
   const ctaPairLabel = clutchGift && pickedGift ? `Добави 2 в количката – ${price.text}` : pairLabel;
-  const goToBox2 = () => document.querySelector("[data-testid=box-second]")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  const goToBox2 = () => document.querySelector(pairsOnly ? "[data-testid=yachting-pair]" : "[data-testid=box-second]")?.scrollIntoView({ behavior: "smooth", block: pairsOnly ? "center" : "start" });
+  const canBuy = effectiveInStock && !pairNone;
   // Real available number only (/api/stock, the same as the panel), the women's collection included (22.12.2026).
   const stockText = retireLine(shownCount);
   const cta = (
     <>
     <button
       data-main-cta="true"
-      onClick={!effectiveInStock ? undefined : chooseLabel && !added ? goToBox2 : handleAdd}
-      disabled={!effectiveInStock}
+      onClick={!canBuy ? undefined : chooseLabel && !added ? goToBox2 : handleAdd}
+      disabled={!canBuy}
       className={`w-full justify-center text-center ${chooseLabel && !added ? (chooseLabel.length > 30 ? "max-sm:px-2 max-sm:text-[11px] max-sm:tracking-[0.05em]" /* the cardholders' long label: one line at 375px */ : "max-sm:px-3 max-sm:tracking-[0.1em]") : ""} ${
-        effectiveInStock
+        canBuy
           ? "btn-primary"
           : "font-sans text-[11px] tracking-[0.22em] uppercase px-8 py-4 bg-ink-faint/20 text-ink-muted border border-border cursor-not-allowed"
       }`}
     >
-      {!effectiveInStock
+      {!canBuy
         ? "ИЗЧЕРПАНА НАЛИЧНОСТ"
         : added
         ? "✓ ДОБАВЕНО В КОЛИЧКАТА"
         : chooseLabel ?? ctaPairLabel ?? "ДОБАВИ В КОЛИЧКАТА"}
     </button>
-    {chooseLabel && !added && (
+    {chooseLabel && !added && !pairsOnly && (
       <button type="button" data-testid="add-one" onClick={handleAdd}
         className="block mx-auto -mt-1 py-2 px-3 font-sans text-xs text-ink-muted underline underline-offset-2 hover:text-charcoal">
         {clutchGift ? ADD_CLUTCH_ONLY_BG : ADD_ONE_BG}
@@ -571,14 +580,15 @@ export function ProductInfo({ product, reviewCount = 0, reviewAvg, soldOut = [],
       <div className="py-5 border-y border-border">
         <div className={`flex ${opo ? "flex-wrap items-center gap-x-3 gap-y-2" : "items-baseline gap-4"}`}>
           <span className={`font-serif text-4xl text-navy ${opo ? "mr-1" : ""}`}>
-            {price.text}
+            {pairPriceText ?? price.text}
           </span>
-          {/* Sale: the prior price (lowest of the last 30 days - lib/price.ts isOnSale) */}
-          {price.original && (
+          {/* Sale: the prior price (lowest of the last 30 days - lib/price.ts isOnSale); Yachting: the pair's (2 x €140) */}
+          {(pairsOnly ? pairStruckText : price.original) && (
             <span className="font-sans text-lg text-ink-muted line-through">
-              {price.original}
+              {pairsOnly ? pairStruckText : price.original}
             </span>
           )}
+          {pairsOnly && <span data-testid="pair-price-note" className="w-full -mt-1 font-sans text-[13px] text-ink-soft">за 2 часовника общо</span>}
           {/* 1+1 group: the red badge right after the price, then the green free-delivery one */}
           {opo && <OnePlusOneBadge text={opo.text.bg.badge} />}
           {/* Last sale (lib/promo-phases.ts): "Последни бройки" on every product that can be bought */}
@@ -588,7 +598,7 @@ export function ProductInfo({ product, reviewCount = 0, reviewAvg, soldOut = [],
             </span>
           )}
         </div>
-        <SavingsLine text={saved !== null ? `Спестявате ${eurText(saved)}` : null} campaign={campaign} />
+        <SavingsLine text={pairsOnly ? (pairSaved !== null ? `Спестявате ${eurText(pairSaved)}` : null) : saved !== null ? `Спестявате ${eurText(saved)}` : null} campaign={campaign} />
         {/* Last sale (lib/promo-phases.ts, owner 06.12.2026): only "Остават само N бр." with the
             REAL available number (/api/stock, the same as the panel) only at or below RETIRE_COUNT_MAX. Sold out: the grey box. */}
         {shownCount === 0 ? (
@@ -613,8 +623,11 @@ export function ProductInfo({ product, reviewCount = 0, reviewAvg, soldOut = [],
         {/* Watches, 01.12-21.12 only (lib/christmas-delivery.ts) */}
         {product.category === "watches" && <ChristmasDeliveryLine className="mt-2 font-sans text-[13px] leading-snug font-medium text-[#2E6B3F]" />}
         {/* 1+1 group (lib/one-plus-one.ts): "2 картодържателя за €65 ..." and the free second one, picked here */}
-        {opo && !twoBoxes && <OnePlusOneLine badge={opo.text.bg.badge} line={opoPriceLineBg(product.slug)} size="page" />}
-        {opo && !twoBoxes && (
+        {opo && !twoBoxes && !pairsOnly && <OnePlusOneLine badge={opo.text.bg.badge} line={opoPriceLineBg(product.slug)} size="page" />}
+        {pairsOnly && (
+          <PairCardPicker title={opo!.text.bg.pickTitle} options={pickOptions} selected={picked?.slug ?? null} onSelect={(slug) => setPick(slug)} />
+        )}
+        {opo && !twoBoxes && !pairsOnly && (
           isCollectionSlug(product.slug)
             ? <CollectionFreePicker items={freeItems} currentName={product.name} selfSlug={product.slug} matchSlug={collectionMatchOf(product.slug)} selected={picked?.slug ?? null} onSelect={choosePick} onRemove={removePick} text={FREE_PICKER_BG} />
             : <OnePlusOnePicker title={opo.text.bg.pickTitle} options={pickOptions} selected={picked?.slug ?? null} onSelect={setPick} soldOutLabel="Изчерпан" />
@@ -729,7 +742,7 @@ export function ProductInfo({ product, reviewCount = 0, reviewAvg, soldOut = [],
       </div>
       )}
 
-      <StickyCartBar product={product} effectiveInStock={effectiveInStock} onAdd={handleAdd} pairLabel={ctaPairLabel} chooseLabel={chooseLabel} onChoose={goToBox2} />
+      <StickyCartBar product={product} effectiveInStock={canBuy} pairPrice={pairsOnly ? { text: pairPriceText as string, original: pairStruckText } : null} onAdd={handleAdd} pairLabel={ctaPairLabel} chooseLabel={chooseLabel} onChoose={goToBox2} />
 
       {/* Trust strip */}
       <div className="grid grid-cols-2 lg:grid-cols-3 gap-0 border border-border">

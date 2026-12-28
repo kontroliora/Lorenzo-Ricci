@@ -32,7 +32,7 @@ export function roBundleDiscount(lines: BundleLine[]): { totalDiscount: number; 
     if (discount > 0) active.push({ id: b.id, label: RO_BUNDLE_LABEL[b.id] ?? b.label, discount });
   }
   // 1+1 groups (lib/one-plus-one.ts) on the lei prices (whole lei): same rule as the Bulgarian cart, each group on its own.
-  for (const g of onePlusOne(lines.map((l) => ({ slug: l.slug, unit: l.ron, quantity: l.quantity, onSale: l.onSale }))).groups) {
+  for (const g of onePlusOne(lines.map((l) => ({ slug: l.slug, unit: l.ron, quantity: l.quantity, onSale: l.onSale })), { lang: "ro" }).groups) {
     totalDiscount += g.discount;
     active.push({ id: opoLineId(g.id), label: "1+1", discount: g.discount });
   }

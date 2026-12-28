@@ -23,7 +23,7 @@ export function RoCartCrossSell() {
   const [added, setAdded] = useState<string | null>(null);
   const bestSellers = useCollectionBestSellers(items.length > 0); // the collection's most sold pieces (orders, last 14 days)
 
-  const opo = opoCrossSell(items.map((i) => ({ slug: i.slug, unit: i.ron, quantity: i.quantity, onSale: i.onSale })));
+  const opo = opoCrossSell(items.map((i) => ({ slug: i.slug, unit: i.ron, quantity: i.quantity, onSale: i.onSale })), undefined, "ro");
   if (!opo) return null;
   const available = (slug: string) => {
     const p = getProductBySlug(slug);

@@ -1,5 +1,6 @@
 import type { CartItem, Product } from "./types";
-import { calcBundleDiscount, promoBase } from "./bundles";
+import { calcBundleDiscount, promoBase, opoLines } from "./bundles";
+import { opoOddPairs } from "./one-plus-one";
 import { cardDiscountEur } from "./card-discount";
 import { bgShippingCost } from "./shipping-rules";
 
@@ -76,6 +77,10 @@ export function validateOrderPricing(
     catalogSubtotal += product.price * q;
     lines.push({ product, quantity: q });
   }
+
+  // A group sold only in twos (Yachting, 2 for €99 - lib/one-plus-one.ts): an odd number of its items is refused.
+  const odd = opoOddPairs(opoLines(lines));
+  if (odd.length > 0) return { ok: false, reason: `pairs only: ${odd[0].id}` };
 
   const bundleDiscount = order.discount == null ? 0 : num(order.discount);
   const promoDiscount = order.promoDiscount == null ? 0 : num(order.promoDiscount);

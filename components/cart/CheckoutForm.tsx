@@ -5,7 +5,8 @@ import { BG_CART_SESSION_KEY } from "@/lib/cart-session-keys";
 import { useCartStore } from "@/lib/store";
 import { BG_SHIPPING_EUR, BG_SHIPPING_LABEL, bgShippingCost } from "@/lib/shipping-rules";
 import { cardDiscountEur, cardDiscountIsCapped, CARD_DISCOUNT_CAP_EUR } from "@/lib/card-discount";
-import { calcBundleDiscount, bundleLineText } from "@/lib/bundles";
+import { calcBundleDiscount, bundleLineText, opoLines } from "@/lib/bundles";
+import { opoOddPairs, opoOddPairsMessage } from "@/lib/one-plus-one";
 import { clutchGiftLabel } from "@/lib/gifts";
 import { getProductBySlug } from "@/lib/products";
 import { isValidFullName, FULL_NAME_ERROR_BG } from "@/lib/full-name";
@@ -290,6 +291,9 @@ export function CheckoutForm({ items, total, promoCode, promoDiscount = 0, promo
   const handleSubmit = async (e: React.FormEvent | null, confirmDuplicate = false) => {
     e?.preventDefault();
     if (submitLock.current) return;   // double click / double tap / Enter + click: the first submit is still running
+    // Yachting only in twos (lib/one-plus-one.ts pairsOnly; /api/order refuses it too).
+    const oddPairs = opoOddPairs(opoLines(items));
+    if (oddPairs.length > 0) { setSubmitError(opoOddPairsMessage(oddPairs[0])); return; }
     const errs = validate();
     if (Object.keys(errs).length > 0) {
       const keys = Object.keys(errs);

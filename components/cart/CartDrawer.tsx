@@ -9,7 +9,7 @@ import { watchJewelDiscounts } from "@/lib/watch-jewel";
 import { CartGiftRow } from "./GiftRow";
 import { trackWithCapi, firstInitiateCheckout, genEventId } from "@/lib/fbq";
 import { opoLines } from "@/lib/bundles";
-import { opoFreeUnits } from "@/lib/one-plus-one";
+import { opoFreeUnits, opoPairLineDiscounts, opoOddPairs, opoOddPairsMessage } from "@/lib/one-plus-one";
 import { DrawerTop, ReserveLine, LineItem, SumRow, TotalRow, TrustRow, type TrustIcon } from "./drawer-ui";
 import { isOnSale } from "@/lib/price";
 import { cartSavingsEur } from "@/lib/cart-savings";
@@ -64,6 +64,9 @@ export function CartDrawer({ reviewStats }: { reviewStats?: ReviewStats | null }
   // The redesigned cart step (owner, 08.11.2026): one "Спестявате" = every saving together (sale prices, sets incl. 1+1, promo). Shared with the checkout summary so both always show the same number (lib/cart-savings.ts).
   const allSavings = cartSavingsEur(items, totalDiscount, promoDiscount);
   const freeUnits = opoFreeUnits(opoLines(items));
+  // Yachting "2 for €99" (lib/one-plus-one.ts): each paired watch shows its share (€49,50 + €49,50); an odd count can't go on.
+  const pairOff = opoPairLineDiscounts(opoLines(items));
+  const oddPairs = opoOddPairs(opoLines(items));
   // A watch in the cart: one unit of each "Допълнете визията" piece shows at €19 (lib/watch-jewel.ts; display only, the saving is
   // already in totalDiscount).
   const watchJewel = watchJewelDiscounts(items);
@@ -238,7 +241,7 @@ export function CartDrawer({ reviewStats }: { reviewStats?: ReviewStats | null }
                       onDec={() => updateQuantity(product.id, quantity - 1)}
                       onInc={() => updateQuantity(product.id, quantity + 1)}
                       onRemove={() => removeItem(product.id)}
-                      priceText={paid > 0 ? eur(product.price * paid - (watchJewel.get(product.slug) ?? 0)) : null}
+                      priceText={paid > 0 ? eur(product.price * paid - (watchJewel.get(product.slug) ?? 0) - (pairOff[idx] ?? 0)) : null}
                       originalText={paid > 0 && isOnSale(product) ? eur((product.originalPrice as number) * paid) : null}
                       free={free > 0 ? { count: free, unitText: eur(product.price) } : null}
                       freeText="Безплатно"
@@ -268,9 +271,16 @@ export function CartDrawer({ reviewStats }: { reviewStats?: ReviewStats | null }
                   <span className="text-navy" aria-hidden>★</span> {fmtAvg(reviewStats.avg)} от {fmtCount(reviewStats.count)} клиенти
                 </p>
               )}
+              {oddPairs.length > 0 && (
+                <p data-testid="drawer-pairs-only" role="alert" className="mt-3 font-sans text-[12.5px] leading-snug font-medium text-[#B3121F] text-center">
+                  {opoOddPairsMessage(oddPairs[0])}
+                </p>
+              )}
               <button
                 data-testid="drawer-checkout"
-                onClick={startCheckout}
+                onClick={oddPairs.length > 0 ? () => document.querySelector("[data-testid=yachting-pair-cart]")?.scrollIntoView({ behavior: "smooth", block: "center" }) : startCheckout}
+                aria-disabled={oddPairs.length > 0}
+                style={oddPairs.length > 0 ? { opacity: 0.55 } : undefined}
                 className={`btn-primary w-full ${reviewStats ? "mt-2" : "mt-4"} py-4 text-[12px] font-semibold`}
               >
                 Продължи към плащане

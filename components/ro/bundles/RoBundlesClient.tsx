@@ -77,7 +77,7 @@ function BundleCard({ label, pieces, discountPct, discountRon, onePlusOne = fals
           </span>
         ) : onePlusOne && discountRon > 0 ? (
           <span className="font-sans text-[9px] font-semibold tracking-[0.14em] uppercase bg-[#B3121F] text-white px-2 py-0.5">
-            {opoGroupOf(slots[0]?.[0])?.text.ro.badge ?? "1+1"}
+            {opoGroupOf(slots[0]?.[0], undefined, "ro")?.text.ro.badge ?? "1+1"}
           </span>
         ) : discountPct > 0 ? (
           <span className="font-sans text-[9px] font-semibold tracking-[0.14em] uppercase bg-navy text-white px-2 py-0.5">

@@ -11,7 +11,8 @@ import { isOnSale } from "@/lib/price";
 // The cart's € format (same as the line items): no ",00", comma for cents.
 const eur = (n: number): string => `€${Number.isInteger(Math.round(n * 100) / 100) ? Math.round(n) : n.toFixed(2).replace(".", ",")}`;
 import { opoLines } from "@/lib/bundles";
-import { opoCrossSell, opoSuggestions } from "@/lib/one-plus-one";
+import { opoCrossSell, opoSuggestions, opoOddPairs } from "@/lib/one-plus-one";
+import { PairCardPicker } from "@/components/product/PairCardPicker";
 import { NEW_COLLECTION_SLUGS, COLLECTION_PIECES, collectionCartTop3, collectionGroupOf, pieceLive } from "@/lib/new-collection";
 import { useCollectionBestSellers } from "@/lib/use-best-sellers";
 import { CartFreeJewel, FREE_JEWEL_BG, type FreeJewelItem } from "./CartFreeJewel";
@@ -111,6 +112,35 @@ export function CartCrossSell() {
   const womenUnits = items.filter((i) => NEW_COLLECTION_SLUGS.has(i.product.slug)).reduce((n, i) => n + i.quantity, 0);
   const suggestionIds = opo ? opoSuggestions(opo.group, items.map((i) => i.product.slug), available) : computeSuggestions(cartIds);
   const title = opo ? opo.group.text.bg.crossSell[opo.odd ? "odd" : "even"] : "Често поръчвано заедно";
+
+  // Yachting "2 for €99" (lib/one-plus-one.ts pairsOnly) with an odd number of watches: the second one is chosen here, on the same
+  // big cards as the product page (any colour in stock, the same one again included). The checkout waits for it.
+  const oddPair = opoOddPairs(opoLines(items))[0];
+  if (oddPair) {
+    const held = (slug: string) => items.filter((i) => i.product.slug === slug).reduce((n, i) => n + i.quantity, 0);
+    const options = [...oddPair.slugs].flatMap((slug) => {
+      const raw = getProductBySlug(slug);
+      if (!raw) return [];
+      const p = applyOverride(raw);
+      return [{ slug, name: oddPair.text.bg.shortName(p.name), image: p.coverImage,
+        available: p.inStock && (stock?.[slug] ?? p.stock ?? 1) > held(slug) }];
+    });
+    const addSecond = (slug: string) => {
+      const raw = getProductBySlug(slug);
+      if (!raw) return;
+      const p = applyOverride(raw);
+      addItem({ ...p, stock: stock?.[slug] ?? p.stock });
+      trackWithCapi("AddToCart", {
+        content_ids: [p.sku], content_name: p.name, content_type: "product",
+        value: Math.max(0, (oddPair.pairPrice ?? p.price) - p.price), currency: "EUR", num_items: 1,
+      }, genEventId("ATC"));
+    };
+    return (
+      <div data-testid="yachting-pair-cart" className="pt-2">
+        <PairCardPicker testId="yachting-pair-cart-pick" title={oddPair.text.bg.crossSell.odd} sub={`Двата часовника за €${oddPair.pairPrice}`} options={options} selected={null} onSelect={addSecond} />
+      </div>
+    );
+  }
 
   // 0. An ODD number of women's collection pieces (1, 3, 5 ... - owner, 23.11.2026): the next piece is free - the 3 suggestions + the
   // full grid (components/cart/CartFreeJewel.tsx). An even number (every 1+1 is taken): "Подарък за него" below. This rule comes

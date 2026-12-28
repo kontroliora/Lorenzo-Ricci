@@ -80,7 +80,7 @@ export const opoPriceRo = (g: OnePlusOneGroup): string => fmtRON(ronPrice(g.fixe
 
 /** The 1+1 line under a Romanian price (lib/one-plus-one.ts), in lei: "2 port-carduri pentru 341 lei – 170,50 lei bucata. ..." */
 export function opoPriceLineRo(slug: string): string | null {
-  const g = opoGroupOf(slug);
+  const g = opoGroupOf(slug, undefined, "ro");
   if (!g) return null;
   if (typeof g.fixedPrice !== "number") return g.text.ro.line({ one: "", half: "" }); // no fixed price: the plain line
   const one = ronPrice(g.fixedPrice);

@@ -31,6 +31,13 @@ export interface OnePlusOneGroup {
   keepPriceWhenOff?: boolean;
   /** A group without a fixed price: the cheapest a pair can cost (its lowest price), for "2 от €109" in the top bar. */
   fromPrice?: number;
+  /** "2 for X" instead of "the cheaper one free": every two units cost this EUR amount together (sale items included - the group's
+   *  struck price is shown per pair, 2 x originalPrice). An odd unit pays its own price. EUR only: such a group is BG-only. */
+  pairPrice?: number;
+  /** true = sold only in twos on the site: the product page adds a pair, the checkout and /api/order refuse an odd count. */
+  pairsOnly?: boolean;
+  /** true = the BG shop only: the RO site (lei) never sees the group. */
+  bgOnly?: boolean;
   text: Record<OpoLang, {
     badge: string;
     /** The line under the price; `price` is the group's fixed price formatted for the market (e.g. "€65" / "341 lei"). A group
@@ -63,6 +70,11 @@ export const CARDHOLDER_ONE_PLUS_ONE = false;
 
 /** SWITCH: true = the 2026 jewellery collection's 1+1 (its own group: never mixed with the cardholders). */
 export const JEWELLERY_ONE_PLUS_ONE = true;
+
+/** SWITCH (owner, 28.12.2026): Yachting watches only in twos - any two colours (or the same twice) for €99 together, struck €280
+ *  (2 x €140). BG only. false = each watch sells alone at its catalog price again (€59). */
+export const YACHTING_PAIR = true;
+export const YACHTING_SLUGS = ["yachting-black", "yachting-blue", "yachting-white"] as const;
 
 // 'Lorenzo Ricci "Ambra"' -> "Ambra"; "Колие Verdis – Злато" -> "Verdis Злато" (the photo tells necklace from bracelet).
 const quotedModel = (name: string): string => name.match(/"([^"]+)"/)?.[1] ?? name;
@@ -137,16 +149,50 @@ export const ONE_PLUS_ONE_GROUPS: OnePlusOneGroup[] = [
       },
     },
   },
+  {
+    // Yachting (owner, 28.12.2026): two watches for €99 together, only in twos, BG only. Unit prices stay the catalog's €59 / ~~€140~~;
+    // the pair's saving (2 x €59 - €99 = €19) is a discount line like every 1+1, so /api/order, Stripe, Econt's COD and the panel follow.
+    id: "yachting",
+    slugs: new Set<string>(YACHTING_SLUGS),
+    enabled: YACHTING_PAIR,
+    pairPrice: 99,
+    pairsOnly: true,
+    bgOnly: true,
+    text: {
+      bg: {
+        badge: "1+1 · 2 за €99",
+        line: () => "2 часовника Yachting за €99 общо",
+        crossSell: { odd: "Избери втория си часовник", even: "Добави още 2 часовника – двата за €99" },
+        banner: () => "2 часовника Yachting за €99",
+        cta: "Към часовниците",
+        bar: () => ({ desktop: "1+1 Yachting – 2 часовника за €99", mobile: "1+1 Yachting – 2 за €99" }),
+        pickTitle: "Избери втория си часовник",
+        addPair: ({ one }) => `Добави 2 в количката – ${one}`,
+        shortName: (name: string) => name.replace(/^Yachting\s+/, ""),
+      },
+      // Never shown (bgOnly); the type wants both languages.
+      ro: {
+        badge: "1+1", line: () => "", crossSell: { odd: "", even: "" }, banner: () => "", cta: "", bar: () => ({ desktop: "", mobile: "" }),
+        pickTitle: "", addPair: () => "", shortName: (name: string) => name,
+      },
+    },
+  },
 ];
 
 // ─── Lookups ─────────────────────────────────────────────────────────────────
 
-export const groupActive = (g: OnePlusOneGroup, now: Date = new Date()): boolean =>
-  g.enabled && (!g.endsAt || now.getTime() <= Date.parse(g.endsAt));
+export const groupActive = (g: OnePlusOneGroup, now: Date = new Date(), lang: OpoLang = "bg"): boolean =>
+  g.enabled && !(g.bgOnly && lang === "ro") && (!g.endsAt || now.getTime() <= Date.parse(g.endsAt));
 
-/** The running group a product belongs to, or undefined. */
-export const opoGroupOf = (slug: string | undefined | null, now?: Date): OnePlusOneGroup | undefined =>
-  slug ? ONE_PLUS_ONE_GROUPS.find((g) => g.slugs.has(slug) && groupActive(g, now)) : undefined;
+/** The running group a product belongs to, or undefined. `lang` "ro": the Romanian site (BG-only groups left out). */
+export const opoGroupOf = (slug: string | undefined | null, now?: Date, lang: OpoLang = "bg"): OnePlusOneGroup | undefined =>
+  slug ? ONE_PLUS_ONE_GROUPS.find((g) => g.slugs.has(slug) && groupActive(g, now, lang)) : undefined;
+
+/** A running "2 for X" group sold only in twos (Yachting), or undefined. */
+export const opoPairsOnlyGroupOf = (slug: string | undefined | null, now?: Date): OnePlusOneGroup | undefined => {
+  const g = opoGroupOf(slug, now);
+  return g && g.pairsOnly && typeof g.pairPrice === "number" ? g : undefined;
+};
 
 /** The id of a group's discount line in the cart ("1+1:cardholders"). */
 export const opoLineId = (groupId: string): string => `1+1:${groupId}`;
@@ -181,7 +227,7 @@ const round2 = (n: number): number => Math.round(n * 100) / 100;
 function unitsOf(g: OnePlusOneGroup, lines: OpoLine[]): number[] {
   const units: number[] = [];
   for (const l of lines) {
-    if (!g.slugs.has(l.slug) || l.onSale || !(l.unit > 0)) continue;
+    if (!g.slugs.has(l.slug) || (l.onSale && g.pairPrice === undefined) || !(l.unit > 0)) continue;
     const q = Math.max(0, Math.min(Math.floor(l.quantity), 1000));
     for (let i = 0; i < q; i++) units.push(l.unit);
   }
@@ -195,12 +241,26 @@ function freeOf(units: number[]): number {
   return round2(sorted.slice(sorted.length - free).reduce((s, u) => s + u, 0));
 }
 
-/** The 1+1 of every running group, each counted on its own. `ignoreSchedule`: the maths alone (reading back a saved order). */
-export function onePlusOne(lines: OpoLine[], opts: { now?: Date; ignoreSchedule?: boolean } = {}): { total: number; groups: { id: string; discount: number }[] } {
+/** "2 for X": the dearest units paired off, each pair costing `pair` (never more than the two together). */
+function pairOf(units: number[], pair: number): number {
+  const sorted = [...units].sort((a, b) => b - a);
+  let d = 0;
+  for (let i = 0; i + 1 < sorted.length; i += 2) d += Math.max(0, sorted[i] + sorted[i + 1] - pair);
+  return round2(d);
+}
+
+/** A group's saving on these lines: "the cheaper one free", or "2 for X". */
+const groupDiscount = (g: OnePlusOneGroup, lines: OpoLine[]): number =>
+  typeof g.pairPrice === "number" ? pairOf(unitsOf(g, lines), g.pairPrice) : freeOf(unitsOf(g, lines));
+
+/** The 1+1 of every running group, each counted on its own. `ignoreSchedule`: the maths alone (reading back a saved order).
+ *  `lang` "ro": lines in lei from the Romanian site - BG-only ("2 for €X") groups never apply. */
+export function onePlusOne(lines: OpoLine[], opts: { now?: Date; ignoreSchedule?: boolean; lang?: OpoLang } = {}): { total: number; groups: { id: string; discount: number }[] } {
   const groups: { id: string; discount: number }[] = [];
   for (const g of ONE_PLUS_ONE_GROUPS) {
+    if (g.bgOnly && opts.lang === "ro") continue;
     if (!opts.ignoreSchedule && !groupActive(g, opts.now)) continue;
-    const discount = freeOf(unitsOf(g, lines));
+    const discount = groupDiscount(g, lines);
     if (discount > 0) groups.push({ id: g.id, discount });
   }
   return { total: round2(groups.reduce((s, g) => s + g.discount, 0)), groups };
@@ -213,7 +273,7 @@ export function onePlusOne(lines: OpoLine[], opts: { now?: Date; ignoreSchedule?
 export function opoFreeUnits(lines: OpoLine[], now?: Date): number[] {
   const out = lines.map(() => 0);
   for (const g of ONE_PLUS_ONE_GROUPS) {
-    if (!groupActive(g, now)) continue;
+    if (!groupActive(g, now) || typeof g.pairPrice === "number") continue; // "2 for X": no free unit (opoPairLineDiscounts)
     const units: { line: number; unit: number }[] = [];
     lines.forEach((l, line) => {
       if (!g.slugs.has(l.slug) || l.onSale || !(l.unit > 0)) return;
@@ -227,13 +287,50 @@ export function opoFreeUnits(lines: OpoLine[], now?: Date): number[] {
 }
 
 /**
+ * Display only (the cart lines of a "2 for X" group): the EUR saving that falls on each line, index-aligned with `lines` - each
+ * paired unit carries its share of the pair's saving (by price), so two €59 Yachting watches read €49,50 + €49,50 = €99.
+ * Totals never use this (onePlusOne does).
+ */
+export function opoPairLineDiscounts(lines: OpoLine[], now?: Date): number[] {
+  const out = lines.map(() => 0);
+  for (const g of ONE_PLUS_ONE_GROUPS) {
+    if (!groupActive(g, now) || typeof g.pairPrice !== "number") continue;
+    const units: { line: number; unit: number }[] = [];
+    lines.forEach((l, line) => {
+      if (!g.slugs.has(l.slug) || !(l.unit > 0)) return;
+      const q = Math.max(0, Math.min(Math.floor(l.quantity), 1000));
+      for (let i = 0; i < q; i++) units.push({ line, unit: l.unit });
+    });
+    units.sort((a, b) => b.unit - a.unit || a.line - b.line);
+    for (let i = 0; i + 1 < units.length; i += 2) {
+      const a = units[i], b = units[i + 1];
+      const d = Math.max(0, a.unit + b.unit - g.pairPrice);
+      out[a.line] += (d * a.unit) / (a.unit + b.unit);
+      out[b.line] += (d * b.unit) / (a.unit + b.unit);
+    }
+  }
+  return out.map(round2);
+}
+
+/** Groups sold only in twos that the cart holds an odd number of (the checkout and /api/order refuse such a cart). */
+export function opoOddPairs(lines: OpoLine[], now?: Date): OnePlusOneGroup[] {
+  return ONE_PLUS_ONE_GROUPS.filter((g) => g.pairsOnly && groupActive(g, now) && unitsOf(g, lines).length % 2 === 1);
+}
+
+/** The message for a cart with an odd number of a pairs-only group's items. */
+export const opoOddPairsMessage = (g: OnePlusOneGroup): string =>
+  g.id === "yachting"
+    ? "Часовниците Yachting се продават по два – 2 за €99. Изберете втори часовник в количката."
+    : "Тези продукти се продават по два. Добавете още един в количката.";
+
+/**
  * The cart's "Често поръчвано заедно" while it holds items of a running group: that group, and whether its count is odd (the next
  * item is free) or even (two more, one of them free). Several groups in the cart: the one whose next item is free first, then the
  * newest group (last in ONE_PLUS_ONE_GROUPS). undefined = no running group in the cart (the usual suggestions).
  */
-export function opoCrossSell(lines: OpoLine[], now?: Date): { group: OnePlusOneGroup; odd: boolean } | undefined {
+export function opoCrossSell(lines: OpoLine[], now?: Date, lang: OpoLang = "bg"): { group: OnePlusOneGroup; odd: boolean } | undefined {
   const present = ONE_PLUS_ONE_GROUPS
-    .map((g, i) => ({ g, i, n: groupActive(g, now) ? unitsOf(g, lines).length : 0 }))
+    .map((g, i) => ({ g, i, n: groupActive(g, now, lang) ? unitsOf(g, lines).length : 0 }))
     .filter((x) => x.n > 0)
     .sort((a, b) => (b.n % 2) - (a.n % 2) || b.i - a.i);
   return present.length ? { group: present[0].g, odd: present[0].n % 2 === 1 } : undefined;
@@ -292,11 +389,13 @@ export const opoPriceBg = (g: OnePlusOneGroup): string => eur(g.fixedPrice ?? g.
 export const opoBarGroups = (now?: Date): OnePlusOneGroup[] =>
   ONE_PLUS_ONE_GROUPS.filter((g) => groupActive(g, now) && typeof (g.fixedPrice ?? g.fromPrice) === "number").reverse();
 
-/** What a pair costs with the 1+1 (the cheaper one free = the dearer price), in the cart's own unit (EUR, or lei). */
-export const opoPairPrice = (a: number, b: number): number => Math.max(a, b);
+/** What a pair costs with the 1+1 (the cheaper one free = the dearer price; a "2 for X" group: X), in the cart's own unit (EUR,
+ *  or lei - a "2 for X" group is BG-only, so `g` is passed only by the BG site). */
+export const opoPairPrice = (a: number, b: number, g?: OnePlusOneGroup): number =>
+  typeof g?.pairPrice === "number" ? Math.min(g.pairPrice, a + b) : Math.max(a, b);
 
 /** The pair price as the BG site writes it ("€115"). */
-export const opoPairPriceBg = (a: number, b: number): string => eur(opoPairPrice(a, b));
+export const opoPairPriceBg = (a: number, b: number, g?: OnePlusOneGroup): string => eur(opoPairPrice(a, b, g));
 
 /** The line under the price for a product of a running group (BG site, EUR). A group without a fixed price: its plain line. */
 export function opoPriceLineBg(slug: string): string | null {

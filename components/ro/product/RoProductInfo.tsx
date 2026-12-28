@@ -190,7 +190,7 @@ export function RoProductInfo({ product, reviewCount = 0, reviewAvg = 0, reviews
     if (inPlace) { e.preventDefault(); if (slug !== product.slug) onSwitch!(slug); return; }
     if (slug !== product.slug) { setPendingVariant(slug); previewProductPhoto(slug); }
   };
-  const opoStock = useLeatherStock(!!opoGroupOf(product.slug)); // the group's live stock (one batched call)
+  const opoStock = useLeatherStock(!!opoGroupOf(product.slug, undefined, "ro")); // the group's live stock (one batched call)
   const swatchStock = useLeatherStock(product.category === "watches"); // the other watch colours' live stock (sold out = grey swatch)
   // A product with no description content gets no Descriere tab and opens on the specs instead of an empty tab.
   const hasDescription = Boolean(
@@ -283,7 +283,7 @@ export function RoProductInfo({ product, reviewCount = 0, reviewAvg = 0, reviews
   // (EUR 1500 and up: not sold through the card checkout; the checkout then shows the prepayment flow instead of the delivery form).
   // ── 1+1 (lib/one-plus-one.ts), as on the Bulgarian page: the group's models sold in Romania, each available when its live stock,
   //    less what the cart already holds, covers it (this same model needs 2). Names and photos are the localized ones.
-  const opoGroup = opoGroupOf(product.slug);
+  const opoGroup = opoGroupOf(product.slug, undefined, "ro");
   const opo = effectiveInStock ? opoGroup : undefined;
   const inCart = (slug: string) => cartItems.find((i) => i.slug === slug)?.quantity ?? 0;
   const freeLeft = (slug: string): number => {

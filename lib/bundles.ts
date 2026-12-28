@@ -77,7 +77,7 @@ export const opoLines = (items: CartItem[]): OpoLine[] =>
 
 /** How a discount line reads in the cart and the checkout: "Milano Twist Комплект -10%" / "1+1". */
 export const bundleLineText = (b: { id: string; label: string; pct?: number }): string =>
-  isOpoLineId(b.id) ? "1+1" : b.id === WATCH_JEWEL.lineId ? b.label : `${b.label} -${b.pct ?? 10}%`;
+  isOpoLineId(b.id) ? (b.label || "1+1") : b.id === WATCH_JEWEL.lineId ? b.label : `${b.label} -${b.pct ?? 10}%`;
 
 export function calcBundleDiscount(items: CartItem[]): BundleResult {
   const inCart = new Set(items.map((i) => i.product.id));
@@ -110,7 +110,7 @@ export function calcBundleDiscount(items: CartItem[]): BundleResult {
   // (taken after it), free delivery (judged after it) and abandoned-cart recovery all see it.
   for (const g of onePlusOne(opoLines(items)).groups) {
     totalDiscount += g.discount;
-    active.push({ id: opoLineId(g.id), label: "1+1", discount: g.discount });
+    active.push({ id: opoLineId(g.id), label: g.id === "yachting" ? "1+1 Yachting – 2 за €99" : "1+1", discount: g.discount });
   }
   // A watch in the cart: one unit of each "Допълнете визията" piece at €19 (lib/watch-jewel.ts). Same field again, so every
   // place above re-derives it from the lines; no watch = no line.

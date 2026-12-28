@@ -28,7 +28,7 @@ function LeatherCard({ product, sold, sizes, live }: { product: RoTileProduct; s
   const saved = sold ? null : savingsRon(product);
   const left = sold ? null : lowStockCount(live);
   const shipsFree = !sold && roShipsFree(product);
-  const opo = sold ? undefined : opoGroupOf(product.slug); // 1+1 group: badge on the photo + line under the price (as RoProductCard)
+  const opo = sold ? undefined : opoGroupOf(product.slug, undefined, "ro"); // 1+1 group: badge on the photo + line under the price (as RoProductCard)
   return (
     <Link href={`/ro/produse/${product.slug}`} className="group flex flex-col">
       <div className="relative aspect-square bg-ivory-warm border border-border overflow-hidden">

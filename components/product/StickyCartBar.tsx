@@ -17,14 +17,17 @@ interface Props {
   /** Women's collection, no free piece picked yet: "↑ ИЗБЕРЕТЕ …" - the tap calls onChoose (scroll to box 2), nothing is added. */
   chooseLabel?: string | null;
   onChoose?: () => void;
+  /** Yachting "2 for €99": the bar shows the pair's price (and its struck 2 x €140) instead of one watch's. */
+  pairPrice?: { text: string; original: string | null } | null;
 }
 
-export function StickyCartBar({ product, effectiveInStock, onAdd, pairLabel = null, chooseLabel = null, onChoose }: Props) {
+export function StickyCartBar({ product, effectiveInStock, onAdd, pairLabel = null, chooseLabel = null, onChoose, pairPrice = null }: Props) {
   const [visible, setVisible] = useState(false);
   const [added, setAdded]     = useState(false);
   const { addItem } = useCartStore();
 
-  const price = displayPrice(product, useCountry());
+  const single = displayPrice(product, useCountry());
+  const price = pairPrice ? { ...single, text: pairPrice.text, original: pairPrice.original } : single;
 
   useEffect(() => {
     const el = document.querySelector("[data-main-cta]");

@@ -55,7 +55,7 @@ export function RoBundleUpsell({ product: rawProduct, partners: rawPartners, dis
       { slug: product.slug, ron: ronOf(product), quantity: 1, onSale: ronOriginalOf(product) !== undefined },
       { slug: partner.slug, ron: ronOf(partner), quantity: 1, onSale: ronOriginalOf(partner) !== undefined },
     ]).totalDiscount;
-  const opo = onePlusOne && !!opoGroupOf(product.slug);
+  const opo = onePlusOne && !!opoGroupOf(product.slug, undefined, "ro");
   const hasDiscount = (discountPct > 0 || opo) && partners.some((p) => discountOf(p) > 0);
 
   return (
@@ -67,7 +67,7 @@ export function RoBundleUpsell({ product: rawProduct, partners: rawPartners, dis
           Completați ansamblul
         </p>
         <span className="ml-auto font-sans text-[9px] font-semibold tracking-[0.14em] uppercase bg-navy text-white px-2 py-0.5">
-          {hasDiscount ? (opo ? opoGroupOf(product.slug)?.text.ro.badge ?? "1+1" : `-${discountPct}% SET`) : "SET"}
+          {hasDiscount ? (opo ? opoGroupOf(product.slug, undefined, "ro")?.text.ro.badge ?? "1+1" : `-${discountPct}% SET`) : "SET"}
         </span>
       </div>
 

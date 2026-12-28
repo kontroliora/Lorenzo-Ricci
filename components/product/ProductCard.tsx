@@ -9,13 +9,13 @@ import type { Product } from "@/lib/types";
 import { useCartStore } from "@/lib/store";
 import { reviewSummary } from "@/lib/reviews";
 import { useCountry } from "@/lib/country";
-import { displayPrice } from "@/lib/price";
+import { displayPrice, eurText, isOnSale } from "@/lib/price";
 import { useGiftFor, useLeatherStock } from "@/lib/use-gifts";
 import { lowStockCount, savingsEur, CARD_SAVINGS_CLASS, CARD_LOW_STOCK_CLASS, CARD_GIFT_CLASS } from "@/lib/home-card-hints";
 import { giftDisplayName } from "@/lib/gifts";
 import { OnePlusOneLine, CardWarrantyLine } from "@/components/product/PriceExtras";
 import { isCollectionSlug } from "@/lib/new-collection";
-import { opoGroupOf, opoPriceLineBg } from "@/lib/one-plus-one";
+import { opoGroupOf, opoPriceLineBg, opoPairsOnlyGroupOf } from "@/lib/one-plus-one";
 import { discountPct } from "@/lib/sale-campaign";
 
 interface ProductCardProps {
@@ -48,10 +48,18 @@ export function ProductCard({ product, priority = false, learnMore = false, size
   const hasGift = giftSlug !== null;
 
   const isWatch = product.category === "watches";
-  const price = displayPrice(product, useCountry());
+  const single = displayPrice(product, useCountry());
+  // Yachting "2 for €99" (lib/one-plus-one.ts pairsOnly): the card shows the pair - €99, struck 2 x €140 - and opens the page
+  // (where the second watch is picked) instead of adding one watch.
+  const pairGroup = opoPairsOnlyGroupOf(product.slug);
+  const pairOrig = pairGroup && isOnSale(product) ? (product.originalPrice as number) * 2 : null;
+  const price = pairGroup
+    ? { ...single, text: eurText(pairGroup.pairPrice as number), original: pairOrig !== null ? eurText(pairOrig) : null }
+    : single;
+  const learn = learnMore || !!pairGroup;
 
   // Both hint lines on every card (homepage and listings): the saving while the struck EUR price is shown, the low-stock line from the one shared batched call.
-  const saved = !isSoldOut && price.original ? savingsEur(product) : null;
+  const saved = !isSoldOut && price.original ? (pairGroup && pairOrig !== null ? pairOrig - (pairGroup.pairPrice as number) : savingsEur(product)) : null;
   const left = !isSoldOut ? lowStockCount(liveStock) : null;
   const opo = isSoldOut ? undefined : opoGroupOf(product.slug); // 1+1 group: badge on the photo + line under the price
 
@@ -171,7 +179,7 @@ export function ProductCard({ product, priority = false, learnMore = false, size
         <div className="absolute top-3 left-3 flex flex-col items-start gap-1.5 z-10">
           {price.original && !isSoldOut && (
             <span data-testid="card-discount-pct-badge" className="bg-[#CC0000] text-white font-sans text-xs font-bold tracking-[0.5px] px-2 py-1 rounded whitespace-nowrap">
-              -{Math.round(discountPct(product))}%
+              -{pairGroup && pairOrig ? Math.round((1 - (pairGroup.pairPrice as number) / pairOrig) * 100) : Math.round(discountPct(product))}%
             </span>
           )}
           {badge && !isSoldOut && (
@@ -198,7 +206,7 @@ export function ProductCard({ product, priority = false, learnMore = false, size
               hovered ? "opacity-100 translate-y-0" : "opacity-0 translate-y-full"
             }`}
           >
-            {learnMore ? (
+            {learn ? (
               // Not a <Link>: this sits inside the outer image <Link> above, and an
               // <a> can't nest inside another <a> (invalid HTML - was breaking
               // hydration on every page that renders this card). Same destination,
