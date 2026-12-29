@@ -11,7 +11,7 @@ import { reviewSummary } from "@/lib/reviews";
 import { useCountry } from "@/lib/country";
 import { displayPrice, eurText, isOnSale } from "@/lib/price";
 import { useGiftFor, useLeatherStock } from "@/lib/use-gifts";
-import { lowStockCount, savingsEur, CARD_SAVINGS_CLASS, CARD_LOW_STOCK_CLASS, CARD_GIFT_CLASS } from "@/lib/home-card-hints";
+import { lowStockCount, savingsEur, CARD_SAVINGS_CLASS, CARD_LOW_STOCK_CLASS, lowStockTextBg, CARD_GIFT_CLASS } from "@/lib/home-card-hints";
 import { giftDisplayName } from "@/lib/gifts";
 import { OnePlusOneLine, CardWarrantyLine } from "@/components/product/PriceExtras";
 import { isCollectionSlug } from "@/lib/new-collection";
@@ -278,7 +278,7 @@ export function ProductCard({ product, priority = false, learnMore = false, size
           <p data-testid="card-gift" className={`mt-1 ${CARD_GIFT_CLASS}`}>🎁 + подарък: {giftDisplayName(giftSlug)}</p>
         )}
         {left !== null && (
-          <p data-testid="home-low-stock" className={`mt-1 ${CARD_LOW_STOCK_CLASS}`}>Остават {left} бр.</p>
+          <p data-testid="home-low-stock" className={`mt-1 ${CARD_LOW_STOCK_CLASS}`}>{lowStockTextBg(left)}</p>
         )}
 
       </div>

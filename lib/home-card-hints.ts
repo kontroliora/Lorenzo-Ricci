@@ -30,3 +30,6 @@ export const savingsRon = (p: { price: number; originalPrice?: number; roPriceEu
   const old = ronOriginalOf(p);
   return old === undefined ? null : old - ronOf(p);
 };
+
+/** The cards' low-stock words (owner 30.12.2026, same as the product page): "Остават последни N бр." / "Остава последният брой". */
+export const lowStockTextBg = (n: number): string => (n === 1 ? "Остава последният брой" : `Остават последни ${n} бр.`);

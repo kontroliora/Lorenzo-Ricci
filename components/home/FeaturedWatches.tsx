@@ -10,7 +10,7 @@ import { useReveal } from "@/lib/useReveal";
 import { useCountry } from "@/lib/country";
 import { displayPrice } from "@/lib/price";
 import { useLeatherStock } from "@/lib/use-gifts";
-import { lowStockCount, savingsEur, CARD_SAVINGS_CLASS, CARD_LOW_STOCK_CLASS } from "@/lib/home-card-hints";
+import { lowStockCount, savingsEur, CARD_SAVINGS_CLASS, CARD_LOW_STOCK_CLASS, lowStockTextBg } from "@/lib/home-card-hints";
 import type { Product } from "@/lib/types";
 
 // Yachting is the new collection: its own block on top, the earlier models below -
@@ -303,7 +303,7 @@ function WatchCoverFlow({ watches, soldOut }: { watches: Product[]; soldOut: str
             <p data-testid="home-savings" className={`${CARD_SAVINGS_CLASS} ${activeLeft !== null ? "mb-1.5" : "mb-5"}`}>Спестявате €{activeSaved}</p>
           )}
           {activeLeft !== null && (
-            <p data-testid="home-low-stock" className={`${CARD_LOW_STOCK_CLASS} mb-5`}>Остават {activeLeft} бр.</p>
+            <p data-testid="home-low-stock" className={`${CARD_LOW_STOCK_CLASS} mb-5`}>{lowStockTextBg(activeLeft)}</p>
           )}
           <Link href={`/products/${active.slug}`} className="btn-primary">
             Виж Детайли

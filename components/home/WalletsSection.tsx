@@ -10,7 +10,7 @@ import { useCountry } from "@/lib/country";
 import { displayPrice } from "@/lib/price";
 import { useGiftFor, useLeatherStock } from "@/lib/use-gifts";
 import { giftDisplayName } from "@/lib/gifts";
-import { lowStockCount, savingsEur, CARD_SAVINGS_CLASS, CARD_LOW_STOCK_CLASS, CARD_GIFT_CLASS } from "@/lib/home-card-hints";
+import { lowStockCount, savingsEur, CARD_SAVINGS_CLASS, CARD_LOW_STOCK_CLASS, lowStockTextBg, CARD_GIFT_CLASS } from "@/lib/home-card-hints";
 import { OnePlusOneLine, OnePlusOneBanner } from "@/components/product/PriceExtras";
 import { opoGroupOf, opoPriceLineBg, cardholderOpo, opoPriceBg } from "@/lib/one-plus-one";
 
@@ -115,7 +115,7 @@ function LeatherCard({ item, sold, sizes }: { item: LeatherItem; sold: boolean; 
           <p data-testid="card-gift" className={`mt-0.5 ${CARD_GIFT_CLASS}`}>🎁 + подарък: {giftDisplayName(giftSlug)}</p>
         )}
         {left !== null && (
-          <p data-testid="home-low-stock" className={`mt-0.5 ${CARD_LOW_STOCK_CLASS}`}>Остават {left} бр.</p>
+          <p data-testid="home-low-stock" className={`mt-0.5 ${CARD_LOW_STOCK_CLASS}`}>{lowStockTextBg(left)}</p>
         )}
       </div>
     </Link>
