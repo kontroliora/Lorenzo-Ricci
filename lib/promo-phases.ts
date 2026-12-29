@@ -34,12 +34,12 @@ export const SALE_PAGE_TITLE = "Последната колекция на Loren
 /** The top bar's line (components/layout/AnnouncementBar.tsx). */
 export const LAST_SALE_BAR = "Последна разпродажба на Lorenzo Ricci · Доставка за 1–2 дни";
 
-/** Product page, under the price: the count only at or below this many units (owner: "≤ 20"). */
-export const RETIRE_COUNT_MAX = 20;
+/** Product page, under the price: the count only at or below this many units (owner: "≤ 20"; 30.12.2026: only under 6, i.e. ≤ 5). */
+export const RETIRE_COUNT_MAX = 5;
 /** Product page, under the price (owner 06.12.2026): only "Остават само N бр." at or below RETIRE_COUNT_MAX, else nothing (null).
  *  The "Моделът се оттегля от колекцията." sentence was removed everywhere (owner). `stock` = the real available number. */
 export const retireLine = (stock: number | null): string | null =>
-  stock === null || stock <= 0 || stock > RETIRE_COUNT_MAX ? null : stock === 1 ? "Остава последният брой" : `Остават само ${stock} бр.`;
+  stock === null || stock <= 0 || stock > RETIRE_COUNT_MAX ? null : stock === 1 ? "Остава последният брой" : `Остават последни ${stock} бр.`; // owner 30.12.2026
 /** Product page, under the order button. */
 export const RETIRE_DELIVERY_LINE = "Доставка за 1–2 дни · Плащане при доставка с преглед и тест";
 
