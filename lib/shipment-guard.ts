@@ -20,7 +20,7 @@
 import { hasCardMoney, isCard } from "./payments";
 import { orderGroups, splitOrder, type ShipGroupKey, type SplitOrder } from "./shipment-split";
 import { labelCodOf, PREGLED_SINCE } from "./econt-shipping-core";
-import { SUSPENDED_GAVE_UP } from "./econt-address";
+import { NO_TEST_OFFICE, SUSPENDED_GAVE_UP } from "./econt-address";
 import { pickupInfoOf, type PickupFacts } from "./partner/pickup";
 
 export const GUARD_DAYS = 14;
@@ -127,6 +127,7 @@ const task = (w: Who, text: string, urgent: boolean): { task?: StaffTask } => {
 export function labelErrorTask(err: string): string {
   if (/временно преустановен/i.test(err)) return "Еконт не приема пратки за адреса на клиента. Звънни на клиента да избере офис на Еконт.";
   if (/друг куриер|спиди|speedy|box ?now/i.test(err)) return "Адресът е офис на друг куриер. Звънни на клиента, вземи офис на Еконт и натисни „Опитай пак“.";
+  if (NO_TEST_OFFICE.test(err)) return "В тази Еконт Точка няма „Тест“. Звънни на клиента да избере друг офис на Еконт и го избери от списъка.";
   if (/не е разпознат|офис/i.test(err)) return "Офисът на Еконт не е разпознат. Избери офиса от списъка и натисни „Опитай пак“.";
   if (/телефон/i.test(err)) return "Липсва или е грешен телефонът. Звънни на клиента, поправи данните и натисни „Опитай пак“.";
   return "Товарителницата не се създаде. Провери адреса и телефона и натисни „Опитай пак“.";

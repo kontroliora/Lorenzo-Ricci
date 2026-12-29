@@ -8,6 +8,7 @@ import type { AdminOrder, ParcelView } from "@/lib/orders";
 import { createParcelLabel, cancelParcelLabel, parcelPdf, setParcelOffice, officeChoices } from "./label-actions";
 import { shipParcel, cancelParcel, markParcelReturned, decideParcelReturn } from "./actions";
 import { mixedInfo } from "@/lib/mixed-view";
+import { NO_TEST_OFFICE } from "@/lib/econt-address";
 import { MixedBlock } from "@/components/ship/MixedBlock";
 
 const WHO: Record<string, string> = { fulfillment: "Коко · Княжево", partner: "Деивид · Ракитово" };
@@ -35,7 +36,7 @@ function Parcel({ p, order, mode, onNotice, owner, showWho }: { p: ParcelView; o
   const confirmed = order.status === "confirmed";
   const err = p.econt_label_error ?? "";
   // the customer's office was not recognised, or is another courier's (Speedy...): pick an Econt office, then "Опитай пак"
-  const officePick = ls === "error" && /Офисът не е разпознат|друг куриер|Липсва офис на Еконт/.test(err);
+  const officePick = ls === "error" && (/Офисът не е разпознат|друг куриер|Липсва офис на Еконт/.test(err) || NO_TEST_OFFICE.test(err));
   // Econt did not answer while creating: the label may exist there. Only after a look in Econt, and only after 5 minutes.
   const unsure = ls === "pending" && /може вече да е създадена/.test(err);
   const shown = offices?.filter((o) => !filter || `${o.n} ${o.a} ${o.c}`.toLowerCase().includes(filter.toLowerCase())).slice(0, 60) ?? [];

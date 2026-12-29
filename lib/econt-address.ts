@@ -312,6 +312,8 @@ export function addressShapes(p: ParsedAddress, streets: EcontPlaceName[], quart
 
 // ── Econt's answers ───────────────────────────────────────────────────────────
 
+/** An "Еконт Точка" where Econt offers no "Тест" (LR-PGTWVJ3Z, 28.12.2026): the label can never be made there, only another office helps. */
+export const NO_TEST_OFFICE = /само услуга Преглед|не се предлага тестване/i;
 /** Econt said it does not take parcels right now (for the place / the office). */
 export const SUSPENDED = /временно\s+преустановен/i;
 /** Written on the parcel after 24 h of tries (lib/econt-shipping.ts): the guard then gives Деивид the task (lib/shipment-guard.ts, 11). */
