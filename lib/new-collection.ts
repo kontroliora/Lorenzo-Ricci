@@ -140,7 +140,7 @@ export const METAL_SWATCH: Record<Metal, { bg: string; ro: string; color: string
 export const COLLECTION_SOLD_OUT: ReadonlySet<string> = new Set([
   // "bracelet-lumen-gold" locked 12.12 - unlocked 16.12.2026 (owner: 5 pcs back, Деивид's count)
   "bracelet-lumen-gold", // owner, 21.12.2026: sold out (white gold bracelet) - no new orders
-  // "bracelet-verdis-gold" locked 21.12 - unlocked 30.12.2026 (owner: 17 pcs back)
+  "bracelet-verdis-gold", // owner, 30.12.2026: sold out (green gold bracelet) - no new orders
   "bracelet-linea-gold", // owner, 21.12.2026: sold out (gold "пирон" bracelet) - no new orders
   // "bracelet-noctis-gold" locked 22.12 - unlocked 30.12.2026 (owner: 17 pcs back)
   "bracelet-solaris-gold", // owner, 20.12.2026: sold out, 0 left - no new orders even if cancelled orders put units back
