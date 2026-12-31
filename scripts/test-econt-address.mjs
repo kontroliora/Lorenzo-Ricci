@@ -45,6 +45,12 @@ eq([p1.kind, p1.name, p1.num, p1.rest], ["street", "Мадара", "27", "вх.2
 const p2 = parseAddress("ул. Георги Раковски 22", "Дерманци");
 eq([p2.name, p2.num], ["Георги Раковски", "22"], "Алберто: street + number");
 eq(parseAddress("кв.Тракия ул.Люлебургас 3,ап.19, ет.4").quarter, "Тракия", "quarter before the street");
+// "Жека" = "ж.к." said out loud (31.12.2026): Econt knows the quarter, but refused the free text. Made-up address.
+const zk = parseAddress("Жека изток блок 99 вход а", "Ботевград");
+eq([zk.kind, zk.name], ["quarter", "изток"], "Жека = ж.к.");
+eq(addressShapes(zk, [], [{ n: "ж.к. Саранск" }, { n: "ж.к. Изток" }], "Ботевград")[0], { quarter: "ж.к. Изток", other: "блок 99 вход а" }, "Жека изток -> Econt's ж.к. Изток");
+eq(parseAddress("жека Тракия ул.Люлебургас 3").quarter, "Тракия", "жека before a street");
+eq(parseAddress("ул. Жеков 5").kind, "street", "a word that only starts like it stays a street");
 eq(parseAddress("Ул. 3020 ном.34 Вх.А").num, "34", "a street that is a number");
 eq(parseAddress("ул. Марица 4, Winbet").num, "4", "a word after the number is not a letter of it");
 eq(parseAddress("улКлокотница 55").name, "Клокотница", "ул glued to the name");

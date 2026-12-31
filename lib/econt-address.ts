@@ -62,7 +62,7 @@ const hasLatin = (s: string) => /[a-z]/i.test(s);
 
 export type CityPick = { city: EcontCity; how: "name" | "typo" | "village" | "post" } | { city: null; name: string; post?: string };
 
-const STREET_WORD = /(?<![\p{L}\p{N}])(ул|улица|бул|булевард|пл|площад|кв|квартал|жк|ж\.к|ul|ulica|str|bul|kv)(?![\p{L}])/iu;
+const STREET_WORD = /(?<![\p{L}\p{N}])(ул|улица|бул|булевард|пл|площад|кв|квартал|жк|жека|ж\.к|ul|ulica|str|bul|kv)(?![\p{L}])/iu;
 
 /** The "city" field without a street someone typed into it ("гр.Раднево ул.Здравец 10" -> "гр.Раднево"). */
 export function cityFieldName(city: unknown): string {
@@ -122,7 +122,7 @@ function villageInAddress(address: string, post: string, cities: EcontCity[], ci
       const list = byNorm.get(phrase);
       if (!list) continue;
       const prev = words[i - 1] ?? "";
-      if (["ул", "улица", "бул", "булевард", "кв", "квартал", "жк", "пл", "площад", "ul", "ulica", "kv", "str"].includes(prev)) continue;
+      if (["ул", "улица", "бул", "булевард", "кв", "квартал", "жк", "жека", "пл", "площад", "ul", "ulica", "kv", "str"].includes(prev)) continue;
       const marked = ["с", "село", "s", "selo"].includes(prev);
       for (const c of list) {
         if (cityKnown && c.i === cityKnown.i) continue;
@@ -177,7 +177,7 @@ export type ParsedAddress = {
 
 const QUOTES = /[“”„"«»'`’‘]/g;
 const STREET_PREFIX = "(?:ул|улица|бул|булевард|пл|площад|ul|ulica|str|bul|blvd)";
-const QUARTER_PREFIX = "(?:кв|квартал|ж\\s*\\.?\\s*к|жк|kv|zh\\s*\\.?\\s*k)";
+const QUARTER_PREFIX = "(?:кв|квартал|ж\\s*\\.?\\s*к|жк|жека|kv|zh\\s*\\.?\\s*k)";
 const DETAIL_WORD = /(?<![\p{L}])(бл|блок|вх|вход|ет|етаж|ап|апартамент|сп|bl|vh|et|ap|офис|магазин|сервиз)(?![\p{L}])\.?/iu;
 
 /** Split a typed address into street / quarter name, number and the rest. Pure text work, no lists. */
@@ -224,7 +224,7 @@ export function parseAddress(text: unknown, cityName = ""): ParsedAddress {
 
 // ── Street / quarter -> Econt's name ─────────────────────────────────────────
 
-const NAME_PREFIX = new Set(["ул", "улица", "бул", "булевард", "пл", "площад", "кв", "квартал", "жк", "ж", "к", "м", "местност", "ul", "bul", "kv", "zh", "k", "pl", "str"]);
+const NAME_PREFIX = new Set(["ул", "улица", "бул", "булевард", "пл", "площад", "кв", "квартал", "жк", "жека", "ж", "к", "м", "местност", "ul", "bul", "kv", "zh", "k", "pl", "str"]);
 /** An Econt street / quarter or a typed one, for comparing: no prefix ("ул." / "ж.к."), Latin made Cyrillic. */
 export const normStreet = (s: unknown): string => {
   let t = normText(s);
